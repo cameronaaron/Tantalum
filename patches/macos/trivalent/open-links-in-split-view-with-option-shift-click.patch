@@ -1,0 +1,85 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+
+Open a link in split view with Option-Shift-click.
+
+Chromium already opens a link beside the page with Command-Option-click,
+but Option-Shift-click is easier to reach, and Chromium treats it as a
+plain Shift-click and opens a new window. On macOS, Option-Shift-click now
+asks for split view instead; Blink's user-intention check still refuses it
+for clicks a page's script makes. Off with
+--disable-features=TantalumOptionShiftClickSplitView.
+
+macOS build only: patches/macos/ is applied by tantalum-build and never by
+the Linux RPM.
+---
+diff --git a/third_party/blink/renderer/core/loader/navigation_policy.cc b/third_party/blink/renderer/core/loader/navigation_policy.cc
+index 6c1436f2ac..61ce376a71 100644
+--- a/third_party/blink/renderer/core/loader/navigation_policy.cc
++++ b/third_party/blink/renderer/core/loader/navigation_policy.cc
+@@ -30,6 +30,7 @@
+ 
+ #include "third_party/blink/renderer/core/loader/navigation_policy.h"
+ 
++#include "base/feature_list.h"
+ #include "build/build_config.h"
+ #include "third_party/blink/public/common/input/web_keyboard_event.h"
+ #include "third_party/blink/public/common/input/web_mouse_event.h"
+@@ -48,6 +49,13 @@ namespace blink {
+ 
+ namespace {
+ 
++#if BUILDFLAG(IS_MAC)
++// Tantalum: Option-Shift-click opens a link in split view beside the page,
++// Without it Option-Shift-click is the same as Shift-click.
++BASE_FEATURE(kTantalumOptionShiftClickSplitView,
++             base::FEATURE_ENABLED_BY_DEFAULT);
++#endif
++
+ NavigationPolicy NavigationPolicyFromEventModifiers(int16_t button,
+                                                     bool ctrl,
+                                                     bool shift,
+@@ -61,6 +69,12 @@ NavigationPolicy NavigationPolicyFromEventModifiers(int16_t button,
+   if (new_tab_modifier && alt && !shift) {
+     return kNavigationPolicySplitView;
+   }
++#if BUILDFLAG(IS_MAC)
++  if (!new_tab_modifier && alt && shift && !ctrl &&
++      base::FeatureList::IsEnabled(kTantalumOptionShiftClickSplitView)) {
++    return kNavigationPolicySplitView;
++  }
++#endif
+   if (!new_tab_modifier && !shift && !alt) {
+     return kNavigationPolicyCurrentTab;
+   } else if (new_tab_modifier) {
+diff --git a/third_party/blink/renderer/core/loader/navigation_policy_test.cc b/third_party/blink/renderer/core/loader/navigation_policy_test.cc
+index 5717abf55e..29f22a11b3 100644
+--- a/third_party/blink/renderer/core/loader/navigation_policy_test.cc
++++ b/third_party/blink/renderer/core/loader/navigation_policy_test.cc
+@@ -140,6 +140,17 @@ TEST_F(NavigationPolicyTest, ShiftLeftClickPopup) {
+             GetPolicyForCreateWindow(modifiers, button, as_popup));
+ }
+ 
++#if BUILDFLAG(IS_MAC)
++// Tantalum: Option-Shift-click opens the link in split view.
++TEST_F(NavigationPolicyTest, AltShiftLeftClickOpensSplitView) {
++  int modifiers = WebInputEvent::kAltKey | WebInputEvent::kShiftKey;
++  WebMouseEvent::Button button = WebMouseEvent::Button::kLeft;
++  bool as_popup = false;
++  EXPECT_EQ(kNavigationPolicySplitView,
++            GetPolicyForCreateWindow(modifiers, button, as_popup));
++}
++#endif
++
+ TEST_F(NavigationPolicyTest, ControlOrMetaLeftClick) {
+ #if BUILDFLAG(IS_MAC)
+   int modifiers = WebInputEvent::kMetaKey;

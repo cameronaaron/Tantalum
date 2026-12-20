@@ -1,0 +1,169 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+
+Keep address-bar suggestions at least 560 DIP wide.
+
+With the toolbar in the tab sidebar, the location bar is only as wide as
+the sidebar, and the suggestion popup takes its width from it. The popup
+is sized in three places that must agree: the widget
+(OmniboxPopupPresenterBase::SynchronizePopupBounds), the WebUI page's
+auto-resize width (OmniboxPopupWebUIBaseContent::OnLocationBarBoundsChanged)
+and the Views fallback popup (OmniboxPopupViewViews::GetTargetBounds).
+Each now takes at least RoundedOmniboxResultsFrame::kMinimumFrameWidth,
+growing away from the leading edge, and the frame keeps its cutout over
+the location bar only, so the area beside the bar is not shown through.
+A wider location bar is unaffected.
+
+macOS build only: patches/macos/ is applied by tantalum-build and never by
+the Linux RPM.
+---
+diff --git a/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.cc b/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.cc
+index 876a4df..54f9d68 100644
+--- a/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.cc
++++ b/chrome/browser/ui/views/omnibox/omnibox_popup_presenter_base.cc
+@@ -8,6 +8,7 @@
+ #include <optional>
+ #include <utility>
+ 
++#include "base/i18n/rtl.h"
+ #include "base/auto_reset.h"
+ #include "base/check_is_test.h"
+ #include "base/check_op.h"
+@@ -419,8 +420,15 @@ void OmniboxPopupPresenterBase::SynchronizePopupBounds() {
+ 
+     // Set width and height to at least their minimums, or if larger,
+     // their calculated versions.
+-    widget_bounds.set_width(
+-        std::max(minimum_size_.width(), widget_bounds.width()));
++    // Tantalum: never narrower than RoundedOmniboxResultsFrame's minimum,
++    // growing away from the leading edge.
++    const int widened = std::max(
++        {minimum_size_.width(), widget_bounds.width(),
++         RoundedOmniboxResultsFrame::kMinimumFrameWidth});
++    if (base::i18n::IsRTL()) {
++      widget_bounds.set_x(widget_bounds.right() - widened);
++    }
++    widget_bounds.set_width(widened);
+     widget_bounds.set_height(
+         std::max(minimum_size_.height(), widget_bounds.height()));
+ 
+diff --git a/chrome/browser/ui/views/omnibox/omnibox_popup_view_views.cc b/chrome/browser/ui/views/omnibox/omnibox_popup_view_views.cc
+index 7093f53..e94fd0a 100644
+--- a/chrome/browser/ui/views/omnibox/omnibox_popup_view_views.cc
++++ b/chrome/browser/ui/views/omnibox/omnibox_popup_view_views.cc
+@@ -10,6 +10,7 @@
+ #include <string_view>
+ #include <utility>
+ 
++#include "base/i18n/rtl.h"
+ #include "base/auto_reset.h"
+ #include "base/containers/span.h"
+ #include "base/feature_list.h"
+@@ -744,6 +745,14 @@ gfx::Rect OmniboxPopupViewViews::GetTargetBounds() const {
+   content_rect.Inset(
+       -RoundedOmniboxResultsFrame::GetLocationBarAlignmentInsets());
+   content_rect.set_height(popup_height);
++  // Tantalum: as wide as the WebUI popup's minimum.
++  if (content_rect.width() < RoundedOmniboxResultsFrame::kMinimumFrameWidth) {
++    if (base::i18n::IsRTL()) {
++      content_rect.set_x(content_rect.right() -
++                         RoundedOmniboxResultsFrame::kMinimumFrameWidth);
++    }
++    content_rect.set_width(RoundedOmniboxResultsFrame::kMinimumFrameWidth);
++  }
+ 
+   if (omnibox::IsWebUIOmniboxPopupEnabled() &&
+       !location_bar_view_->is_full_webui_omnibox() &&
+diff --git a/chrome/browser/ui/views/omnibox/omnibox_popup_webui_base_content.cc b/chrome/browser/ui/views/omnibox/omnibox_popup_webui_base_content.cc
+index be74383..b4cba45 100644
+--- a/chrome/browser/ui/views/omnibox/omnibox_popup_webui_base_content.cc
++++ b/chrome/browser/ui/views/omnibox/omnibox_popup_webui_base_content.cc
+@@ -259,6 +259,12 @@ void OmniboxPopupWebUIBaseContent::OnLocationBarBoundsChanged() {
+                  .width());
+ 
+   width = std::max(width, sizer_->GetPopupMinimumSize().width());
++  // Tantalum: the same minimum the widget gets in
++  // OmniboxPopupPresenterBase::SynchronizePopupBounds, so the page is laid
++  // out as wide as the widget it fills.
++  if (!is_full_webui_omnibox()) {
++    width = std::max(width, RoundedOmniboxResultsFrame::kMinimumFrameWidth);
++  }
+   if (config_.draw_shadow_in_webui) {
+     // The WebView spans the whole widget, shadow margin included, and the
+     // page reserves that margin in its own layout. The renderer viewport
+diff --git a/chrome/browser/ui/views/omnibox/rounded_omnibox_results_frame.cc b/chrome/browser/ui/views/omnibox/rounded_omnibox_results_frame.cc
+index 2873dfa..f1d4665 100644
+--- a/chrome/browser/ui/views/omnibox/rounded_omnibox_results_frame.cc
++++ b/chrome/browser/ui/views/omnibox/rounded_omnibox_results_frame.cc
+@@ -7,6 +7,7 @@
+ #include <memory>
+ #include <utility>
+ 
++#include "base/i18n/rtl.h"
+ #include "base/feature_list.h"
+ #include "base/functional/bind.h"
+ #include "base/memory/raw_ptr.h"
+@@ -236,7 +237,9 @@ RoundedOmniboxResultsFrame::RoundedOmniboxResultsFrame(
+     views::View* contents,
+     LocationBar* location_bar,
+     bool forward_mouse_events)
+-    : contents_(contents), forward_mouse_events_(forward_mouse_events) {
++    : contents_(contents),
++      forward_mouse_events_(forward_mouse_events),
++      location_bar_(location_bar) {
+   const int corner_radius = views::LayoutProvider::Get()->GetCornerRadiusMetric(
+       ChromeShapeContextTokens::kOmniboxExpandedRadius);
+   auto* webui_content = GetOmniboxPopupWebUIBaseContent();
+@@ -395,6 +398,16 @@ void RoundedOmniboxResultsFrame::Layout(PassKey) {
+     gfx::Rect top_bounds(contents_host_->GetContentsBounds());
+     top_bounds.set_height(GetNonResultSectionHeight(true));
+     top_bounds.Inset(GetLocationBarAlignmentInsets());
++    // Tantalum: a widened popup keeps its cutout over the location bar only.
++    if (location_bar_) {
++      const int bar_width = location_bar_->BoundsInScreen().width();
++      if (bar_width > 0 && bar_width < top_bounds.width()) {
++        if (base::i18n::IsRTL()) {
++          top_bounds.set_x(top_bounds.right() - bar_width);
++        }
++        top_bounds.set_width(bar_width);
++      }
++    }
+     top_background_->SetBoundsRect(top_bounds);
+   }
+ 
+diff --git a/chrome/browser/ui/views/omnibox/rounded_omnibox_results_frame.h b/chrome/browser/ui/views/omnibox/rounded_omnibox_results_frame.h
+index 0b17f38..cac98f9 100644
+--- a/chrome/browser/ui/views/omnibox/rounded_omnibox_results_frame.h
++++ b/chrome/browser/ui/views/omnibox/rounded_omnibox_results_frame.h
+@@ -42,6 +42,11 @@ class RoundedOmniboxResultsFrame : public views::View {
+   // Returns the blur region taken up by the Omnibox popup shadows.
+   static gfx::Insets GetShadowInsets();
+ 
++  // Tantalum: the narrowest the popup frame (without shadow) may be. With
++  // the toolbar in the tab sidebar the location bar is only as wide as the
++  // sidebar, too narrow to read suggestions in.
++  static constexpr int kMinimumFrameWidth = 560;
++
+   // Removes the `contents_` view and returns ownership to the caller.
+   std::unique_ptr<views::View> ExtractContents();
+ 
+@@ -99,6 +104,10 @@ class RoundedOmniboxResultsFrame : public views::View {
+   // True when the WebUI paints the popup's background, rounded corners and
+   // drop shadow instead of this frame. Determined at construction.
+   bool draw_shadow_in_webui_ = false;
++
++  // Tantalum: the location bar the cutout lines up with; a popup wider than
++  // it keeps the cutout at the location bar's width.
++  raw_ptr<LocationBar> location_bar_ = nullptr;
+ };
+ 
+ #endif  // CHROME_BROWSER_UI_VIEWS_OMNIBOX_ROUNDED_OMNIBOX_RESULTS_FRAME_H_

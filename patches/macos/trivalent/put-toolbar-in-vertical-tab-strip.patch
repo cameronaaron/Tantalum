@@ -1,0 +1,570 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+
+Put the toolbar at the top of the vertical tab strip.
+
+Sidebar tabs leave room to drop the toolbar row: the address bar and
+navigation buttons sit at the top of the sidebar, and the page runs to
+the top of the window. Chromium 159 has no such mode, but its tabbed layout can place
+the existing top container (toolbar, omnibox and, when shown, the
+bookmarks bar) in the expanded strip's column, without moving any view to
+a new parent. The strip then starts under the toolbar, is never narrower
+than the toolbar's minimum width, and no longer has room reserved beside
+it; the contents keep the window's full height.
+
+A sidebar is too narrow for the buttons and the omnibox on one row: the
+first build showed only "htt..." of the address, hiding the host. So in
+the strip the toolbar stacks: back, forward, reload and the other buttons
+share the window controls' row, starting past them, and the omnibox takes
+the full width of a second row. The layout tells the toolbar which mode it
+is in before anything measures it, and the Mac title bar, which centres
+the window controls on the toolbar's height, counts the first row only.
+
+It applies only with the strip expanded, outside fullscreen and while
+the toolbar is visible; otherwise the toolbar is laid out above the page
+on one row as before. --disable-features=TantalumToolbarInSidebar turns it
+off.
+
+Even on its own row the omnibox is only as wide as the sidebar: a full URL
+showed "https://duckdu...", so a long host such as
+paypal.com.secure-login.example could hide the part that names the site.
+While stacked, the browser's location bar model delegate trims the idle
+display to the host (BrowserLocationBarModelDelegate::SetShowHostOnly, which
+overrides the "show full URLs" pref there), and the idle omnibox elides
+from the start, so the registrable domain at the end of the host stays
+visible. A certificate error shows the host too, after the red "Not
+Secure" chip, as stock Chrome does by default: a full URL there pushed the
+host out of view ("https://1..."). Focusing the
+omnibox shows the whole URL for editing, as before.
+
+Eliding from the start is only for an http(s) URL with a host, the one
+case where the end of the text is the domain. For data:, file:, blob:,
+about: and chrome: URLs the end is text the page's author chooses (a
+data: URL ending in "#bank.com" would show "...bank.com"), so those elide
+from the end as usual. macos/tests/address_bar.mjs checks all three in a
+real window.
+
+macOS build only: patches/macos/ is applied by tantalum-build and never by
+the Linux RPM.
+---
+diff --git a/chrome/browser/ui/browser_location_bar_model_delegate.cc b/chrome/browser/ui/browser_location_bar_model_delegate.cc
+index 4742779b3a..b71254f3b8 100644
+--- a/chrome/browser/ui/browser_location_bar_model_delegate.cc
++++ b/chrome/browser/ui/browser_location_bar_model_delegate.cc
+@@ -6,6 +6,7 @@
+ 
+ #include "base/check_deref.h"
+ #include "chrome/browser/ui/tabs/tab_strip_model.h"
++#include "url/gurl.h"
+ 
+ BrowserLocationBarModelDelegate::BrowserLocationBarModelDelegate(
+     TabStripModel* tab_strip_model)
+@@ -17,3 +18,23 @@ content::WebContents* BrowserLocationBarModelDelegate::GetActiveWebContents()
+     const {
+   return tab_strip_model_->GetActiveWebContents();
+ }
++
++void BrowserLocationBarModelDelegate::SetShowHostOnly(bool show_host_only) {
++  show_host_only_ = show_host_only;
++}
++
++bool BrowserLocationBarModelDelegate::ShouldPreventElision() {
++  // In the sidebar a full URL would push the host out of view, which is
++  // worse on a certificate error, not better: show the host there too, as
++  // stock Chrome does by default, after the red "Not Secure" chip.
++  if (show_host_only_) {
++    return false;
++  }
++  return ChromeLocationBarModelDelegate::ShouldPreventElision();
++}
++
++bool BrowserLocationBarModelDelegate::ShouldTrimDisplayUrlAfterHostName()
++    const {
++  GURL url;
++  return show_host_only_ && GetURL(&url) && url.SchemeIsHTTPOrHTTPS();
++}
+diff --git a/chrome/browser/ui/browser_location_bar_model_delegate.h b/chrome/browser/ui/browser_location_bar_model_delegate.h
+index 95ea5d8..044aaba 100644
+--- a/chrome/browser/ui/browser_location_bar_model_delegate.h
++++ b/chrome/browser/ui/browser_location_bar_model_delegate.h
+@@ -23,11 +23,19 @@ class BrowserLocationBarModelDelegate : public ChromeLocationBarModelDelegate {
+ 
+   ~BrowserLocationBarModelDelegate() override;
+ 
++  // Tantalum: while the toolbar is stacked in the narrow sidebar, show only
++  // the host when the omnibox is idle, so the site's name is never cut off.
++  // A certificate error still shows the full URL.
++  void SetShowHostOnly(bool show_host_only);
++
+   // ChromeLocationBarModelDelegate:
+   content::WebContents* GetActiveWebContents() const override;
++  bool ShouldPreventElision() override;
++  bool ShouldTrimDisplayUrlAfterHostName() const override;
+ 
+  private:
+   const raw_ref<TabStripModel> tab_strip_model_;
++  bool show_host_only_ = false;
+ };
+ 
+ #endif  // CHROME_BROWSER_UI_BROWSER_LOCATION_BAR_MODEL_DELEGATE_H_
+diff --git a/chrome/browser/ui/browser_window/public/browser_window_features.h b/chrome/browser/ui/browser_window/public/browser_window_features.h
+index 2cc7c9a..9391dbb 100644
+--- a/chrome/browser/ui/browser_window/public/browser_window_features.h
++++ b/chrome/browser/ui/browser_window/public/browser_window_features.h
+@@ -301,6 +301,11 @@ class BrowserWindowFeatures {
+   static ui::UserDataFactoryWithOwner<BrowserWindowInterface>&
+   GetUserDataFactoryForTesting();
+ 
++  // Tantalum: lets the toolbar ask for host-only URLs in the narrow sidebar.
++  BrowserLocationBarModelDelegate* location_bar_model_delegate() {
++    return location_bar_model_delegate_.get();
++  }
++
+  private:
+   static ui::UserDataFactoryWithOwner<BrowserWindowInterface>&
+   GetUserDataFactory();
+diff --git a/chrome/browser/ui/views/frame/browser_view.cc b/chrome/browser/ui/views/frame/browser_view.cc
+index bac0151..d7d3242 100644
+--- a/chrome/browser/ui/views/frame/browser_view.cc
++++ b/chrome/browser/ui/views/frame/browser_view.cc
+@@ -1271,7 +1271,10 @@ ClientFrameElementInfo BrowserView::GetFrameElementInfo() const {
+                 .height()
+           : 0;
+   if (toolbar_ && ShouldDrawVerticalTabStrip()) {
+-    info.toolbar_minimum_height = toolbar_->GetMinimumSize().height();
++    // Tantalum: with the omnibox stacked in the strip, only the toolbar's
++    // first row shares the title bar with the window controls.
++    info.toolbar_minimum_height = toolbar_->GetMinimumSize().height() -
++                                  toolbar_->GetStackedLocationBarRowHeight();
+   } else if (web_app_frame_toolbar_ && ShouldDrawWebAppFrameToolbar()) {
+     info.toolbar_minimum_height =
+         web_app_frame_toolbar_->GetMinimumSize().height();
+diff --git a/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc b/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
+index 87b2cca..f7c7292 100644
+--- a/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
++++ b/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
+@@ -9,6 +9,7 @@
+ #include <optional>
+ #include <utility>
+ 
++#include "base/feature_list.h"
+ #include "base/functional/bind.h"
+ #include "base/i18n/rtl.h"
+ #include "base/numerics/safe_conversions.h"
+@@ -48,6 +49,7 @@
+ #include "chrome/browser/ui/views/tabs/organizer/layout_constants.h"
+ #include "chrome/browser/ui/views/tabs/organizer/organizer_panel_host.h"
+ #include "chrome/browser/ui/views/tabs/organizer/organizer_tray_view.h"
++#include "chrome/browser/ui/views/toolbar/toolbar_view.h"
+ #include "ui/base/ui_base_features.h"
+ #include "ui/compositor/layer.h"
+ #include "ui/gfx/geometry/insets.h"
+@@ -67,6 +69,12 @@
+ 
+ namespace {
+ 
++// Tantalum: in an expanded vertical tab strip, the toolbar and its omnibox
++// move into the strip's column, below the window controls, and the page runs
++// to the top of the window. Off, or with the strip
++// collapsed or in fullscreen, the toolbar stays above the page.
++BASE_FEATURE(kTantalumToolbarInSidebar, base::FEATURE_ENABLED_BY_DEFAULT);
++
+ // Minimum area next to caption buttons to use as a grab handle.
+ constexpr int kVerticalTabsGrabHandleSize = 40;
+ 
+@@ -500,18 +508,27 @@ BrowserViewTabbedLayoutImpl::CalculateHorizontalLayout(
+       // calculation.
+       IncreasePaddingToMinimum(params, GetMinimumGrabHandlePadding());
+ 
+-      // Figure out the maximum size of the vertical tabstrip that can still
+-      // accommodate the toolbar.
+-      //
+-      // Subtract everything that must go to the right of the vertical tabstrip
+-      // from the available width.
+-      const int remainder =
+-          params.visual_client_area.width() - toolbar_minimum_width -
+-          base::ClampCeil(
+-              params.trailing_exclusion.ContentWithPadding().width());
+-      preferred_vertical_tab_strip_width =
+-          std::max(min_vertical_tab_strip_width,
+-                   std::min(remainder, preferred_vertical_tab_strip_width));
++      if (ShouldPlaceToolbarInVerticalTabStrip()) {
++        // Tantalum: the toolbar is inside the strip, so the strip must be at
++        // least as wide as the toolbar, and nothing has to fit beside it.
++        min_vertical_tab_strip_width =
++            std::max(min_vertical_tab_strip_width, toolbar_minimum_width);
++        preferred_vertical_tab_strip_width = std::max(
++            min_vertical_tab_strip_width, preferred_vertical_tab_strip_width);
++      } else {
++        // Figure out the maximum size of the vertical tabstrip that can still
++        // accommodate the toolbar.
++        //
++        // Subtract everything that must go to the right of the vertical
++        // tabstrip from the available width.
++        const int remainder =
++            params.visual_client_area.width() - toolbar_minimum_width -
++            base::ClampCeil(
++                params.trailing_exclusion.ContentWithPadding().width());
++        preferred_vertical_tab_strip_width =
++            std::max(min_vertical_tab_strip_width,
++                     std::min(remainder, preferred_vertical_tab_strip_width));
++      }
+     }
+   }
+ 
+@@ -757,6 +774,19 @@ BrowserViewTabbedLayoutImpl::GetVerticalTabStripCollapsedState() const {
+   return VerticalTabStripCollapsedState::kExpanded;
+ }
+ 
++bool BrowserViewTabbedLayoutImpl::ShouldPlaceToolbarInVerticalTabStrip()
++    const {
++  return base::FeatureList::IsEnabled(kTantalumToolbarInSidebar) &&
++         layout_data_->tab_strip_type == TabStripType::kVertical &&
++         (layout_data_->window_state == WindowState::kNormal ||
++          layout_data_->window_state == WindowState::kMaximized) &&
++         GetVerticalTabStripCollapsedState() ==
++             VerticalTabStripCollapsedState::kExpanded &&
++         IsParentedTo(views().top_container, views().browser_view) &&
++         IsParentedTo(views().toolbar, views().top_container) &&
++         delegate().IsToolbarVisible();
++}
++
+ int BrowserViewTabbedLayoutImpl::GetCollapsedVerticalTabStripRelativeTop()
+     const {
+   // When the top container isn't in the browser view, the exclusion won't apply
+@@ -897,6 +927,7 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
+   gfx::Rect unclipped_contents_region = params.visual_client_area;
+ 
+   // Lay out vertical tab strip if visible.
++  const bool place_toolbar_in_strip = ShouldPlaceToolbarInVerticalTabStrip();
+   int collapsed_vertical_tab_strip_adjustment = 0;
+   const VerticalTabStripAnimation& vertical_tab_strip_animation =
+       layout_data_->vertical_tab_strip_animation;
+@@ -936,13 +967,35 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
+         last_vertical_tab_strip_width_ = vertical_tab_strip_width;
+       }
+ 
+-      vertical_tab_strip_bounds =
+-          gfx::Rect(params.visual_client_area.x(),
+-                    params.visual_client_area.y() +
+-                        vertical_tab_strip_animation.top_offset,
+-                    vertical_tab_strip_width,
+-                    params.visual_client_area.height() -
+-                        vertical_tab_strip_animation.top_offset);
++      int strip_top = params.visual_client_area.y() +
++                      vertical_tab_strip_animation.top_offset;
++      if (place_toolbar_in_strip) {
++        // Tantalum: the top container (toolbar, omnibox and, if shown, the
++        // bookmarks bar) takes the top of the strip's column. The toolbar's
++        // first row sits beside the window controls and the omnibox gets a
++        // row of its own below; the strip itself starts under them.
++        BrowserLayoutParams column_params = params.WithClientArea(
++            gfx::Rect(params.visual_client_area.x(),
++                      params.visual_client_area.y(), vertical_tab_strip_width,
++                      params.visual_client_area.height()));
++        column_params.leading_exclusion = BrowserLayoutExclusionArea();
++        column_params.trailing_exclusion = BrowserLayoutExclusionArea();
++        auto& top_container_layout =
++            layout.AddChild(views().top_container, gfx::Rect());
++        const gfx::Rect top_container_local_bounds =
++            CalculateTopContainerLayout(
++                top_container_layout,
++                column_params.InLocalCoordinates(
++                    column_params.visual_client_area),
++                /*needs_exclusion=*/false);
++        top_container_layout.bounds = GetTopContainerBoundsInParent(
++            top_container_local_bounds, column_params);
++        strip_top = top_container_layout.bounds.bottom();
++      }
++
++      vertical_tab_strip_bounds = gfx::Rect(
++          params.visual_client_area.x(), strip_top, vertical_tab_strip_width,
++          std::max(0, params.visual_client_area.bottom() - strip_top));
+ 
+       if (layout_data_->window_state == WindowState::kFullscreenWithToolbar &&
+           layout_data_->separator_info.adjust_for_missing_separator) {
+@@ -1048,6 +1101,7 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
+   // When the tabstrip isn't at the top or in constrained widths, the top
+   // container is laid out before all side panels.
+   if (horizontal_layout.force_top_container_to_top &&
++      !place_toolbar_in_strip &&
+       IsParentedTo(views().top_container, views().browser_view)) {
+     auto& top_container_layout =
+         layout.AddChild(views().top_container, gfx::Rect());
+@@ -1348,7 +1402,9 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
+     int caption_button_width = 0;
+ 
+     // If the toolbar is not in the browser, then the exclusion isn't either.
+-    if (toolbar_bounds) {
++    // Tantalum: with the toolbar in the strip, the strip starts below both
++    // the window controls and the toolbar, so neither is beside it.
++    if (toolbar_bounds && !ShouldPlaceToolbarInVerticalTabStrip()) {
+       // Calculate the toolbar height adjacent to the tabstrip. This will be
+       // zero if the toolbar is in e.g. an immersive mode overlay, or is not
+       // aligned with the tabstrip (which can happen in collapsed mode with
+@@ -1574,6 +1630,17 @@ void BrowserViewTabbedLayoutImpl::DoPreLayoutComputations(
+   layout_data_ = std::make_unique<TransientLayoutData>(params);
+   layout_data_->window_state = delegate().GetBrowserWindowState();
+   layout_data_->tab_strip_type = delegate().GetTabStripType();
++  // Tantalum: before anything measures the toolbar, tell it whether it sits
++  // in the strip, so it stacks its location bar and clears the window
++  // controls.
++  if (auto* toolbar = views::AsViewClass<ToolbarView>(views().toolbar.get())) {
++    const bool stacked = ShouldPlaceToolbarInVerticalTabStrip();
++    toolbar->SetStackedLocationBar(
++        stacked, stacked ? base::ClampCeil(
++                               params.leading_exclusion.ContentWithPadding()
++                                   .width())
++                         : 0);
++  }
+   layout_data_->organizer_panel_animation = CalculateOrganizerPanelAnimation();
+   layout_data_->horizontal_layout =
+       CalculateHorizontalLayout(layout_data_->revised_params);
+diff --git a/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.h b/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.h
+index 462a892..daa83b4 100644
+--- a/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.h
++++ b/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.h
+@@ -85,6 +85,10 @@ class BrowserViewTabbedLayoutImpl : public BrowserViewLayoutImpl {
+   // Returns the current state of the vertical tabstrip.
+   VerticalTabStripCollapsedState GetVerticalTabStripCollapsedState() const;
+ 
++  // Tantalum: whether the toolbar (with the omnibox) sits at the top of the
++  // expanded vertical tab strip, so the page runs to the top of the window.
++  bool ShouldPlaceToolbarInVerticalTabStrip() const;
++
+   // These helper functions are called during `DoPreLayoutCalculations()` to set
+   // up `layout_data_`.
+   HorizontalLayout CalculateHorizontalLayout(BrowserLayoutParams& params) const;
+diff --git a/chrome/browser/ui/views/omnibox/omnibox_view_views.cc b/chrome/browser/ui/views/omnibox/omnibox_view_views.cc
+index 818a6ddcda..8253397122 100644
+--- a/chrome/browser/ui/views/omnibox/omnibox_view_views.cc
++++ b/chrome/browser/ui/views/omnibox/omnibox_view_views.cc
+@@ -467,6 +467,8 @@ void OmniboxViewViews::Update() {
+     EmphasizeURLComponents();
+     InstallPlaceholderText();
+   }
++  // The page may have changed scheme or security state.
++  ApplyIdleElision();
+ }
+ 
+ std::u16string OmniboxViewViews::GetText() const {
+@@ -1846,8 +1848,33 @@ bool OmniboxViewViews::HandleAccessibleAction(
+   return Textfield::HandleAccessibleAction(action_data);
+ }
+ 
++void OmniboxViewViews::SetElideFromStart(bool elide_from_start) {
++  elide_from_start_ = elide_from_start;
++  ApplyIdleElision();
++}
++
++bool OmniboxViewViews::ShouldElideFromStart() const {
++  if (!elide_from_start_ || HasFocus()) {
++    return false;
++  }
++  // Only a trimmed host may lose its start: its end is the registrable
++  // domain. Anything else (data:, file:, blob:, about:, chrome:) would show
++  // its tail instead, text the page's author chooses, such as a data: URL
++  // ending in "#bank.com".
++  const GURL url = controller()->client()->GetNavigationEntryURL();
++  return url.SchemeIsHTTPOrHTTPS() && url.has_host();
++}
++
++void OmniboxViewViews::ApplyIdleElision() {
++  GetRenderText()->SetElideBehavior(ShouldElideFromStart() ? gfx::ELIDE_HEAD
++                                                           : gfx::ELIDE_TAIL);
++  SchedulePaint();
++}
++
+ void OmniboxViewViews::OnFocus() {
+   views::Textfield::OnFocus();
++  // Editing shows the whole URL, so it elides from the end as usual.
++  GetRenderText()->SetElideBehavior(gfx::ELIDE_TAIL);
+ 
+   // TODO(oshima): Get control key state.
+   controller()->edit_model()->OnSetFocus(false);
+@@ -1888,6 +1915,7 @@ void OmniboxViewViews::OnFocus() {
+ 
+ void OmniboxViewViews::OnBlur() {
+   views::Textfield::OnBlur();
++  ApplyIdleElision();
+   is_user_initiated_focus_ = false;
+ 
+   views::FocusManager* focus_manager = GetFocusManager();
+diff --git a/chrome/browser/ui/views/omnibox/omnibox_view_views.h b/chrome/browser/ui/views/omnibox/omnibox_view_views.h
+index 7274eb6115..dd53cdb232 100644
+--- a/chrome/browser/ui/views/omnibox/omnibox_view_views.h
++++ b/chrome/browser/ui/views/omnibox/omnibox_view_views.h
+@@ -165,6 +165,10 @@ class OmniboxViewViews
+   // OmniboxView:
+   void EmphasizeURLComponents() override;
+   void Update() override;
++
++  // Tantalum: while idle, elide from the start instead of the end, so a host
++  // too long for the narrow sidebar keeps its registrable domain in view.
++  void SetElideFromStart(bool elide_from_start);
+   std::u16string GetText() const override;
+   using OmniboxView::SetUserText;
+   void SetUserText(const std::u16string& text, bool update_popup) override;
+@@ -555,6 +559,14 @@ class OmniboxViewViews
+   // query zero-prefix suggestions (ZPS).
+   bool is_user_initiated_focus_ = false;
+ 
++  // Whether the idle text may be elided from the start now: see
++  // SetElideFromStart().
++  bool ShouldElideFromStart() const;
++  void ApplyIdleElision();
++
++  // See SetElideFromStart().
++  bool elide_from_start_ = false;
++
+   base::ScopedObservation<ui::Compositor, ui::CompositorObserver>
+       scoped_compositor_observation_{this};
+   base::ScopedObservation<TemplateURLService, TemplateURLServiceObserver>
+diff --git a/chrome/browser/ui/views/toolbar/toolbar_view.cc b/chrome/browser/ui/views/toolbar/toolbar_view.cc
+index d21127a..b9a03b2 100644
+--- a/chrome/browser/ui/views/toolbar/toolbar_view.cc
++++ b/chrome/browser/ui/views/toolbar/toolbar_view.cc
+@@ -48,6 +48,7 @@
+ #include "chrome/browser/ui/browser_commands.h"
+ #include "chrome/browser/ui/browser_content_setting_bubble_model_delegate.h"
+ #include "chrome/browser/ui/browser_element_identifiers.h"
++#include "chrome/browser/ui/browser_location_bar_model_delegate.h"
+ #include "chrome/browser/ui/browser_tabstrip.h"
+ #include "chrome/browser/ui/browser_window.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_features.h"
+@@ -85,6 +86,7 @@
+ #include "chrome/browser/ui/views/global_media_controls/media_toolbar_button_view.h"
+ #include "chrome/browser/ui/views/intent_picker_bubble_view.h"
+ #include "chrome/browser/ui/views/location_bar/webui_location_bar.h"
++#include "chrome/browser/ui/views/omnibox/omnibox_view_views.h"
+ #include "chrome/browser/ui/views/page_action/page_action_container_view.h"
+ #include "chrome/browser/ui/views/page_action/page_action_view.h"
+ #include "chrome/browser/ui/views/page_action/page_action_view_interface.h"
+@@ -1482,6 +1484,49 @@ gfx::Size ToolbarView::GetMinimumSize() const {
+   return size;
+ }
+ 
++int ToolbarView::GetStackedLocationBarRowHeight() const {
++  // Tantalum: the gap between the two rows plus the location bar's row.
++  constexpr int kStackedRowGap = 4;
++  return stacked_location_bar_ && location_bar_view_
++             ? kStackedRowGap + location_bar_view_->GetPreferredSize().height()
++             : 0;
++}
++
++void ToolbarView::SetStackedLocationBar(bool stacked, int leading_inset) {
++  if (!location_bar_view_ || display_mode_ != DisplayMode::kNormal) {
++    stacked = false;
++  }
++  if (!stacked) {
++    leading_inset = 0;
++  }
++  if (stacked == stacked_location_bar_ &&
++      leading_inset == stacked_leading_inset_) {
++    return;
++  }
++  stacked_location_bar_ = stacked;
++  stacked_leading_inset_ = leading_inset;
++  if (location_bar_view_) {
++    // The first row's FlexLayout leaves the location bar out; Layout() puts
++    // it on the second row.
++    location_bar_view_->SetProperty(views::kViewIgnoredByLayoutKey, stacked);
++  }
++  // The second row is only as wide as the sidebar, too narrow for a full URL:
++  // the idle omnibox shows the host alone, elided from the start, so the
++  // site's registrable domain stays visible.
++  if (BrowserLocationBarModelDelegate* delegate =
++          browser_->GetFeatures().location_bar_model_delegate()) {
++    delegate->SetShowHostOnly(stacked);
++  }
++  if (location_bar_view_ && location_bar_view_->omnibox_view()) {
++    location_bar_view_->omnibox_view()->SetElideFromStart(stacked);
++    location_bar_view_->omnibox_view()->Update();
++  }
++  if (initialized_ && layout_manager_) {
++    LayoutCommon();
++  }
++  PreferredSizeChanged();
++}
++
+ void ToolbarView::Layout(PassKey) {
+   // If we have not been initialized yet just do nothing.
+   if (!initialized_) {
+@@ -1521,6 +1566,17 @@ void ToolbarView::Layout(PassKey) {
+   // Call super implementation to ensure layout manager and child layouts
+   // happen.
+   LayoutSuperclass<AccessiblePaneView>(this);
++
++  // Tantalum: the stacked location bar spans the second row.
++  if (stacked_location_bar_ && location_bar_view_ &&
++      display_mode_ == DisplayMode::kNormal) {
++    const gfx::Insets margin =
++        GetLayoutInsets(LayoutInset::TOOLBAR_INTERIOR_MARGIN);
++    const int row_height = location_bar_view_->GetPreferredSize().height();
++    location_bar_view_->SetBounds(
++        margin.left(), height() - margin.bottom() - row_height,
++        std::max(0, width() - margin.width()), row_height);
++  }
+ }
+ 
+ void ToolbarView::OnThemeChanged() {
+@@ -1765,6 +1821,19 @@ void ToolbarView::LayoutCommon() {
+       interior_margin.set_right(0);
+     }
+   }
++  // Tantalum: with the location bar stacked, the first row starts past the
++  // window controls and keeps room below it for the location bar's row.
++  if (stacked_location_bar_ && location_bar_view_) {
++    if (is_rtl) {
++      interior_margin.set_right(
++          std::max(interior_margin.right(), stacked_leading_inset_));
++    } else {
++      interior_margin.set_left(
++          std::max(interior_margin.left(), stacked_leading_inset_));
++    }
++    interior_margin.set_bottom(interior_margin.bottom() +
++                               GetStackedLocationBarRowHeight());
++  }
+   layout_manager_->SetInteriorMargin(interior_margin);
+ 
+   // Extend buttons to the window edge if we're either in a maximized or
+diff --git a/chrome/browser/ui/views/toolbar/toolbar_view.h b/chrome/browser/ui/views/toolbar/toolbar_view.h
+index be29078..6a2ea95 100644
+--- a/chrome/browser/ui/views/toolbar/toolbar_view.h
++++ b/chrome/browser/ui/views/toolbar/toolbar_view.h
+@@ -123,6 +123,15 @@ class ToolbarView : public views::AccessiblePaneView,
+   // Create the contents of the Browser Toolbar.
+   void Init();
+ 
++  // Tantalum: in the tab sidebar, gives the location bar a row of its own
++  // under the other toolbar controls, and starts the first row
++  // `leading_inset` from the leading edge, beside the window controls.
++  void SetStackedLocationBar(bool stacked, int leading_inset);
++
++  // Tantalum: the height the stacked location bar's row adds to the
++  // toolbar, or 0 when it is not stacked.
++  int GetStackedLocationBarRowHeight() const;
++
+   // Forces the toolbar (and transitively the location bar) to update its
+   // current state.  If |tab| is non-NULL, we're switching (back?) to this tab
+   // and should restore any previous location bar state (such as user editing)
+@@ -471,6 +480,10 @@ class ToolbarView : public views::AccessiblePaneView,
+   // Whether this toolbar has been initialized.
+   bool initialized_ = false;
+ 
++  // Tantalum: see SetStackedLocationBar().
++  bool stacked_location_bar_ = false;
++  int stacked_leading_inset_ = 0;
++
+   // A chevron button that indicates some toolbar elements have overflowed
+   // due to small toolbar view width. Visibility controlled by
+   // `toolbar_controller_`.

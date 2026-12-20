@@ -1,0 +1,65 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+
+When the active tab closes, Chromium activates a tab it opened, else
+another tab its opener opened, else its opener, else its neighbour. Going
+back to the tab used most recently instead means closing a tab you
+opened for a moment returns you to where you were.
+
+TantalumReturnToRecentTab, on by default and a Settings > Tantalum switch,
+does that: of the tabs that could be activated (not collapsed, and inside
+a focused group if one is focused), the one with the latest last-active
+time. Split views still hand the focus to the other half first.
+
+macOS build only: patches/macos/ is applied by tantalum-build and never by
+the Linux RPM.
+---
+diff --git a/chrome/browser/ui/tabs/tab_strip_model.cc b/chrome/browser/ui/tabs/tab_strip_model.cc
+--- a/chrome/browser/ui/tabs/tab_strip_model.cc
++++ b/chrome/browser/ui/tabs/tab_strip_model.cc
+@@ -129,6 +129,11 @@
+ 
+ namespace {
+ 
++// Tantalum: when the active tab closes, go back to the tab used most
++// recently, instead of a tab it opened, its opener
++// or its neighbour. A Settings > Tantalum switch.
++BASE_FEATURE(kTantalumReturnToRecentTab, base::FEATURE_ENABLED_BY_DEFAULT);
++
+ TabGroupModelFactory* factory_instance = nullptr;
+ 
+ // Works similarly to base::AutoReset but checks for access from the wrong
+@@ -6262,6 +6267,24 @@
+       return !IsTabCollapsed(index) && is_valid_for_focus(index);
+     };
+ 
++    if (base::FeatureList::IsEnabled(kTantalumReturnToRecentTab)) {
++      int recent = kNoTab;
++      base::Time latest;
++      for (int i = 0; i < count(); ++i) {
++        if (block_tabs.Contains(gfx::Range(i)) || !is_eligible(i)) {
++          continue;
++        }
++        const base::Time used = GetWebContentsAt(i)->GetLastActiveTime();
++        if (recent == kNoTab || used > latest) {
++          recent = i;
++          latest = used;
++        }
++      }
++      if (recent != kNoTab) {
++        return GetTabIndexAfterClosing(recent, block_tabs);
++      }
++    }
++
+     // First preference is a tab the block opened.
+     int new_selected_index =
+         GetIndexOfNextWebContentsOpenedBy(block_tabs, is_eligible);

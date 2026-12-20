@@ -1,0 +1,81 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+
+Freeze background tabs beyond the five most recently used.
+
+Only the tabs in use need to keep running. Chromium has that policy
+("infinite tabs" freezing: all but the five most recently visible tabs
+are frozen, woken for five seconds each minute to deliver messages, and
+never frozen while playing sound, capturing or otherwise protected) but
+leaves it off. Add kTantalumFreezeOlderTabs, on by default and shown in
+Settings > Tantalum, that turns the same policy on with its own defaults.
+
+macOS build only: patches/macos/ is applied by tantalum-build and never by
+the Linux RPM.
+---
+diff --git a/components/performance_manager/features.cc b/components/performance_manager/features.cc
+--- a/components/performance_manager/features.cc
++++ b/components/performance_manager/features.cc
+@@ -240,6 +240,13 @@
+ 
+ BASE_FEATURE(kInfiniteTabsFreezing, base::FEATURE_DISABLED_BY_DEFAULT);
+ 
++BASE_FEATURE(kTantalumFreezeOlderTabs, base::FEATURE_ENABLED_BY_DEFAULT);
++
++bool IsFreezeBeyondProtectedTabsEnabled() {
++  return base::FeatureList::IsEnabled(kInfiniteTabsFreezing) ||
++         base::FeatureList::IsEnabled(kTantalumFreezeOlderTabs);
++}
++
+ BASE_FEATURE_PARAM(int,
+                    kInfiniteTabsFreezing_NumProtectedTabs,
+                    &kInfiniteTabsFreezing,
+diff --git a/components/performance_manager/freezing/freezing_policy.cc b/components/performance_manager/freezing/freezing_policy.cc
+--- a/components/performance_manager/freezing/freezing_policy.cc
++++ b/components/performance_manager/freezing/freezing_policy.cc
+@@ -249,7 +249,7 @@
+           /*cpu_proportion_type=*/resource_attribution::CPUProportionTracker::
+               CPUProportionType::kBackground),
+       infinite_tab_freezing_status_(
+-          base::FeatureList::IsEnabled(features::kInfiniteTabsFreezing)
++          features::IsFreezeBeyondProtectedTabsEnabled()
+               ? InfiniteTabFreezingStatus::kActiveWithPeriodicUnfreezing
+               : InfiniteTabFreezingStatus::kInactive) {
+   if (base::FeatureList::IsEnabled(features::kCPUMeasurementInFreezingPolicy) ||
+@@ -1520,8 +1520,7 @@
+ void FreezingPolicy::UpdateStateFromAvailableMemoryPercent(
+     int available_memory_percent,
+     base::ByteSize total_physical_memory) {
+-  bool is_active =
+-      base::FeatureList::IsEnabled(features::kInfiniteTabsFreezing);
++  bool is_active = features::IsFreezeBeyondProtectedTabsEnabled();
+   if (!is_active && base::FeatureList::IsEnabled(
+                         features::kInfiniteTabsFreezingOnMemoryPressure)) {
+     const bool use_low_ram = ShouldUseLowRamThresholds(total_physical_memory);
+diff --git a/components/performance_manager/public/features.h b/components/performance_manager/public/features.h
+--- a/components/performance_manager/public/features.h
++++ b/components/performance_manager/public/features.h
+@@ -206,6 +206,14 @@
+ // `kInfiniteTabsFreezing_UnfreezeDuration`).
+ BASE_DECLARE_FEATURE(kInfiniteTabsFreezing);
+ 
++// Tantalum: freezes background tabs beyond the five most recently used (the
++// kInfiniteTabsFreezing policy and its parameters). On by
++// default; Settings > Tantalum turns it off.
++BASE_DECLARE_FEATURE(kTantalumFreezeOlderTabs);
++
++// True if either switch above asks for freezing beyond the protected tabs.
++bool IsFreezeBeyondProtectedTabsEnabled();
++
+ // Number of most recently visible tabs protected from "infinite tabs" freezing.
+ BASE_DECLARE_FEATURE_PARAM(int, kInfiniteTabsFreezing_NumProtectedTabs);
+ 

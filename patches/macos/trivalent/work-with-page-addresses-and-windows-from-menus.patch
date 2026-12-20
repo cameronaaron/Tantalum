@@ -1,0 +1,390 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+
+Work with page addresses and windows from the menu bar.
+
+Edit gains Copy URL (Chromium only had it as Shift-Command-C) and Copy
+URL as Markdown (Option-Shift-Command-C), which copies "[title](address)".
+Tab gains Copy Addresses of Selected Tabs, one per line, and with Option
+held Copy Selected Tabs as Markdown. Every copied address is cleaned of
+tracking parameters as Copy URL's is. Window gains Merge All Windows,
+which moves the tabs of the profile's other ordinary windows into this
+one, keeping groups, split views and pinned tabs, and Keep Window on Top,
+a check-marked toggle that floats the window above other apps' windows.
+
+A page's title is untrusted text: chrome/common/tantalum/markdown_link.h
+escapes it so it stays inside the link's brackets, and
+crates/patchset/tests/markdown_link.rs runs macos/tests/markdown_link_test.cc
+against the copy of that header in this patch.
+
+macOS build only: patches/macos/ is applied by tantalum-build and never by
+the Linux RPM.
+---
+diff --git a/chrome/app/chrome_command_ids.h b/chrome/app/chrome_command_ids.h
+--- a/chrome/app/chrome_command_ids.h
++++ b/chrome/app/chrome_command_ids.h
+@@ -67,6 +67,13 @@
+ #define IDC_TANTALUM_SORT_TABS_BY_SITE  34078
+ #define IDC_TANTALUM_SORT_TABS_BY_TITLE 34079
+ #define IDC_TANTALUM_GROUP_TABS_BY_SITE 34084
++// Tantalum: copy page addresses (Edit and Tab menus) and arrange windows
++// (Window menu).
++#define IDC_TANTALUM_COPY_URL_AS_MARKDOWN 34085
++#define IDC_TANTALUM_COPY_TAB_ADDRESSES 34086
++#define IDC_TANTALUM_COPY_TAB_ADDRESSES_AS_MARKDOWN 34087
++#define IDC_TANTALUM_MERGE_ALL_WINDOWS  34088
++#define IDC_TANTALUM_KEEP_WINDOW_ON_TOP 34089
+ // Tantalum: open a little window: one page, no tab strip (File menu).
+ #define IDC_TANTALUM_NEW_LITTLE_WINDOW  34068
+ #define IDC_SEARCH                      34035
+diff --git a/chrome/app/generated_resources.grd b/chrome/app/generated_resources.grd
+--- a/chrome/app/generated_resources.grd
++++ b/chrome/app/generated_resources.grd
+@@ -15052,6 +15052,21 @@
+         <message name="IDS_TANTALUM_GROUP_TABS_BY_SITE_MAC" desc="In Title Case: The Mac menu item that puts tabs from the same website into a tab group named for that site.">
+           Group Tabs by Site
+         </message>
++        <message name="IDS_TANTALUM_COPY_URL_AS_MARKDOWN_MAC" desc="In Title Case: The Mac Edit menu item that copies the current page's title and address as a Markdown link.">
++          Copy URL as Markdown
++        </message>
++        <message name="IDS_TANTALUM_COPY_TAB_ADDRESSES_MAC" desc="In Title Case: The Mac Tab menu item that copies the addresses of the selected tabs, one per line.">
++          Copy Addresses of Selected Tabs
++        </message>
++        <message name="IDS_TANTALUM_COPY_TAB_ADDRESSES_AS_MARKDOWN_MAC" desc="In Title Case: The Mac Tab menu item, shown while Option is held, that copies the selected tabs as Markdown links, one per line.">
++          Copy Selected Tabs as Markdown
++        </message>
++        <message name="IDS_TANTALUM_MERGE_ALL_WINDOWS_MAC" desc="In Title Case: The Mac Window menu item that moves the tabs of every other window of this profile into this window.">
++          Merge All Windows
++        </message>
++        <message name="IDS_TANTALUM_KEEP_WINDOW_ON_TOP_MAC" desc="In Title Case: The Mac Window menu item, with a check mark, that keeps this window above the windows of other apps.">
++          Keep Window on Top
++        </message>
+         <message name="IDS_DUPLICATE_TARGET_TAB_MAC" desc="In Title Case: The Mac menu item for duplicating the selected tab(s).">
+           Duplicate Selected Tab
+         </message>
+diff --git a/chrome/browser/ui/browser_command_controller.cc b/chrome/browser/ui/browser_command_controller.cc
+--- a/chrome/browser/ui/browser_command_controller.cc
++++ b/chrome/browser/ui/browser_command_controller.cc
+@@ -897,6 +897,24 @@
+     case IDC_TANTALUM_GROUP_TABS_BY_SITE:
+       GroupTabsBySite(browser_);
+       break;
++    case IDC_TANTALUM_COPY_URL_AS_MARKDOWN:
++      if (content::WebContents* contents =
++              browser_->tab_strip_model()->GetActiveWebContents()) {
++        CopyURLAsMarkdown(browser_, contents);
++      }
++      break;
++    case IDC_TANTALUM_COPY_TAB_ADDRESSES:
++      CopySelectedTabAddresses(browser_, /*markdown=*/false);
++      break;
++    case IDC_TANTALUM_COPY_TAB_ADDRESSES_AS_MARKDOWN:
++      CopySelectedTabAddresses(browser_, /*markdown=*/true);
++      break;
++    case IDC_TANTALUM_MERGE_ALL_WINDOWS:
++      MergeAllWindows(browser_);
++      break;
++    case IDC_TANTALUM_KEEP_WINDOW_ON_TOP:
++      ToggleKeepWindowOnTop(browser_);
++      break;
+     case IDC_RESTORE_TAB:
+       RestoreTab(browser_);
+       break;
+@@ -2073,6 +2091,10 @@
+       is_web_app_or_custom_tab ||
+       !sharing_hub::SharingIsDisabledByPolicy(browser_->GetProfile());
+   command_updater_->UpdateCommandEnabled(IDC_COPY_URL, enable_copy_url);
++  command_updater_->UpdateCommandEnabled(IDC_TANTALUM_COPY_URL_AS_MARKDOWN,
++                                         enable_copy_url);
++  command_updater_->UpdateCommandEnabled(IDC_TANTALUM_KEEP_WINDOW_ON_TOP,
++                                         true);
+   command_updater_->UpdateCommandEnabled(IDC_WEB_APP_SETTINGS,
+                                          is_web_app_or_custom_tab);
+   command_updater_->UpdateCommandEnabled(IDC_WEB_APP_MENU_APP_INFO,
+@@ -2114,6 +2136,12 @@
+                                          supports_tabs);
+   command_updater_->UpdateCommandEnabled(IDC_TANTALUM_GROUP_TABS_BY_SITE,
+                                          supports_tabs);
++  command_updater_->UpdateCommandEnabled(IDC_TANTALUM_COPY_TAB_ADDRESSES,
++                                         supports_tabs);
++  command_updater_->UpdateCommandEnabled(
++      IDC_TANTALUM_COPY_TAB_ADDRESSES_AS_MARKDOWN, supports_tabs);
++  command_updater_->UpdateCommandEnabled(IDC_TANTALUM_MERGE_ALL_WINDOWS,
++                                         supports_tabs);
+   command_updater_->UpdateCommandEnabled(IDC_TAB_SCROLL_BUTTONS_TOGGLE_PIN,
+                                          supports_tabs);
+ 
+diff --git a/chrome/browser/ui/browser_commands.cc b/chrome/browser/ui/browser_commands.cc
+--- a/chrome/browser/ui/browser_commands.cc
++++ b/chrome/browser/ui/browser_commands.cc
+@@ -149,6 +149,7 @@
+ #include "chrome/browser/web_applications/web_app_registrar.h"
+ #include "chrome/common/chrome_features.h"
+ #include "chrome/common/tantalum/clean_link.h"
++#include "chrome/common/tantalum/markdown_link.h"
+ #include "chrome/common/content_restriction.h"
+ #include "chrome/common/pref_names.h"
+ #include "chrome/common/url_constants.h"
+@@ -222,12 +223,14 @@
+ #include "rlz/buildflags/buildflags.h"
+ #include "third_party/metrics_proto/omnibox_event.pb.h"
+ #include "third_party/omnibox_proto/chrome_aim_entry_point.pb.h"
++#include "ui/base/base_window.h"
+ #include "ui/base/clipboard/clipboard.h"
+ #include "ui/base/clipboard/clipboard_buffer.h"
+ #include "ui/base/clipboard/scoped_clipboard_writer.h"
+ #include "ui/base/models/list_selection_model.h"
+ #include "ui/base/mojom/window_open_disposition.mojom.h"
+ #include "ui/base/page_transition_types.h"
++#include "ui/base/ui_base_types.h"
+ #include "ui/display/display.h"
+ #include "ui/display/screen.h"
+ #include "ui/events/keycodes/keyboard_codes.h"
+@@ -3426,6 +3429,65 @@
+ #endif
+ }
+ 
++void CopyURLAsMarkdown(BrowserWindowInterface* browser,
++                       content::WebContents* web_contents) {
++  const GURL url = tantalum::CleanLink(web_contents->GetVisibleURL());
++  ui::ScopedClipboardWriter scw(ui::ClipboardBuffer::kCopyPaste);
++  scw.WriteText(base::UTF8ToUTF16(tantalum::MarkdownLink(
++      base::UTF16ToUTF8(web_contents->GetTitle()), url.spec())));
++}
++
++void CopySelectedTabAddresses(BrowserWindowInterface* browser, bool markdown) {
++  TabStripModel* const model = browser->GetTabStripModel();
++  std::string text;
++  for (int index = 0; index < model->count(); ++index) {
++    if (!model->IsTabSelected(index)) {
++      continue;
++    }
++    content::WebContents* const contents = model->GetWebContentsAt(index);
++    const GURL url = tantalum::CleanLink(contents->GetVisibleURL());
++    if (!text.empty()) {
++      text += '\n';
++    }
++    text += markdown ? tantalum::MarkdownLink(
++                           base::UTF16ToUTF8(contents->GetTitle()), url.spec())
++                     : url.spec();
++  }
++  if (text.empty()) {
++    return;
++  }
++  ui::ScopedClipboardWriter scw(ui::ClipboardBuffer::kCopyPaste);
++  scw.WriteText(base::UTF8ToUTF16(text));
++}
++
++void MergeAllWindows(BrowserWindowInterface* browser) {
++  if (browser->GetType() != BrowserWindowInterface::Type::TYPE_NORMAL) {
++    return;
++  }
++  // An emptied window closes in a later task, so the list stays valid.
++  for (BrowserWindowInterface* other : GetAllBrowserWindowInterfaces()) {
++    if (other == browser || other->GetProfile() != browser->GetProfile() ||
++        other->GetType() != BrowserWindowInterface::Type::TYPE_NORMAL) {
++      continue;
++    }
++    TabStripModel* const model = other->GetTabStripModel();
++    if (model->empty() || model->closing_all()) {
++      continue;
++    }
++    std::vector<int> indices(model->count());
++    std::iota(indices.begin(), indices.end(), 0);
++    MoveTabsToExistingWindow(other, browser, indices);
++  }
++}
++
++void ToggleKeepWindowOnTop(BrowserWindowInterface* browser) {
++  ui::BaseWindow* const window = browser->GetWindow();
++  window->SetZOrderLevel(
++      window->GetZOrderLevel() == ui::ZOrderLevel::kFloatingWindow
++          ? ui::ZOrderLevel::kNormal
++          : ui::ZOrderLevel::kFloatingWindow);
++}
++
+ bool CanCopyUrl(BrowserWindowInterface* browser) {
+   return IsWebAppOrCustomTab(browser) ||
+          !sharing_hub::SharingIsDisabledByPolicy(browser->GetProfile());
+diff --git a/chrome/browser/ui/browser_commands.h b/chrome/browser/ui/browser_commands.h
+--- a/chrome/browser/ui/browser_commands.h
++++ b/chrome/browser/ui/browser_commands.h
+@@ -211,6 +211,19 @@
+ // loose tabs from the same site, two or more, into a group named for the
+ // site.
+ void GroupTabsBySite(BrowserWindowInterface* browser);
++// Tantalum: copies the page's title and address, cleaned of tracking
++// parameters, as a Markdown link.
++void CopyURLAsMarkdown(BrowserWindowInterface* browser,
++                       content::WebContents* web_contents);
++// Tantalum: copies the addresses of the selected tabs, cleaned of tracking
++// parameters, one per line, as plain addresses or Markdown links.
++void CopySelectedTabAddresses(BrowserWindowInterface* browser, bool markdown);
++// Tantalum: moves every tab of the profile's other ordinary windows into
++// `browser`, keeping groups, split views and pinned tabs; the emptied
++// windows close.
++void MergeAllWindows(BrowserWindowInterface* browser);
++// Tantalum: keeps the window above other apps' windows, or stops.
++void ToggleKeepWindowOnTop(BrowserWindowInterface* browser);
+ // Tantalum: starts the timers that run Clean Up Tabs and Group Tabs by Site
+ // over every ordinary window, for the switches that are on. Safe to call for
+ // each new window: the timers start once.
+diff --git a/chrome/browser/ui/cocoa/accelerators_cocoa.mm b/chrome/browser/ui/cocoa/accelerators_cocoa.mm
+--- a/chrome/browser/ui/cocoa/accelerators_cocoa.mm
++++ b/chrome/browser/ui/cocoa/accelerators_cocoa.mm
+@@ -40,6 +40,9 @@
+     {IDC_DEV_TOOLS_INSPECT, ui::EF_COMMAND_DOWN | ui::EF_ALT_DOWN, ui::VKEY_C},
+     // Tantalum: Copy URL, cleaned of tracking parameters.
+     {IDC_COPY_URL, ui::EF_COMMAND_DOWN | ui::EF_SHIFT_DOWN, ui::VKEY_C},
++    // Tantalum: Copy URL as Markdown.
++    {IDC_TANTALUM_COPY_URL_AS_MARKDOWN,
++     ui::EF_COMMAND_DOWN | ui::EF_ALT_DOWN | ui::EF_SHIFT_DOWN, ui::VKEY_C},
+     {IDC_FIND, ui::EF_COMMAND_DOWN, ui::VKEY_F},
+     {IDC_NEW_INCOGNITO_WINDOW, ui::EF_COMMAND_DOWN | ui::EF_SHIFT_DOWN,
+      ui::VKEY_N},
+diff --git a/chrome/browser/ui/cocoa/main_menu_builder.mm b/chrome/browser/ui/cocoa/main_menu_builder.mm
+--- a/chrome/browser/ui/cocoa/main_menu_builder.mm
++++ b/chrome/browser/ui/cocoa/main_menu_builder.mm
+@@ -198,6 +198,12 @@
+               Item(IDS_COPY_MAC)
+                   .tag(IDC_CONTENT_CONTEXT_COPY)
+                   .action(@selector(copy:)),
++              Item(IDS_COPY_URL)
++                  .command_id(IDC_COPY_URL)
++                  .remove_if(is_pwa),
++              Item(IDS_TANTALUM_COPY_URL_AS_MARKDOWN_MAC)
++                  .command_id(IDC_TANTALUM_COPY_URL_AS_MARKDOWN)
++                  .remove_if(is_pwa),
+               Item(IDS_PASTE_MAC)
+                   .tag(IDC_CONTENT_CONTEXT_PASTE)
+                   .action(@selector(paste:)),
+@@ -483,6 +489,11 @@
+                Item(IDS_NAME_WINDOW_MAC)
+                    .command_id(IDC_NAME_WINDOW)
+                    .remove_if(is_pwa),
++              Item(IDS_TANTALUM_MERGE_ALL_WINDOWS_MAC)
++                  .command_id(IDC_TANTALUM_MERGE_ALL_WINDOWS)
++                  .remove_if(is_pwa),
++              Item(IDS_TANTALUM_KEEP_WINDOW_ON_TOP_MAC)
++                  .command_id(IDC_TANTALUM_KEEP_WINDOW_ON_TOP),
+               Item().is_separator()
+                   .remove_if(is_pwa),
+               Item(IDS_SHOW_DOWNLOADS_MAC)
+@@ -545,6 +556,12 @@
+                   .command_id(IDC_TANTALUM_SORT_TABS_BY_TITLE),
+               Item(IDS_TANTALUM_GROUP_TABS_BY_SITE_MAC)
+                   .command_id(IDC_TANTALUM_GROUP_TABS_BY_SITE),
++              Item(IDS_TANTALUM_COPY_TAB_ADDRESSES_MAC)
++                  .command_id(IDC_TANTALUM_COPY_TAB_ADDRESSES),
++              Item(IDS_TANTALUM_COPY_TAB_ADDRESSES_AS_MARKDOWN_MAC)
++                  .command_id(IDC_TANTALUM_COPY_TAB_ADDRESSES_AS_MARKDOWN)
++                  .is_alternate()
++                  .key_equivalent(@"", NSEventModifierFlagOption),
+               Item(IDS_DUPLICATE_TARGET_TAB_MAC)
+                   .command_id(IDC_DUPLICATE_TARGET_TAB)
+                   .is_alternate()
+diff --git a/chrome/browser/ui/views/frame/browser_native_widget_mac.mm b/chrome/browser/ui/views/frame/browser_native_widget_mac.mm
+--- a/chrome/browser/ui/views/frame/browser_native_widget_mac.mm
++++ b/chrome/browser/ui/views/frame/browser_native_widget_mac.mm
+@@ -69,10 +69,12 @@
+ #include "ui/actions/actions.h"
+ #include "ui/base/accelerators/global_accelerator_listener/global_accelerator_listener.h"
+ #import "ui/base/cocoa/window_size_constants.h"
++#include "ui/base/base_window.h"
+ #include "ui/base/l10n/l10n_util.h"
+ #include "ui/base/mojom/window_open_disposition.mojom-shared.h"
+ #include "ui/base/mojom/window_show_state.mojom.h"
+ #include "ui/base/ui_base_features.h"
++#include "ui/base/ui_base_types.h"
+ #include "ui/compositor/compositor.h"
+ #include "ui/gfx/color_utils.h"
+ #include "ui/native_theme/native_theme.h"
+@@ -508,6 +510,10 @@
+           prefs->GetBoolean(bookmarks::prefs::kShowBookmarkBar);
+       break;
+     }
++    case IDC_TANTALUM_KEEP_WINDOW_ON_TOP:
++      result->new_toggle_state = browser->GetWindow()->GetZOrderLevel() ==
++                                 ui::ZOrderLevel::kFloatingWindow;
++      break;
+     case IDC_TOGGLE_FULLSCREEN_TOOLBAR: {
+       web_app::AppBrowserController* app_controller =
+           web_app::AppBrowserController::From(browser);
+diff --git a/chrome/common/tantalum/markdown_link.h b/chrome/common/tantalum/markdown_link.h
+new file mode 100644
+--- /dev/null
++++ b/chrome/common/tantalum/markdown_link.h
+@@ -0,0 +1,64 @@
++// Copyright 2026 The Tantalum Authors
++// Licensed under the Apache License, Version 2.0.
++
++#ifndef CHROME_COMMON_TANTALUM_MARKDOWN_LINK_H_
++#define CHROME_COMMON_TANTALUM_MARKDOWN_LINK_H_
++
++#include <string>
++#include <string_view>
++
++// Tantalum: writes a page's title and address as a Markdown link,
++// "[title](address)", for Edit > Copy URL as Markdown and Tab > Copy Tab
++// Addresses as Markdown. Any text a page puts in its title must stay inside
++// the brackets: backslashes and brackets are escaped, and line breaks and
++// other control characters become spaces, so a title can't end the link
++// early or start a new Markdown block. An address can't hold spaces, and
++// its parentheses are percent-encoded so they can't close the link. An
++// empty title uses the address. No dependency on //url, so it can be
++// tested on its own.
++namespace tantalum {
++
++inline std::string MarkdownLink(std::string_view title, std::string_view url) {
++  std::string text;
++  bool space = false;
++  for (const char c : title) {
++    const unsigned char u = static_cast<unsigned char>(c);
++    if (u < 0x20 || u == 0x7f || c == ' ') {
++      space = !text.empty();
++      continue;
++    }
++    if (space) {
++      text += ' ';
++      space = false;
++    }
++    if (c == '\\' || c == '[' || c == ']') {
++      text += '\\';
++    }
++    text += c;
++  }
++  std::string address;
++  for (const char c : url) {
++    if (c == '(') {
++      address += "%28";
++    } else if (c == ')') {
++      address += "%29";
++    } else if (c == ' ') {
++      address += "%20";
++    } else if (static_cast<unsigned char>(c) >= 0x20) {
++      address += c;
++    }
++  }
++  if (text.empty()) {
++    for (const char c : address) {
++      if (c == '\\' || c == '[' || c == ']') {
++        text += '\\';
++      }
++      text += c;
++    }
++  }
++  return "[" + text + "](" + address + ")";
++}
++
++}  // namespace tantalum
++
++#endif  // CHROME_COMMON_TANTALUM_MARKDOWN_LINK_H_

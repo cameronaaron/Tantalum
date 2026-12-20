@@ -1,0 +1,83 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+
+Keep reading mode from contacting Google.
+
+Reading mode fetched its fonts from fonts.googleapis.com every time it
+opened, which tells Google that it was opened and from which address, and
+its content security policy also allowed Google Fonts, gstatic and Google
+Translate. Use the fonts installed on the Mac instead (a font that isn't
+installed falls back to the system font) and drop every Google host from
+the policy, so reading mode loads nothing from the web.
+
+macOS build only: patches/macos/ is applied by tantalum-build and never by
+the Linux RPM.
+---
+diff --git a/chrome/browser/resources/side_panel/read_anything/app/read_anything_toolbar.ts b/chrome/browser/resources/side_panel/read_anything/app/read_anything_toolbar.ts
+--- a/chrome/browser/resources/side_panel/read_anything/app/read_anything_toolbar.ts
++++ b/chrome/browser/resources/side_panel/read_anything/app/read_anything_toolbar.ts
+@@ -291,21 +291,11 @@
+   // Internet connections. Since we don't want this to block the rest of
+   // Reading Mode from loading, we load this stylesheet asynchronously
+   // in TypeScript instead of in read_anything.html
++  // Tantalum: never fetch fonts from Google, which would tell Google each
++  // time reading mode opens. The font menu uses the fonts installed on this
++  // Mac; a font that isn't installed falls back to the system font.
+   loadFontsStylesheet() {
+-    const link = document.createElement('link');
+-    link.rel = 'preload';
+-    link.as = 'style';
+-    link.href = 'https://fonts.googleapis.com/css?family=';
+-    link.href += this.visualBrowserProxy_.getAllFonts().join('|');
+-    link.href = link.href.replace(' ', '+');
+-
+-    link.addEventListener('load', () => {
+-      link.media = 'all';
+-      link.rel = 'stylesheet';
+-      this.setFontsLoaded();
+-    }, {once: true});
+-
+-    document.head.appendChild(link);
++    this.setFontsLoaded();
+   }
+ 
+   setFontsLoaded() {
+diff --git a/chrome/browser/ui/webui/side_panel/read_anything/read_anything_untrusted_ui.cc b/chrome/browser/ui/webui/side_panel/read_anything/read_anything_untrusted_ui.cc
+--- a/chrome/browser/ui/webui/side_panel/read_anything/read_anything_untrusted_ui.cc
++++ b/chrome/browser/ui/webui/side_panel/read_anything/read_anything_untrusted_ui.cc
+@@ -253,21 +253,19 @@
+   source->AddResourcePaths(kSidePanelSharedResources);
+   source->OverrideContentSecurityPolicy(
+       network::mojom::CSPDirectiveName::ScriptSrc,
++      // Tantalum: no Google hosts. Reading mode loads nothing from the web.
+       "script-src 'self' chrome-untrusted://resources "
+-      "chrome-untrusted://webui-test https://translate.googleapis.com "
+-      "https://translate.google.com;");
++      "chrome-untrusted://webui-test;");
+   source->OverrideContentSecurityPolicy(
+       network::mojom::CSPDirectiveName::ConnectSrc,
+-      "connect-src 'self' https://translate.googleapis.com "
+-      "https://translate.google.com;");
++      "connect-src 'self';");
+   source->OverrideContentSecurityPolicy(
+       network::mojom::CSPDirectiveName::StyleSrc,
+       "style-src 'self' chrome-untrusted://resources chrome-untrusted://theme "
+-      "https://fonts.googleapis.com https://www.gstatic.com 'unsafe-inline';");
++      "'unsafe-inline';");
+   source->OverrideContentSecurityPolicy(
+       network::mojom::CSPDirectiveName::FontSrc,
+-      "font-src 'self' chrome-untrusted://resources "
+-      "https://fonts.gstatic.com;");
++      "font-src 'self' chrome-untrusted://resources;");
+   source->OverrideContentSecurityPolicy(
+       network::mojom::CSPDirectiveName::ImgSrc,
+       "img-src 'self' data: chrome://resources https: "

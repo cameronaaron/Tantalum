@@ -1,0 +1,211 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+
+Check for and download components through GrapheneOS's Vanadium proxies.
+
+GrapheneOS runs update.vanadium.app and dl.vanadium.app, HTTPS reverse
+proxies to Google's component update server and download hosts, for its
+browser Vanadium (its 0128 patch points Vanadium at them). Through them,
+Google no longer sees the user's IP address on component updates; it still
+sees a Chromium on macOS asking. GrapheneOS sees the address instead, and
+publishes that it keeps logs at most 10 days. Google signs both the update
+answer (CUP) and each CRX, and the browser checks both, so a proxy can
+withhold an update but not alter one.
+
+A new VanadiumComponentServers feature, on by default, routes:
+- the component updater's update checks (ChromeConfigurator::UpdateUrl;
+  a --component-updater=url-source= override is kept as given), its pings
+  when they are switched on (PingUrl), and
+- downloads from Google's component download hosts. The rewrite happens in
+  CrxDownloader::StartDownload, which every downloader goes through, so it
+  also covers downloaders other than the URL fetcher that Vanadium's own
+  change edits.
+
+Downloads also use https only. The update answer lists each file over
+http and https, and the downloader takes the first, which is http: the
+first macOS build fetched Widevine in plain text. Every answer seen lists
+https copies too; if one did not, the download fails rather than fall
+back to http.
+
+Widevine downloads are left on Google's hosts: Widevine is not security
+data, and Vanadium has DRM off, so GrapheneOS's proxies never carry it for
+their own users. Extension update checks are untouched; they use their own
+configurator.
+
+There is no fallback to Google. While the proxies are unreachable,
+components keep the copy they have, and the user can switch the feature off
+in Tantalum Control (--disable-features=VanadiumComponentServers).
+
+macOS build only: patches/macos/ is applied by tantalum-build and never by
+the Linux RPM.
+---
+diff --git a/components/update_client/utils.h b/components/update_client/utils.h
+--- a/components/update_client/utils.h
++++ b/components/update_client/utils.h
+@@ -13,6 +13,7 @@
+ #include <utility>
+ #include <vector>
+ 
++#include "base/feature_list.h"
+ #include "base/files/file_path.h"
+ #include "base/files/scoped_temp_dir.h"
+ #include "base/functional/callback_forward.h"
+@@ -129,6 +130,19 @@
+ }
+ #endif  // BUILDFLAG(IS_WIN)
+ 
++// Tantalum: check for and download security components through GrapheneOS's
++// proxies for Vanadium (update.vanadium.app, dl.vanadium.app) instead of
++// Google's servers, so Google does not see the user's IP address.
++BASE_DECLARE_FEATURE(kVanadiumComponentServers);
++
++// Tantalum: while kVanadiumComponentServers is on, `url` moved to
++// GrapheneOS's proxies: Google's component update server to
++// update.vanadium.app, a component download on one of Google's download
++// hosts to dl.vanadium.app. Anything else is returned unchanged, and so is a
++// Widevine download: Widevine is not security data, and GrapheneOS's
++// browser has no use for it, so it keeps downloading from Google.
++GURL ViaVanadiumServers(const GURL& url);
++
+ // Perform a best-effort cleanup up of directories under `dir` that match
+ // `matcher` and are `older_than`.
+ void CleanupDirectoriesOlderThan(const base::FilePath& dir,
+diff --git a/components/update_client/utils.cc b/components/update_client/utils.cc
+--- a/components/update_client/utils.cc
++++ b/components/update_client/utils.cc
+@@ -42,6 +42,7 @@
+ #include "components/update_client/update_client_errors.h"
+ #include "crypto/hash.h"
+ #include "url/gurl.h"
++#include "url/url_constants.h"
+ 
+ #if BUILDFLAG(IS_WIN)
+ #include <shlobj.h>
+@@ -251,4 +252,32 @@
+       });
+ }
+ 
++BASE_FEATURE(kVanadiumComponentServers, base::FEATURE_ENABLED_BY_DEFAULT);
++
++GURL ViaVanadiumServers(const GURL& url) {
++  if (!base::FeatureList::IsEnabled(kVanadiumComponentServers) ||
++      !url.SchemeIsHTTPOrHTTPS()) {
++    return url;
++  }
++  const std::string_view host = url.host();
++  GURL::Replacements vanadium;
++  vanadium.SetSchemeStr(url::kHttpsScheme);
++  vanadium.ClearPort();
++  if (host == "update.googleapis.com") {
++    vanadium.SetHostStr("update.vanadium.app");
++    return url.ReplaceComponents(vanadium);
++  }
++  const bool google_download_host =
++      host == "edgedl.me.gvt1.com" || host == "redirector.gvt1.com" ||
++      host == "dl.google.com" ||
++      (host == "www.google.com" && url.path().starts_with("/dl/"));
++  // The Widevine CDM's ID; its files are named after it.
++  if (!google_download_host ||
++      url.ExtractFileName().starts_with("oimompecagnajdejgnnjijobebaeigek")) {
++    return url;
++  }
++  vanadium.SetHostStr("dl.vanadium.app");
++  return url.ReplaceComponents(vanadium);
++}
++
+ }  // namespace update_client
+diff --git a/components/update_client/crx_downloader.cc b/components/update_client/crx_downloader.cc
+index 091339d..1836a9b 100644
+--- a/components/update_client/crx_downloader.cc
++++ b/components/update_client/crx_downloader.cc
+@@ -6,6 +6,7 @@
+ 
+ #include <stdint.h>
+ 
++#include <algorithm>
+ #include <iterator>
+ #include <ostream>
+ #include <string>
+@@ -85,8 +86,21 @@ base::OnceClosure CrxDownloader::StartDownload(
+               perfetto::Flow::FromPointer(this));
+   DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
+ 
++  // Tantalum: every downloader, including the macOS background one and its
++  // fallbacks, takes its URLs from here. The answer lists each file on
++  // several hosts, over http and https: keep the https ones only, routed
++  // through the Vanadium servers, each once (on dl.vanadium.app several
++  // become the same URL).
++  std::vector<GURL> secure;
++  for (const GURL& url : urls) {
++    GURL via = ViaVanadiumServers(url);
++    if (via.SchemeIsCryptographic() && !std::ranges::contains(secure, via)) {
++      secure.push_back(std::move(via));
++    }
++  }
++
+   auto error = CrxDownloaderError::NONE;
+-  if (urls.empty()) {
++  if (secure.empty()) {
+     error = CrxDownloaderError::NO_URL;
+   } else if (expected_hash.empty()) {
+     error = CrxDownloaderError::NO_HASH;
+@@ -100,7 +114,7 @@ base::OnceClosure CrxDownloader::StartDownload(
+     return base::DoNothing();
+   }
+ 
+-  urls_ = urls;
++  urls_ = std::move(secure);
+   expected_hash_ = expected_hash;
+   current_url_ = urls_.begin();
+   download_callback_ = std::move(download_callback);
+diff --git a/chrome/browser/component_updater/chrome_component_updater_configurator.cc b/chrome/browser/component_updater/chrome_component_updater_configurator.cc
+--- a/chrome/browser/component_updater/chrome_component_updater_configurator.cc
++++ b/chrome/browser/component_updater/chrome_component_updater_configurator.cc
+@@ -7,6 +7,7 @@
+ #include <memory>
+ #include <optional>
+ #include <string>
++#include <algorithm>
+ #include <vector>
+ 
+ #include "base/check.h"
+@@ -44,6 +45,7 @@
+ #include "components/update_client/unzip/unzip_impl.h"
+ #include "components/update_client/unzipper.h"
+ #include "components/update_client/update_query_params.h"
++#include "components/update_client/utils.h"
+ #include "content/public/browser/browser_thread.h"
+ #include "services/network/public/cpp/shared_url_loader_factory.h"
+ 
+@@ -162,12 +164,20 @@ base::TimeDelta ChromeConfigurator::UpdateDelay() const {
+ 
+ std::vector<GURL> ChromeConfigurator::UpdateUrl() const {
+   DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
+-  return configurator_impl_.UpdateUrl();
++  // Tantalum: through GrapheneOS's proxy for Vanadium, while
++  // kVanadiumComponentServers is on. There is no fallback to Google: while
++  // the proxy is unreachable, components keep the copy they have.
++  std::vector<GURL> urls = configurator_impl_.UpdateUrl();
++  std::ranges::transform(urls, urls.begin(), &update_client::ViaVanadiumServers);
++  return urls;
+ }
+ 
+ std::vector<GURL> ChromeConfigurator::PingUrl() const {
+   DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
+-  return configurator_impl_.PingUrl();
++  // Tantalum: pings, when switched on, go where update checks go.
++  std::vector<GURL> urls = configurator_impl_.PingUrl();
++  std::ranges::transform(urls, urls.begin(), &update_client::ViaVanadiumServers);
++  return urls;
+ }
+ 
+ std::string ChromeConfigurator::GetProdId() const {

@@ -1,0 +1,52 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+
+Reopen the last session's tabs on startup, without the bar.
+
+Tantalum should bring back the tabs a window had when it was closed.
+Chromium starts on a New Tab page and puts a bar across every new window offering
+to turn restoring on. On macOS make "Continue where you left off" the
+default, which Settings > On startup still changes, and switch the bar
+off (SessionRestoreInfobar) since there is nothing left for it to offer.
+A profile that already chose another startup setting keeps it.
+
+macOS build only: patches/macos/ is applied by tantalum-build and never by
+the Linux RPM.
+---
+diff --git a/chrome/browser/prefs/session_startup_pref.cc b/chrome/browser/prefs/session_startup_pref.cc
+--- a/chrome/browser/prefs/session_startup_pref.cc
++++ b/chrome/browser/prefs/session_startup_pref.cc
+@@ -70,7 +70,9 @@
+   return SessionStartupPref::LAST;
+ #else
+ #if BUILDFLAG(IS_WIN) || BUILDFLAG(IS_LINUX) || BUILDFLAG(IS_MAC)
+-  if (features::kSetDefaultToContinueSession.Get()) {
++  // Tantalum: on macOS reopen the last session's tabs.
++  // Settings > On startup still changes it.
++  if (BUILDFLAG(IS_MAC) || features::kSetDefaultToContinueSession.Get()) {
+     return SessionStartupPref::LAST;
+   }
+ #elif BUILDFLAG(IS_ANDROID)
+diff --git a/chrome/browser/ui/ui_features.cc b/chrome/browser/ui/ui_features.cc
+--- a/chrome/browser/ui/ui_features.cc
++++ b/chrome/browser/ui/ui_features.cc
+@@ -431,7 +431,9 @@
+ BASE_FEATURE(kRespectShouldTriggerSessionRestoreOnDesktop,
+              base::FEATURE_ENABLED_BY_DEFAULT);
+ 
+-BASE_FEATURE(kSessionRestoreInfobar, base::FEATURE_ENABLED_BY_DEFAULT);
++// Tantalum: tabs come back by default, so the bar that offers to turn that
++// on (or off) is noise across the top of every new window.
++BASE_FEATURE(kSessionRestoreInfobar, base::FEATURE_DISABLED_BY_DEFAULT);
+ 
+ BASE_FEATURE_PARAM(bool,
+                    kSetDefaultToContinueSession,

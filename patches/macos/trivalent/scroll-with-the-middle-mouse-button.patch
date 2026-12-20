@@ -1,0 +1,53 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+
+Offer middle-click autoscroll on macOS.
+
+Middle-click autoscroll is the Windows habit of clicking the scroll
+wheel on a page and pointing in the direction to scroll. Blink
+implements it, and Chromium turns it on for Windows (and behind a flag for
+Linux) but never for the Mac. Add TantalumMiddleClickAutoscroll, off by
+default and offered in Settings > Tantalum, which turns it on. Middle-
+clicking a link still opens it in a new tab.
+
+macOS build only: patches/macos/ is applied by tantalum-build and never by
+the Linux RPM.
+---
+diff --git a/third_party/blink/renderer/core/exported/web_view_impl.cc b/third_party/blink/renderer/core/exported/web_view_impl.cc
+--- a/third_party/blink/renderer/core/exported/web_view_impl.cc
++++ b/third_party/blink/renderer/core/exported/web_view_impl.cc
+@@ -263,6 +263,13 @@
+ 
+ namespace {
+ 
++#if BUILDFLAG(IS_MAC)
++// Tantalum: pressing the middle button on a page and moving the pointer
++// scrolls it, as on Windows. Off by default; Settings > Tantalum turns it on.
++BASE_FEATURE(kTantalumMiddleClickAutoscroll,
++             base::FEATURE_DISABLED_BY_DEFAULT);
++#endif
++
+ class EmptyEventListener final : public NativeEventListener {
+  public:
+   void Invoke(ExecutionContext* execution_context, Event*) override {}
+@@ -2001,6 +2008,11 @@
+   if (base::FeatureList::IsEnabled(features::kMiddleClickAutoscroll)) {
+     RuntimeEnabledFeatures::SetMiddleClickAutoscrollEnabled(true);
+   }
++#elif BUILDFLAG(IS_MAC)
++  // Tantalum: middle-click autoscroll, as on Windows, behind a switch.
++  if (base::FeatureList::IsEnabled(kTantalumMiddleClickAutoscroll)) {
++    RuntimeEnabledFeatures::SetMiddleClickAutoscrollEnabled(true);
++  }
+ #endif
+ 
+   RuntimeEnabledFeatures::SetTranslateServiceEnabled(

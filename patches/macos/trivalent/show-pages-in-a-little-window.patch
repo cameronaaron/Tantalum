@@ -1,0 +1,517 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+
+Add a little window: one page, no tab strip.
+
+A small window is handy for a quick look at a link, away
+from the main window's tabs. Chromium 159 has no window type for that: a
+popup's address bar is read-only, and only a normal window has the full
+toolbar. So a little window is a normal window with a flag
+(BrowserWindowCreateParams::is_little_window) that WindowFeatureController
+reports as having no tab strip and no bookmarks bar. The toolbar keeps its
+normal mode and an editable omnibox, and the main-UI commands stay on.
+
+File > New Little Window (Option-Shift-Command-N; Split Tab keeps
+Option-Command-N) opens a 900x640 window centred on the screen with the
+omnibox focused. It is left out of session restore and of window
+placement, new windows don't copy its size, it can't go fullscreen, and
+it is never picked as the window that new tabs open in, so links that open
+a new tab go to the main window. Window > Show as Tab moves its page, with
+its history, into the main window (or a new one), which closes it.
+
+The command works with no window open too: the app controller handles it
+then. With no tab strip to drag, the toolbar's empty space moves the
+window, the same hit test Chromium uses for the toolbar in vertical-tabs
+mode.
+
+macOS build only: patches/macos/ is applied by tantalum-build and never by
+the Linux RPM.
+---
+diff --git a/chrome/app/chrome_command_ids.h b/chrome/app/chrome_command_ids.h
+index 20a012c..941629c 100644
+--- a/chrome/app/chrome_command_ids.h
++++ b/chrome/app/chrome_command_ids.h
+@@ -61,6 +61,8 @@
+ #define IDC_MOVE_TAB_PREVIOUS           34033
+ // Tantalum: close the tabs not used for a while (Tab > Clean Up Tabs).
+ #define IDC_TANTALUM_TIDY_TABS          34070
++// Tantalum: open a little window: one page, no tab strip (File menu).
++#define IDC_TANTALUM_NEW_LITTLE_WINDOW  34068
+ #define IDC_SEARCH                      34035
+ #define IDC_MINIMIZE_WINDOW             34046
+ #define IDC_MAXIMIZE_WINDOW             34047
+diff --git a/chrome/app/generated_resources.grd b/chrome/app/generated_resources.grd
+index 3a85771..36f099c 100644
+--- a/chrome/app/generated_resources.grd
++++ b/chrome/app/generated_resources.grd
+@@ -14784,6 +14784,9 @@ Please help our engineers fix this problem. Tell us what happened right before y
+         <message name="IDS_NEW_WINDOW_MAC" desc="In Title Case: The Mac menu item for opening a new window in the file menu.">
+           New Window
+         </message>
++        <message name="IDS_TANTALUM_NEW_LITTLE_WINDOW_MAC" desc="In Title Case: The Mac menu item that opens a small window for a quick look at one page, without a tab strip.">
++          New Little Window
++        </message>
+         <message name="IDS_NEW_INCOGNITO_WINDOW_MAC" desc="In Title Case: The Mac menu item for opening a new Incognito window in the file menu.">
+           New Incognito Window
+         </message>
+diff --git a/chrome/browser/ui/browser_command_controller.cc b/chrome/browser/ui/browser_command_controller.cc
+index 42a1371..8b812cc 100644
+--- a/chrome/browser/ui/browser_command_controller.cc
++++ b/chrome/browser/ui/browser_command_controller.cc
+@@ -774,6 +774,9 @@ void BrowserCommandController::HandleCommandWithDisposition(
+     case IDC_NEW_WINDOW:
+       NewWindow(browser_);
+       break;
++    case IDC_TANTALUM_NEW_LITTLE_WINDOW:
++      NewLittleWindow(browser_->GetProfile());
++      break;
+     case IDC_NEW_INCOGNITO_WINDOW:
+       NewIncognitoWindow(profile());
+       break;
+@@ -877,6 +880,12 @@ void BrowserCommandController::HandleCommandWithDisposition(
+       RestoreTab(browser_);
+       break;
+     case IDC_SHOW_AS_TAB:
++      // Tantalum: Show as Tab moves a little window's page into the main
++      // window.
++      if (WindowFeatureController::From(browser_)->IsLittleWindow()) {
++        MoveLittleWindowTabToMainWindow(browser_);
++        break;
++      }
+       ConvertPopupToTabbedBrowser(browser_);
+       break;
+     case IDC_FULLSCREEN:
+@@ -1798,8 +1807,10 @@ void BrowserCommandController::OnProfileAiSubscriptionTierUpdated(
+ // BrowserCommandController, private:
+ 
+ bool BrowserCommandController::IsShowingMainUI() {
++  // Tantalum: a little window has no tab strip but keeps the main UI.
+   return WindowFeatureController::From(browser_)->SupportsWindowFeature(
+-      WindowFeatureController::WindowFeature::kFeatureTabStrip);
++             WindowFeatureController::WindowFeature::kFeatureTabStrip) ||
++         WindowFeatureController::From(browser_)->IsLittleWindow();
+ }
+ 
+ bool BrowserCommandController::IsShowingLocationBar() {
+@@ -2156,6 +2167,9 @@ void BrowserCommandController::UpdateSharedCommandsForIncognitoAvailability(
+   command_updater->UpdateCommandEnabled(
+       IDC_NEW_WINDOW,
+       incognito_availability != policy::IncognitoModeAvailability::kForced);
++  command_updater->UpdateCommandEnabled(
++      IDC_TANTALUM_NEW_LITTLE_WINDOW,
++      incognito_availability != policy::IncognitoModeAvailability::kForced);
+ 
+   command_updater->UpdateCommandEnabled(
+       IDC_NEW_INCOGNITO_WINDOW,
+@@ -2509,10 +2523,11 @@ void BrowserCommandController::UpdateCommandsForFullscreenMode() {
+   // Window management commands
+   command_updater_->UpdateCommandEnabled(
+       IDC_SHOW_AS_TAB,
+-      browser_->GetType() != BrowserWindowInterface::Type::TYPE_NORMAL &&
+-          !is_fullscreen &&
+-          browser_->GetType() != BrowserWindowInterface::Type::TYPE_DEVTOOLS &&
+-          browser_->GetType() != BrowserWindowInterface::Type::TYPE_FLOATING);
++      WindowFeatureController::From(browser_)->IsLittleWindow() ||
++          (browser_->GetType() != BrowserWindowInterface::Type::TYPE_NORMAL &&
++           !is_fullscreen &&
++           browser_->GetType() != BrowserWindowInterface::Type::TYPE_DEVTOOLS &&
++           browser_->GetType() != BrowserWindowInterface::Type::TYPE_FLOATING));
+ 
+   // Focus various bits of UI
+   command_updater_->UpdateCommandEnabled(IDC_FOCUS_TOOLBAR, show_main_ui);
+@@ -2936,7 +2951,8 @@ void BrowserCommandController::UpdateCommandsForTabStripStateChanged() {
+                                          CanMoveActiveTabToNewWindow(browser_));
+   command_updater_->UpdateCommandEnabled(
+       IDC_NEW_SPLIT_TAB,
+-      browser_->GetType() == BrowserWindowInterface::Type::TYPE_NORMAL);
++      browser_->GetType() == BrowserWindowInterface::Type::TYPE_NORMAL &&
++          !WindowFeatureController::From(browser_)->IsLittleWindow());
+   command_updater_->UpdateCommandEnabled(IDC_GROUP_UNGROUPED_TABS,
+                                          CanGroupAllUngroupedTabs(browser_));
+ 
+diff --git a/chrome/browser/ui/browser_commands.cc b/chrome/browser/ui/browser_commands.cc
+index af65a7f..5267fe0 100644
+--- a/chrome/browser/ui/browser_commands.cc
++++ b/chrome/browser/ui/browser_commands.cc
+@@ -221,6 +221,8 @@
+ #include "ui/base/models/list_selection_model.h"
+ #include "ui/base/mojom/window_open_disposition.mojom.h"
+ #include "ui/base/page_transition_types.h"
++#include "ui/display/display.h"
++#include "ui/display/screen.h"
+ #include "ui/events/keycodes/keyboard_codes.h"
+ #include "ui/views/focus/focus_manager.h"
+ #include "ui/views/views_features.h"
+@@ -269,6 +271,8 @@
+ 
+ #include "ui/aura/window.h"
+ #include "ui/aura/window_tree_host.h"
++#include "ui/display/display.h"
++#include "ui/display/screen.h"
+ #endif
+ 
+ #if BUILDFLAG(ENABLE_LENS_DESKTOP_GOOGLE_BRANDED_FEATURES)
+@@ -1336,6 +1340,69 @@ void NewWindow(BrowserWindowInterface* browser) {
+   NewEmptyWindow(profile->GetOriginalProfile());
+ }
+ 
++void NewLittleWindow(Profile* profile) {
++  if (GetBrowserWindowCreationStatusForProfile(*profile) !=
++          BrowserWindowInterface::CreationStatus::kOk ||
++      profile->ShutdownStarted()) {
++    return;
++  }
++  // Tantalum: the little window's size, centred on the display new windows
++  // open on.
++  constexpr gfx::Size kLittleWindowSize(900, 640);
++  const gfx::Rect work_area =
++      display::Screen::Get()->GetDisplayForNewWindows().work_area();
++  gfx::Rect bounds(work_area.origin(),
++                   gfx::Size(std::min(kLittleWindowSize.width(),
++                                      work_area.width()),
++                             std::min(kLittleWindowSize.height(),
++                                      work_area.height())));
++  bounds.set_x(work_area.x() + (work_area.width() - bounds.width()) / 2);
++  bounds.set_y(work_area.y() + (work_area.height() - bounds.height()) / 2);
++
++  BrowserWindowCreateParams params(BrowserWindowInterface::TYPE_NORMAL, profile,
++                                   /*user_gesture=*/true);
++  params.is_little_window = true;
++  params.omit_from_session_restore = true;
++  params.should_trigger_session_restore = false;
++  params.can_fullscreen = false;
++  params.initial_bounds = bounds;
++  params.initial_origin_specified =
++      BrowserWindowCreateParams::ValueSpecified::kSpecified;
++  BrowserWindowInterface* browser = CreateBrowserWindow(std::move(params));
++  if (!browser) {
++    return;
++  }
++  AddTabAt(browser, GURL(), -1, true);
++  browser->GetWindow()->Show();
++  FocusLocationBar(browser);
++}
++
++void MoveLittleWindowTabToMainWindow(BrowserWindowInterface* browser) {
++  TabStripModel* source = browser->GetTabStripModel();
++  if (source->empty() || source->active_index() == TabStripModel::kNoTab) {
++    return;
++  }
++  Profile* const profile = browser->GetProfile();
++  BrowserWindowInterface* target =
++      ProfileBrowserCollection::GetForProfile(profile)->FindTabbedBrowser();
++  if (!target) {
++    BrowserWindowCreateParams params(BrowserWindowInterface::TYPE_NORMAL,
++                                     profile, /*user_gesture=*/true);
++    params.should_trigger_session_restore = false;
++    target = CreateBrowserWindow(std::move(params));
++    if (!target) {
++      return;
++    }
++  }
++  // Both are normal windows, so the tab itself moves, with its history.
++  std::unique_ptr<tabs::TabModel> tab =
++      source->DetachTabAtForInsertion(source->active_index());
++  TabStripModel* target_model = target->GetTabStripModel();
++  target_model->InsertDetachedTabAt(target_model->count(), std::move(tab),
++                                    AddTabTypes::ADD_ACTIVE);
++  target->GetWindow()->Show();
++}
++
+ void NewIncognitoWindow(Profile* profile) {
+   NewEmptyWindow(profile->GetPrimaryOTRProfile(/*create_if_needed=*/true));
+ }
+diff --git a/chrome/browser/ui/browser_commands.h b/chrome/browser/ui/browser_commands.h
+index c7ffa61..4093d31 100644
+--- a/chrome/browser/ui/browser_commands.h
++++ b/chrome/browser/ui/browser_commands.h
+@@ -137,6 +137,13 @@ base::WeakPtr<content::NavigationHandle> OpenCurrentURL(
+     BrowserWindowInterface* browser);
+ void Stop(BrowserWindowInterface* browser);
+ void NewWindow(BrowserWindowInterface* browser);
++// Tantalum: opens a little window for `profile`: a small, centred normal
++// window with no tab strip, left out of session restore, with the omnibox
++// focused. Links that open new tabs from it go to the main window.
++void NewLittleWindow(Profile* profile);
++// Tantalum: moves a little window's page into the profile's main window (or
++// a new one), which closes the little window.
++void MoveLittleWindowTabToMainWindow(BrowserWindowInterface* browser);
+ void NewIncognitoWindow(Profile* profile);
+ void CloseWindow(BrowserWindowInterface* browser);
+ content::WebContents& NewTab(BrowserWindowInterface* browser,
+diff --git a/chrome/browser/ui/browser_window/internal/browser_window_features.cc b/chrome/browser/ui/browser_window/internal/browser_window_features.cc
+index e17f060..0c4236f 100644
+--- a/chrome/browser/ui/browser_window/internal/browser_window_features.cc
++++ b/chrome/browser/ui/browser_window/internal/browser_window_features.cc
+@@ -325,7 +325,10 @@ void BrowserWindowFeatures::Init(BrowserWindowInterface* browser) {
+           BrowserInitState::From(browser)
+               ->browser_window_create_params()
+               .is_trusted_source,
+-          browser->GetUnownedUserDataHost());
++          browser->GetUnownedUserDataHost(),
++          BrowserInitState::From(browser)
++              ->browser_window_create_params()
++              .is_little_window);
+ 
+   side_panel_registry_ =
+       GetUserDataFactory().CreateInstance<SidePanelRegistry>(*browser, browser);
+diff --git a/chrome/browser/ui/browser_window/internal/create_browser_window_non_android.cc b/chrome/browser/ui/browser_window/internal/create_browser_window_non_android.cc
+index f10f985..a7c0728 100644
+--- a/chrome/browser/ui/browser_window/internal/create_browser_window_non_android.cc
++++ b/chrome/browser/ui/browser_window/internal/create_browser_window_non_android.cc
+@@ -26,6 +26,7 @@ BrowserWindowCreateParams BrowserWindowCreateParams::Clone() const {
+   clone.app_name = app_name;
+   clone.initial_show_state = initial_show_state;
+   clone.omit_from_session_restore = omit_from_session_restore;
++  clone.is_little_window = is_little_window;
+   clone.should_trigger_session_restore = should_trigger_session_restore;
+   clone.initial_origin_specified = initial_origin_specified;
+   clone.initial_workspace = initial_workspace;
+diff --git a/chrome/browser/ui/browser_window/internal/profile_browser_collection.cc b/chrome/browser/ui/browser_window/internal/profile_browser_collection.cc
+index 1859358..fef57cd 100644
+--- a/chrome/browser/ui/browser_window/internal/profile_browser_collection.cc
++++ b/chrome/browser/ui/browser_window/internal/profile_browser_collection.cc
+@@ -17,6 +17,7 @@
+ #include "chrome/browser/ui/browser_manager_service.h"
+ #include "chrome/browser/ui/browser_manager_service_factory.h"
+ #include "chrome/browser/ui/browser_window.h"
++#include "chrome/browser/ui/window_feature_controller/window_feature_controller.h"
+ #endif  // BUILDFLAG(IS_ANDROID)
+ 
+ ProfileBrowserCollection::ProfileBrowserCollection(Profile* profile)
+@@ -44,6 +45,11 @@ BrowserWindowInterface* ProfileBrowserCollection::FindTabbedBrowser(
+     if (!browser_window || !browser_window->IsOnCurrentWorkspace()) {
+       return true;
+     }
++    // Tantalum: a little window has no tab strip; tabs go elsewhere.
++    if (const auto* features = WindowFeatureController::From(browser);
++        features && features->IsLittleWindow()) {
++      return true;
++    }
+ #endif
+ 
+     match = browser;
+diff --git a/chrome/browser/ui/browser_window/public/create_browser_window.h b/chrome/browser/ui/browser_window/public/create_browser_window.h
+index 0bf1871..750dade 100644
+--- a/chrome/browser/ui/browser_window/public/create_browser_window.h
++++ b/chrome/browser/ui/browser_window/public/create_browser_window.h
+@@ -124,6 +124,10 @@ struct BrowserWindowCreateParams {
+   // restore.
+   bool omit_from_session_restore = false;
+ 
++  // Tantalum: a little window is a normal window shown without a tab strip,
++  // for a quick look at one page; see chrome::NewLittleWindow().
++  bool is_little_window = false;
++
+   // If true, a new window opening should be treated like the start of a session
+   // (with potential session restore, startup URLs, etc.). Otherwise, don't
+   // restore the session.
+diff --git a/chrome/browser/ui/browser_window_state.cc b/chrome/browser/ui/browser_window_state.cc
+index f7eec9a..16ae3fe 100644
+--- a/chrome/browser/ui/browser_window_state.cc
++++ b/chrome/browser/ui/browser_window_state.cc
+@@ -104,6 +104,11 @@ const base::DictValue* GetWindowPlacementDictionaryReadOnly(
+ }
+ 
+ bool ShouldSaveWindowPlacement(const BrowserWindowInterface* browser) {
++  // Tantalum: a little window's size and place are not the main window's.
++  if (const auto* features = WindowFeatureController::From(browser);
++      features && features->IsLittleWindow()) {
++    return false;
++  }
+   // Never track app windows that do not have a trusted source (i.e. windows
+   // spawned by an app).  See similar code in
+   // SessionServiceBase::ShouldTrackBrowser().
+diff --git a/chrome/browser/ui/cocoa/accelerators_cocoa.mm b/chrome/browser/ui/cocoa/accelerators_cocoa.mm
+index 8b8d976..98fb862 100644
+--- a/chrome/browser/ui/cocoa/accelerators_cocoa.mm
++++ b/chrome/browser/ui/cocoa/accelerators_cocoa.mm
+@@ -45,6 +45,8 @@ const struct AcceleratorMapping {
+      ui::VKEY_N},
+     {IDC_NEW_TAB, ui::EF_COMMAND_DOWN, ui::VKEY_T},
+     {IDC_NEW_WINDOW, ui::EF_COMMAND_DOWN, ui::VKEY_N},
++    {IDC_TANTALUM_NEW_LITTLE_WINDOW,
++     ui::EF_COMMAND_DOWN | ui::EF_ALT_DOWN | ui::EF_SHIFT_DOWN, ui::VKEY_N},
+     {IDC_PASTE, ui::EF_COMMAND_DOWN, ui::VKEY_V},
+     {IDC_PRINT, ui::EF_COMMAND_DOWN, ui::VKEY_P},
+     {IDC_RESTORE_TAB, ui::EF_COMMAND_DOWN | ui::EF_SHIFT_DOWN, ui::VKEY_T},
+diff --git a/chrome/browser/ui/cocoa/main_menu_builder.mm b/chrome/browser/ui/cocoa/main_menu_builder.mm
+index 6b55e73..fb578ca 100644
+--- a/chrome/browser/ui/cocoa/main_menu_builder.mm
++++ b/chrome/browser/ui/cocoa/main_menu_builder.mm
+@@ -125,6 +125,9 @@ NSMenuItem* BuildFileMenu(NSApplication* nsapp,
+                   .remove_if(is_pwa),
+               Item(IDS_NEW_WINDOW_MAC)
+                   .command_id(IDC_NEW_WINDOW),
++              Item(IDS_TANTALUM_NEW_LITTLE_WINDOW_MAC)
++                  .command_id(IDC_TANTALUM_NEW_LITTLE_WINDOW)
++                  .remove_if(is_pwa),
+               Item(IDS_NEW_INCOGNITO_WINDOW_MAC)
+                   .command_id(IDC_NEW_INCOGNITO_WINDOW)
+                   .remove_if(is_pwa),
+diff --git a/chrome/browser/ui/views/toolbar/toolbar_view.cc b/chrome/browser/ui/views/toolbar/toolbar_view.cc
+index a0d92e9..2d7f329 100644
+--- a/chrome/browser/ui/views/toolbar/toolbar_view.cc
++++ b/chrome/browser/ui/views/toolbar/toolbar_view.cc
+@@ -202,6 +202,11 @@ ToolbarView::DisplayMode GetDisplayMode(BrowserWindowInterface* browser) {
+     return ToolbarView::DisplayMode::kNormal;
+   }
+ 
++  // Tantalum: a little window keeps the full toolbar and an editable omnibox.
++  if (WindowFeatureController::From(browser)->IsLittleWindow()) {
++    return ToolbarView::DisplayMode::kNormal;
++  }
++
+   return ToolbarView::DisplayMode::kLocation;
+ }
+ 
+diff --git a/chrome/browser/ui/window_feature_controller/window_feature_controller.cc b/chrome/browser/ui/window_feature_controller/window_feature_controller.cc
+index 4380222..6ea7afe 100644
+--- a/chrome/browser/ui/window_feature_controller/window_feature_controller.cc
++++ b/chrome/browser/ui/window_feature_controller/window_feature_controller.cc
+@@ -17,11 +17,13 @@ WindowFeatureController::WindowFeatureController(
+     web_app::AppBrowserController* app_controller,
+     BrowserWindowInterface::Type browser_type,
+     bool is_trusted_source,
+-    ui::UnownedUserDataHost& host)
++    ui::UnownedUserDataHost& host,
++    bool is_little_window)
+     : fullscreen_controller_(CHECK_DEREF(fullscreen_controller)),
+       app_controller_(app_controller),
+       browser_type_(browser_type),
+       is_trusted_source_(is_trusted_source),
++      is_little_window_(is_little_window),
+       scoped_unowned_user_data_(host, *this) {}
+ 
+ WindowFeatureController::~WindowFeatureController() = default;
+@@ -80,8 +82,11 @@ bool WindowFeatureController::NormalBrowserSupportsWindowFeature(
+     bool check_can_support) const {
+   switch (feature) {
+     case WindowFeature::kFeatureBookmarkBar:
+-      return true;
++      return !is_little_window_;
+     case WindowFeature::kFeatureTabStrip:
++      // Tantalum: a little window has no tab strip, which also keeps tabs
++      // from opening in it.
++      return !is_little_window_ && (check_can_support || !IsFullscreen());
+     case WindowFeature::kFeatureToolbar:
+     case WindowFeature::kFeatureLocationBar:
+       return check_can_support || !IsFullscreen();
+diff --git a/chrome/browser/ui/window_feature_controller/window_feature_controller.h b/chrome/browser/ui/window_feature_controller/window_feature_controller.h
+index 3e12ea5..d915ff5 100644
+--- a/chrome/browser/ui/window_feature_controller/window_feature_controller.h
++++ b/chrome/browser/ui/window_feature_controller/window_feature_controller.h
+@@ -38,7 +38,8 @@ class WindowFeatureController {
+       web_app::AppBrowserController* app_controller,
+       BrowserWindowInterface::Type browser_type,
+       bool is_trusted_source,
+-      ui::UnownedUserDataHost& host);
++      ui::UnownedUserDataHost& host,
++      bool is_little_window = false);
+   ~WindowFeatureController();
+ 
+   WindowFeatureController(const WindowFeatureController&) = delete;
+@@ -61,6 +62,10 @@ class WindowFeatureController {
+ 
+   bool IsTrustedSource() const;
+ 
++  // Tantalum: whether this is a little window: a normal window with no tab
++  // strip that keeps the full toolbar and an editable omnibox.
++  bool IsLittleWindow() const { return is_little_window_; }
++
+ #if BUILDFLAG(IS_MAC)
+   // Returns if the window will use immersive fullscreen mode.
+   bool UsesImmersiveFullscreenMode() const;
+@@ -91,6 +96,7 @@ class WindowFeatureController {
+ 
+   const BrowserWindowInterface::Type browser_type_;
+   const bool is_trusted_source_;
++  const bool is_little_window_;
+ 
+   ui::ScopedUnownedUserData<WindowFeatureController> scoped_unowned_user_data_;
+ };
+diff --git a/chrome/browser/ui/window_sizer/window_sizer.cc b/chrome/browser/ui/window_sizer/window_sizer.cc
+index 4f51764..0aa2cfe 100644
+--- a/chrome/browser/ui/window_sizer/window_sizer.cc
++++ b/chrome/browser/ui/window_sizer/window_sizer.cc
+@@ -19,6 +19,7 @@
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface_iterator.h"
+ #include "chrome/browser/ui/browser_window_state.h"
+ #include "chrome/browser/ui/web_applications/app_browser_controller.h"
++#include "chrome/browser/ui/window_feature_controller/window_feature_controller.h"
+ #include "chrome/common/chrome_switches.h"
+ #include "components/prefs/pref_service.h"
+ #include "ui/base/mojom/window_show_state.mojom.h"
+@@ -150,7 +151,10 @@ class DefaultStateProvider : public WindowSizer::StateProvider {
+           });
+     } else {
+       window = FindMostRecentWindow([](BrowserWindowInterface* browser) {
+-        return browser->GetType() == BrowserWindowInterface::TYPE_NORMAL;
++        // Tantalum: new windows don't copy a little window's size.
++        const auto* features = WindowFeatureController::From(browser);
++        return browser->GetType() == BrowserWindowInterface::TYPE_NORMAL &&
++               !(features && features->IsLittleWindow());
+       });
+     }
+ 
+diff --git a/chrome/browser/app_controller_mac.mm b/chrome/browser/app_controller_mac.mm
+index b252431..3402ead 100644
+--- a/chrome/browser/app_controller_mac.mm
++++ b/chrome/browser/app_controller_mac.mm
+@@ -1639,6 +1639,7 @@ class AppControllerProfileObserver : public ProfileAttributesStorage::Observer,
+         // Browser-level items that open in new windows: allow the user to open
+         // a new window even if there's a window-modal dialog.
+         case IDC_NEW_WINDOW:
++        case IDC_TANTALUM_NEW_LITTLE_WINDOW:
+           enable = canOpenNewBrowser;
+           break;
+         case IDC_TASK_MANAGER_MAIN_MENU:
+@@ -1762,6 +1763,11 @@ class AppControllerProfileObserver : public ProfileAttributesStorage::Observer,
+     case IDC_NEW_WINDOW:
+       CreateBrowser(profile->GetOriginalProfile());
+       break;
++    case IDC_TANTALUM_NEW_LITTLE_WINDOW:
++      // With no window open the menu command reaches the app controller,
++      // not a browser.
++      chrome::NewLittleWindow(profile->GetOriginalProfile());
++      break;
+     case IDC_FOCUS_LOCATION:
+       chrome::ExecuteCommand(ActivateOrCreateBrowser(profile),
+                              IDC_FOCUS_LOCATION);
+@@ -1943,6 +1949,7 @@ class AppControllerProfileObserver : public ProfileAttributesStorage::Observer,
+   _menuState = std::make_unique<CommandUpdaterImpl>(nullptr);
+   _menuState->UpdateCommandEnabled(IDC_NEW_TAB, true);
+   _menuState->UpdateCommandEnabled(IDC_NEW_WINDOW, true);
++  _menuState->UpdateCommandEnabled(IDC_TANTALUM_NEW_LITTLE_WINDOW, true);
+   _menuState->UpdateCommandEnabled(IDC_NEW_INCOGNITO_WINDOW, true);
+   _menuState->UpdateCommandEnabled(IDC_NEW_ISOLATED_WINDOW, true);
+   _menuState->UpdateCommandEnabled(IDC_OPEN_FILE, true);
+diff --git a/chrome/browser/ui/views/frame/browser_view.cc b/chrome/browser/ui/views/frame/browser_view.cc
+index d7d3242..68b2fd5 100644
+--- a/chrome/browser/ui/views/frame/browser_view.cc
++++ b/chrome/browser/ui/views/frame/browser_view.cc
+@@ -4863,6 +4863,15 @@ int BrowserView::NonClientHitTest(const gfx::Point& point) {
+       // code is given the mouse position...
+       return HTNOWHERE;
+     }
++  } else if (auto* features = WindowFeatureController::From(browser());
++             features && features->IsLittleWindow()) {
++    // A little window has no tab strip to drag it by, so the toolbar's empty
++    // space moves the window, as it does in vertical-tabs mode.
++    gfx::Point test_point(point);
++    if (ConvertedHitTest(parent(), top_container_, &test_point) &&
++        top_container_->IsPositionInWindowCaption(test_point)) {
++      return HTNOWHERE;
++    }
+   }
+ 
+   // For apps with window-controls-overlay or unframed display mode, see if

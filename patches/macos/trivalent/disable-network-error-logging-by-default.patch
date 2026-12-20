@@ -1,0 +1,43 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+
+Turn off Network Error Logging by default.
+
+With Network Error Logging (NEL), a site can tell the browser to report,
+for up to the max_age it chooses, how later connections to that site fail
+or succeed: the error type, the server IP, the protocol, timing, and the
+URL. The reports go to a collector the site names, often a third party,
+and are sent in the background, possibly long after the visit and from
+another network. Nothing in them serves the person browsing, and the
+policies persist in the profile between sessions.
+
+Chromium keys NEL policies by network anonymization key when connection
+partitioning is on, which Vanadium turns on; that limits joining across
+sites, but the reports themselves still leave the browser. Only NEL is switched off: the Reporting
+API, which also carries Content Security Policy violation reports that help
+sites notice script injection, stays on.
+
+macOS build only: patches/macos/ is applied by tantalum-build and never by
+the Linux RPM.
+---
+diff --git a/services/network/public/cpp/features.cc b/services/network/public/cpp/features.cc
+--- a/services/network/public/cpp/features.cc
++++ b/services/network/public/cpp/features.cc
+@@ -16,7 +16,7 @@
+ 
+ namespace network::features {
+ 
+-BASE_FEATURE(kNetworkErrorLogging, base::FEATURE_ENABLED_BY_DEFAULT);
++BASE_FEATURE(kNetworkErrorLogging, base::FEATURE_DISABLED_BY_DEFAULT);
+ 
+ BASE_FEATURE(kReporting, base::FEATURE_ENABLED_BY_DEFAULT);
+ 

@@ -1,0 +1,535 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+
+Add more tidying tools to the Tab menu.
+
+A long tab list needs more than Clean Up Tabs: clearing every unpinned
+tab, closing duplicates of the same page, sorting by site or title, and
+grouping tabs from one site. Chromium 159 has none of these, so add them
+to the Tab menu:
+
+* Clear Unpinned Tabs (Shift-Command-K) closes every unpinned tab that is
+  not playing sound, being captured or showing picture-in-picture video,
+  leaving a New Tab page if nothing else would stay.
+* Close Duplicate Tabs closes extra tabs showing the same page (ignoring
+  the fragment), keeping the active copy, else a pinned one, else the
+  first.
+* Sort Tabs by Site and Sort Tabs by Title sort each run of loose tabs;
+  pinned tabs, tab groups and split views keep their places.
+* Group Tabs by Site puts loose tabs from the same site, two or more, into
+  a tab group named for the site.
+
+Closed tabs go to Recently Closed, so Shift-Command-T brings them back.
+Which tabs each command touches is decided in tantalum_tab_tidy.h, which
+uses only the standard library so Tantalum's cargo test builds and runs it
+(macos/tests/tab_tidy_test.cc).
+
+macOS build only: patches/macos/ is applied by tantalum-build and never by
+the Linux RPM.
+---
+diff --git a/chrome/app/chrome_command_ids.h b/chrome/app/chrome_command_ids.h
+--- a/chrome/app/chrome_command_ids.h
++++ b/chrome/app/chrome_command_ids.h
+@@ -61,6 +61,12 @@
+ #define IDC_MOVE_TAB_PREVIOUS           34033
+ // Tantalum: close the tabs not used for a while (Tab > Clean Up Tabs).
+ #define IDC_TANTALUM_TIDY_TABS          34070
++// Tantalum: the Tab menu's other tidying commands.
++#define IDC_TANTALUM_CLEAR_UNPINNED_TABS  34069
++#define IDC_TANTALUM_CLOSE_DUPLICATE_TABS 34077
++#define IDC_TANTALUM_SORT_TABS_BY_SITE  34078
++#define IDC_TANTALUM_SORT_TABS_BY_TITLE 34079
++#define IDC_TANTALUM_GROUP_TABS_BY_SITE 34084
+ // Tantalum: open a little window: one page, no tab strip (File menu).
+ #define IDC_TANTALUM_NEW_LITTLE_WINDOW  34068
+ #define IDC_SEARCH                      34035
+diff --git a/chrome/app/generated_resources.grd b/chrome/app/generated_resources.grd
+--- a/chrome/app/generated_resources.grd
++++ b/chrome/app/generated_resources.grd
+@@ -15037,6 +15037,21 @@
+         <message name="IDS_TANTALUM_TIDY_TABS_MAC" desc="In Title Case: The Mac menu item that closes the tabs the user has not used for a while; they can be reopened from Recently Closed.">
+           Clean Up Tabs
+         </message>
++        <message name="IDS_TANTALUM_CLEAR_UNPINNED_TABS_MAC" desc="In Title Case: The Mac menu item that closes every tab of the window that is not pinned; they can be reopened from Recently Closed.">
++          Clear Unpinned Tabs
++        </message>
++        <message name="IDS_TANTALUM_CLOSE_DUPLICATE_TABS_MAC" desc="In Title Case: The Mac menu item that closes extra tabs showing the same page as another tab of the window.">
++          Close Duplicate Tabs
++        </message>
++        <message name="IDS_TANTALUM_SORT_TABS_BY_SITE_MAC" desc="In Title Case: The Mac menu item that reorders the window's tabs by website.">
++          Sort Tabs by Site
++        </message>
++        <message name="IDS_TANTALUM_SORT_TABS_BY_TITLE_MAC" desc="In Title Case: The Mac menu item that reorders the window's tabs alphabetically by title.">
++          Sort Tabs by Title
++        </message>
++        <message name="IDS_TANTALUM_GROUP_TABS_BY_SITE_MAC" desc="In Title Case: The Mac menu item that puts tabs from the same website into a tab group named for that site.">
++          Group Tabs by Site
++        </message>
+         <message name="IDS_DUPLICATE_TARGET_TAB_MAC" desc="In Title Case: The Mac menu item for duplicating the selected tab(s).">
+           Duplicate Selected Tab
+         </message>
+diff --git a/chrome/browser/ui/BUILD.gn b/chrome/browser/ui/BUILD.gn
+--- a/chrome/browser/ui/BUILD.gn
++++ b/chrome/browser/ui/BUILD.gn
+@@ -823,9 +823,14 @@
+   }
+ 
+   source_set("browser_commands_impl") {
+-    sources = [ "browser_commands.cc" ]
++    sources = [
++      "browser_commands.cc",
++      "tantalum_tab_tidy.h",
++    ]
+     public_deps = [ ":browser_commands" ]
+     deps = [
++      "//base:i18n",
++      "//net",
+       ":accelerator_utils_headers",
+       ":browser_command_controller",
+       ":browser_init_state",
+diff --git a/chrome/browser/ui/browser_command_controller.cc b/chrome/browser/ui/browser_command_controller.cc
+--- a/chrome/browser/ui/browser_command_controller.cc
++++ b/chrome/browser/ui/browser_command_controller.cc
+@@ -876,6 +876,21 @@
+     case IDC_TANTALUM_TIDY_TABS:
+       TidyTabs(browser_);
+       break;
++    case IDC_TANTALUM_CLEAR_UNPINNED_TABS:
++      ClearUnpinnedTabs(browser_);
++      break;
++    case IDC_TANTALUM_CLOSE_DUPLICATE_TABS:
++      CloseDuplicateTabs(browser_);
++      break;
++    case IDC_TANTALUM_SORT_TABS_BY_SITE:
++      SortTabs(browser_, TabSortKey::kSite);
++      break;
++    case IDC_TANTALUM_SORT_TABS_BY_TITLE:
++      SortTabs(browser_, TabSortKey::kTitle);
++      break;
++    case IDC_TANTALUM_GROUP_TABS_BY_SITE:
++      GroupTabsBySite(browser_);
++      break;
+     case IDC_RESTORE_TAB:
+       RestoreTab(browser_);
+       break;
+@@ -2083,6 +2098,16 @@
+   command_updater_->UpdateCommandEnabled(IDC_SELECT_LAST_TAB, supports_tabs);
+   command_updater_->UpdateCommandEnabled(IDC_NEW_TAB_TO_RIGHT, supports_tabs);
+   command_updater_->UpdateCommandEnabled(IDC_TANTALUM_TIDY_TABS, supports_tabs);
++  command_updater_->UpdateCommandEnabled(IDC_TANTALUM_CLEAR_UNPINNED_TABS,
++                                         supports_tabs);
++  command_updater_->UpdateCommandEnabled(IDC_TANTALUM_CLOSE_DUPLICATE_TABS,
++                                         supports_tabs);
++  command_updater_->UpdateCommandEnabled(IDC_TANTALUM_SORT_TABS_BY_SITE,
++                                         supports_tabs);
++  command_updater_->UpdateCommandEnabled(IDC_TANTALUM_SORT_TABS_BY_TITLE,
++                                         supports_tabs);
++  command_updater_->UpdateCommandEnabled(IDC_TANTALUM_GROUP_TABS_BY_SITE,
++                                         supports_tabs);
+   command_updater_->UpdateCommandEnabled(IDC_TAB_SCROLL_BUTTONS_TOGGLE_PIN,
+                                          supports_tabs);
+ 
+diff --git a/chrome/browser/ui/browser_commands.cc b/chrome/browser/ui/browser_commands.cc
+--- a/chrome/browser/ui/browser_commands.cc
++++ b/chrome/browser/ui/browser_commands.cc
+@@ -18,6 +18,7 @@
+ #include "base/command_line.h"
+ #include "base/feature_list.h"
+ #include "base/functional/bind.h"
++#include "base/i18n/case_conversion.h"
+ #include "base/i18n/rtl.h"
+ #include "base/memory/scoped_refptr.h"
+ #include "base/memory/weak_ptr.h"
+@@ -125,6 +126,7 @@
+ #include "chrome/browser/ui/tabs/tab_group_model.h"
+ #include "chrome/browser/ui/tabs/tab_strip_model.h"
+ #include "chrome/browser/ui/tabs/tab_strip_model_selection_state.h"
++#include "chrome/browser/ui/tantalum_tab_tidy.h"
+ #include "chrome/browser/ui/tabs/tab_strip_user_gesture_details.h"
+ #include "chrome/browser/ui/tabs/vertical_tab_strip_state_controller.h"
+ #include "chrome/browser/ui/ui_features.h"
+@@ -226,6 +228,7 @@
+ #include "ui/events/keycodes/keyboard_codes.h"
+ #include "ui/views/focus/focus_manager.h"
+ #include "ui/views/views_features.h"
++#include "net/base/registry_controlled_domains/registry_controlled_domain.h"
+ #include "url/gurl.h"
+ #include "url/url_constants.h"
+ 
+@@ -1720,6 +1723,169 @@
+   return closed;
+ }
+ 
++namespace {
++
++// Tantalum: the site of `contents`'s page (registrable domain, else host),
++// or an empty string for pages without one, such as the New Tab page.
++std::string TantalumSiteOf(content::WebContents* contents) {
++  const GURL& url = contents->GetLastCommittedURL();
++  if (!url.SchemeIsHTTPOrHTTPS()) {
++    return std::string();
++  }
++  std::string site = net::registry_controlled_domains::GetDomainAndRegistry(
++      url, net::registry_controlled_domains::INCLUDE_PRIVATE_REGISTRIES);
++  return site.empty() ? std::string(url.host()) : site;
++}
++
++enum class TantalumTidyKey { kSite, kTitle, kPage };
++
++// Describes the window's tabs, in order, for tantalum_tab_tidy.h.
++std::vector<tantalum::tidy::Tab> TantalumDescribeTabs(TabStripModel* model,
++                                                      TantalumTidyKey key) {
++  std::vector<tantalum::tidy::Tab> tabs;
++  tabs.reserve(model->count());
++  for (int i = 0; i < model->count(); ++i) {
++    content::WebContents* contents = model->GetWebContentsAt(i);
++    tantalum::tidy::Tab tab;
++    switch (key) {
++      case TantalumTidyKey::kSite:
++        tab.key = TantalumSiteOf(contents);
++        break;
++      case TantalumTidyKey::kTitle:
++        tab.key = base::UTF16ToUTF8(base::i18n::FoldCase(contents->GetTitle()));
++        break;
++      case TantalumTidyKey::kPage: {
++        const GURL& url = contents->GetLastCommittedURL();
++        if (url.is_valid() && !url.IsAboutBlank()) {
++          tab.key = url.GetWithoutRef().spec();
++        }
++        break;
++      }
++    }
++    tab.pinned = model->IsTabPinned(i);
++    tab.fixed = model->GetTabGroupForTab(i).has_value() ||
++                model->GetTabAtIndex(i)->IsSplit();
++    tab.active = i == model->active_index();
++    tab.busy = contents->IsCurrentlyAudible() || contents->IsBeingCaptured() ||
++               contents->HasPictureInPictureVideo();
++    tabs.push_back(std::move(tab));
++  }
++  return tabs;
++}
++
++// The tabs at `indices`, so they can be found again after the strip changes.
++std::vector<content::WebContents*> TantalumTabsAt(
++    TabStripModel* model,
++    const std::vector<size_t>& indices) {
++  std::vector<content::WebContents*> contents;
++  contents.reserve(indices.size());
++  for (size_t index : indices) {
++    contents.push_back(model->GetWebContentsAt(static_cast<int>(index)));
++  }
++  return contents;
++}
++
++// Closes each of `contents` still in the strip, looking it up at close time
++// so earlier closes or insertions cannot shift a stale index onto another
++// tab. Each goes to Recently Closed.
++void TantalumCloseTabs(TabStripModel* model,
++                       const std::vector<content::WebContents*>& contents) {
++  for (content::WebContents* tab : contents) {
++    const int index = model->GetIndexOfWebContents(tab);
++    if (index != TabStripModel::kNoTab) {
++      model->CloseWebContentsAt(index,
++                                TabCloseTypes::CLOSE_USER_GESTURE |
++                                    TabCloseTypes::CLOSE_CREATE_HISTORICAL_TAB);
++    }
++  }
++}
++
++}  // namespace
++
++void ClearUnpinnedTabs(BrowserWindowInterface* browser) {
++  TabStripModel* model = browser->GetTabStripModel();
++  const std::vector<size_t> close = tantalum::tidy::TabsToClear(
++      TantalumDescribeTabs(model, TantalumTidyKey::kPage));
++  if (close.empty()) {
++    return;
++  }
++  const std::vector<content::WebContents*> tabs = TantalumTabsAt(model, close);
++  if (close.size() == static_cast<size_t>(model->count())) {
++    // Leave a New Tab page rather than closing the window. It is not among
++    // `tabs`, wherever it opens.
++    NewTab(browser, NewTabTypes::kNewTabCommand);
++  }
++  TantalumCloseTabs(model, tabs);
++}
++
++void CloseDuplicateTabs(BrowserWindowInterface* browser) {
++  TabStripModel* model = browser->GetTabStripModel();
++  TantalumCloseTabs(
++      model, TantalumTabsAt(model, tantalum::tidy::DuplicatesToClose(
++                                       TantalumDescribeTabs(
++                                           model, TantalumTidyKey::kPage))));
++}
++
++void SortTabs(BrowserWindowInterface* browser, TabSortKey key) {
++  TabStripModel* model = browser->GetTabStripModel();
++  const std::vector<size_t> order = tantalum::tidy::SortedOrder(
++      TantalumDescribeTabs(model, key == TabSortKey::kSite
++                                      ? TantalumTidyKey::kSite
++                                      : TantalumTidyKey::kTitle));
++  std::vector<content::WebContents*> contents;
++  contents.reserve(order.size());
++  for (size_t index : order) {
++    contents.push_back(model->GetWebContentsAt(static_cast<int>(index)));
++  }
++  // Every tab before `position` is already in place, so the one that belongs
++  // there is at or after it, in the same run of loose tabs: moving it never
++  // crosses a pinned tab, a group or a split view.
++  for (size_t position = 0; position < contents.size(); ++position) {
++    const int from = model->GetIndexOfWebContents(contents[position]);
++    if (from != static_cast<int>(position)) {
++      model->MoveWebContentsAt(from, static_cast<int>(position),
++                               /*select_after_move=*/false);
++    }
++  }
++}
++
++void GroupTabsBySite(BrowserWindowInterface* browser) {
++  TabStripModel* model = browser->GetTabStripModel();
++  if (!model->SupportsTabGroups()) {
++    return;
++  }
++  // Grouping moves tabs, so remember each group's tabs, not their indices.
++  std::vector<std::vector<content::WebContents*>> groups;
++  for (const std::vector<size_t>& indices : tantalum::tidy::SiteGroups(
++           TantalumDescribeTabs(model, TantalumTidyKey::kSite))) {
++    std::vector<content::WebContents*>& group = groups.emplace_back();
++    for (size_t index : indices) {
++      group.push_back(model->GetWebContentsAt(static_cast<int>(index)));
++    }
++  }
++  for (const std::vector<content::WebContents*>& group : groups) {
++    std::vector<int> indices;
++    for (content::WebContents* contents : group) {
++      const int index = model->GetIndexOfWebContents(contents);
++      if (index != TabStripModel::kNoTab) {
++        indices.push_back(index);
++      }
++    }
++    if (indices.size() < 2) {
++      continue;
++    }
++    std::sort(indices.begin(), indices.end());
++    const std::string site = TantalumSiteOf(group.front());
++    const tab_groups::TabGroupId id = model->AddToNewGroup(indices);
++    const TabGroup* tab_group = model->group_model()->GetTabGroup(id);
++    if (!site.empty() && tab_group) {
++      model->ChangeTabGroupVisuals(
++          id, tab_groups::TabGroupVisualData(
++                  base::UTF8ToUTF16(site), tab_group->visual_data()->color()));
++    }
++  }
++}
++
+ void DuplicateTab(BrowserWindowInterface* browser) {
+   base::RecordAction(UserMetricsAction("Duplicate"));
+   DuplicateTabAt(browser, browser->GetTabStripModel()->active_index());
+diff --git a/chrome/browser/ui/browser_commands.h b/chrome/browser/ui/browser_commands.h
+--- a/chrome/browser/ui/browser_commands.h
++++ b/chrome/browser/ui/browser_commands.h
+@@ -187,6 +187,22 @@
+ // kTidyTabsAfter, except the active tab and pinned, audible, captured or
+ // picture-in-picture ones. Each goes to Recently Closed. Returns how many.
+ int TidyTabs(BrowserWindowInterface* browser);
++// Tantalum: the Tab menu's other tidying commands; tantalum_tab_tidy.h
++// decides which tabs each one touches.
++// Closes every unpinned tab that is not playing sound, being captured or
++// showing picture-in-picture, opening a New Tab page first if none would be
++// left. Each goes to Recently Closed.
++void ClearUnpinnedTabs(BrowserWindowInterface* browser);
++// Closes extra tabs showing the same page (ignoring the fragment), keeping
++// the active copy, else a pinned one, else the first.
++void CloseDuplicateTabs(BrowserWindowInterface* browser);
++enum class TabSortKey { kSite, kTitle };
++// Sorts each run of loose tabs between pinned tabs, tab groups and split
++// views, which keep their places.
++void SortTabs(BrowserWindowInterface* browser, TabSortKey key);
++// Puts loose tabs from the same site, two or more, into a group named for
++// the site.
++void GroupTabsBySite(BrowserWindowInterface* browser);
+ bool CanDuplicateTab(const BrowserWindowInterface* browser);
+ bool CanDuplicateKeyboardFocusedTab(const BrowserWindowInterface* browser);
+ bool CanMoveActiveTabToNewWindow(BrowserWindowInterface* browser);
+diff --git a/chrome/browser/ui/cocoa/accelerators_cocoa.mm b/chrome/browser/ui/cocoa/accelerators_cocoa.mm
+--- a/chrome/browser/ui/cocoa/accelerators_cocoa.mm
++++ b/chrome/browser/ui/cocoa/accelerators_cocoa.mm
+@@ -52,6 +52,9 @@
+     {IDC_RESTORE_TAB, ui::EF_COMMAND_DOWN | ui::EF_SHIFT_DOWN, ui::VKEY_T},
+     // Tantalum: Clean Up Tabs.
+     {IDC_TANTALUM_TIDY_TABS, ui::EF_COMMAND_DOWN | ui::EF_ALT_DOWN, ui::VKEY_K},
++    // Tantalum: Clear Unpinned Tabs.
++    {IDC_TANTALUM_CLEAR_UNPINNED_TABS, ui::EF_COMMAND_DOWN | ui::EF_SHIFT_DOWN,
++     ui::VKEY_K},
+     {IDC_SAVE_PAGE, ui::EF_COMMAND_DOWN, ui::VKEY_S},
+     {IDC_SHOW_BOOKMARK_BAR, ui::EF_COMMAND_DOWN | ui::EF_SHIFT_DOWN,
+      ui::VKEY_B},
+diff --git a/chrome/browser/ui/cocoa/main_menu_builder.mm b/chrome/browser/ui/cocoa/main_menu_builder.mm
+--- a/chrome/browser/ui/cocoa/main_menu_builder.mm
++++ b/chrome/browser/ui/cocoa/main_menu_builder.mm
+@@ -535,6 +535,16 @@
+                   .command_id(IDC_DUPLICATE_TAB),
+               Item(IDS_TANTALUM_TIDY_TABS_MAC)
+                   .command_id(IDC_TANTALUM_TIDY_TABS),
++              Item(IDS_TANTALUM_CLEAR_UNPINNED_TABS_MAC)
++                  .command_id(IDC_TANTALUM_CLEAR_UNPINNED_TABS),
++              Item(IDS_TANTALUM_CLOSE_DUPLICATE_TABS_MAC)
++                  .command_id(IDC_TANTALUM_CLOSE_DUPLICATE_TABS),
++              Item(IDS_TANTALUM_SORT_TABS_BY_SITE_MAC)
++                  .command_id(IDC_TANTALUM_SORT_TABS_BY_SITE),
++              Item(IDS_TANTALUM_SORT_TABS_BY_TITLE_MAC)
++                  .command_id(IDC_TANTALUM_SORT_TABS_BY_TITLE),
++              Item(IDS_TANTALUM_GROUP_TABS_BY_SITE_MAC)
++                  .command_id(IDC_TANTALUM_GROUP_TABS_BY_SITE),
+               Item(IDS_DUPLICATE_TARGET_TAB_MAC)
+                   .command_id(IDC_DUPLICATE_TARGET_TAB)
+                   .is_alternate()
+diff --git a/chrome/browser/ui/tantalum_tab_tidy.h b/chrome/browser/ui/tantalum_tab_tidy.h
+new file mode 100644
+--- /dev/null
++++ b/chrome/browser/ui/tantalum_tab_tidy.h
+@@ -0,0 +1,134 @@
++// Copyright 2026 The Tantalum Authors
++// Licensed under the Apache License, Version 2.0; see
++// http://www.apache.org/licenses/LICENSE-2.0
++
++// Tantalum: the decisions behind the Tab menu's tidying commands (Clear
++// Unpinned Tabs, Close Duplicate Tabs, Sort Tabs by Site or Title, Group
++// Tabs by Site). Only the standard library is used, so the same file
++// compiles in Tantalum's `cargo test`; browser_commands.cc describes each
++// tab and carries out what these functions return.
++
++#ifndef CHROME_BROWSER_UI_TANTALUM_TAB_TIDY_H_
++#define CHROME_BROWSER_UI_TANTALUM_TAB_TIDY_H_
++
++#include <algorithm>
++#include <cstddef>
++#include <map>
++#include <string>
++#include <vector>
++
++namespace tantalum::tidy {
++
++// One tab, in tab strip order, as a tidying command sees it.
++struct Tab {
++  // What the command compares: the site, the folded title or the page
++  // address. Empty for pages without one, such as the New Tab page.
++  std::string key;
++  bool pinned = false;
++  // In a tab group or a split view: such tabs keep their place.
++  bool fixed = false;
++  bool active = false;
++  // Playing sound, being captured or showing picture-in-picture video.
++  bool busy = false;
++};
++
++// The tab strip order after sorting: entry p is the index of the tab that
++// ends at position p. Pinned and fixed tabs keep their places; each run of
++// other tabs between them is sorted by key, stably, with keyless tabs last.
++inline std::vector<size_t> SortedOrder(const std::vector<Tab>& tabs) {
++  std::vector<size_t> order(tabs.size());
++  for (size_t i = 0; i < tabs.size(); ++i) {
++    order[i] = i;
++  }
++  size_t start = 0;
++  while (start < tabs.size()) {
++    if (tabs[start].pinned || tabs[start].fixed) {
++      ++start;
++      continue;
++    }
++    size_t end = start;
++    while (end < tabs.size() && !tabs[end].pinned && !tabs[end].fixed) {
++      ++end;
++    }
++    std::stable_sort(order.begin() + start, order.begin() + end,
++                     [&tabs](size_t a, size_t b) {
++                       const std::string& ka = tabs[a].key;
++                       const std::string& kb = tabs[b].key;
++                       if (ka.empty() != kb.empty()) {
++                         return kb.empty();
++                       }
++                       return ka < kb;
++                     });
++    start = end;
++  }
++  return order;
++}
++
++// Tabs that repeat another tab's key (the page address without its
++// fragment), in ascending order. Of each set of copies the active tab stays,
++// else the first pinned one, else the first; pinned and busy copies never
++// close.
++inline std::vector<size_t> DuplicatesToClose(const std::vector<Tab>& tabs) {
++  std::map<std::string, size_t> keeper;
++  for (size_t i = 0; i < tabs.size(); ++i) {
++    const std::string& key = tabs[i].key;
++    if (key.empty()) {
++      continue;
++    }
++    auto it = keeper.find(key);
++    if (it == keeper.end()) {
++      keeper.emplace(key, i);
++    } else if (tabs[i].active ||
++               (tabs[i].pinned && !tabs[it->second].active &&
++                !tabs[it->second].pinned)) {
++      it->second = i;
++    }
++  }
++  std::vector<size_t> close;
++  for (size_t i = 0; i < tabs.size(); ++i) {
++    const std::string& key = tabs[i].key;
++    if (key.empty() || keeper[key] == i || tabs[i].pinned || tabs[i].busy) {
++      continue;
++    }
++    close.push_back(i);
++  }
++  return close;
++}
++
++// The groups Group Tabs by Site makes: for each site with at least two
++// unpinned tabs outside groups and split views, those tabs' indices,
++// ascending. Groups are listed in order of their first tab.
++inline std::vector<std::vector<size_t>> SiteGroups(
++    const std::vector<Tab>& tabs) {
++  std::map<std::string, size_t> slot;
++  std::vector<std::vector<size_t>> groups;
++  for (size_t i = 0; i < tabs.size(); ++i) {
++    if (tabs[i].key.empty() || tabs[i].pinned || tabs[i].fixed) {
++      continue;
++    }
++    auto [it, added] = slot.emplace(tabs[i].key, groups.size());
++    if (added) {
++      groups.emplace_back();
++    }
++    groups[it->second].push_back(i);
++  }
++  std::erase_if(groups,
++                [](const std::vector<size_t>& g) { return g.size() < 2; });
++  return groups;
++}
++
++// The tabs Clear Unpinned Tabs closes, ascending: every unpinned tab that is
++// not busy. The caller opens a New Tab page first if none would be left.
++inline std::vector<size_t> TabsToClear(const std::vector<Tab>& tabs) {
++  std::vector<size_t> close;
++  for (size_t i = 0; i < tabs.size(); ++i) {
++    if (!tabs[i].pinned && !tabs[i].busy) {
++      close.push_back(i);
++    }
++  }
++  return close;
++}
++
++}  // namespace tantalum::tidy
++
++#endif  // CHROME_BROWSER_UI_TANTALUM_TAB_TIDY_H_

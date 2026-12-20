@@ -1,0 +1,240 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+
+Use on-device translation only while it is switched on
+
+Adds the TantalumOnDeviceTranslation switch, off by default. While it is
+off, the component allowlist refuses Google's TranslateKit engine and its
+language packs, and each start clears their prefs and deletes their files
+(the update service's next check drops cached downloads of anything it
+refuses). While it is on, TranslateKit and every language pack in the
+installer's own table may download and update, through the same Vanadium
+proxy as the security components; the translation itself runs in a
+utility process whose macOS sandbox denies network access.
+
+Websites no longer get the engine: the Translator API is off by default on
+macOS (translator_api_allowed), since a site could otherwise make the
+browser download language packs and learn which are installed.
+
+macOS build only: patches/macos/ is applied by tantalum-build and never by
+the Linux RPM.
+---
+diff --git a/chrome/browser/component_updater/registration.cc b/chrome/browser/component_updater/registration.cc
+index 78a34df1df..5c448510ea 100644
+--- a/chrome/browser/component_updater/registration.cc
++++ b/chrome/browser/component_updater/registration.cc
+@@ -82,6 +82,11 @@
+ #if BUILDFLAG(ENABLE_ON_DEVICE_TRANSLATION)
+ #include "chrome/browser/component_updater/translate_kit_component_installer.h"
+ #include "chrome/browser/component_updater/translate_kit_language_pack_component_installer.h"
++#include "components/component_updater/component_updater_paths.h"
++#include "components/crx_file/id_util.h"
++#include "components/on_device_translation/public/language_pack.h"
++#include "components/on_device_translation/public/paths.h"
++#include "components/on_device_translation/public/pref_names.h"
+ #endif  // BUILDFLAG(ENABLE_ON_DEVICE_TRANSLATION)
+ 
+ #if BUILDFLAG(ENABLE_WIDEVINE_CDM_COMPONENT)
+@@ -140,6 +145,42 @@ void DeleteOldComponents(const base::FilePath& user_data_dir) {
+   }
+ }
+ 
++#if BUILDFLAG(ENABLE_ON_DEVICE_TRANSLATION)
++// Tantalum: with on-device translation off, forget TranslateKit and its
++// language packs and delete their files. The update service's next check
++// also drops their cached downloads, since MayUpdate refuses them.
++void RemoveOnDeviceTranslation(PrefService* local_state) {
++  local_state->ClearPref(prefs::kTranslateKitBinaryPath);
++  local_state->ClearPref(prefs::kTranslateKitPreviouslyRegistered);
++  for (const auto& [key, config] :
++       on_device_translation::kLanguagePackComponentConfigMap) {
++    local_state->ClearPref(
++        on_device_translation::GetComponentPathPrefName(*config));
++    local_state->ClearPref(
++        on_device_translation::GetRegisteredFlagPrefName(*config));
++  }
++  base::FilePath components_dir;
++  if (!base::PathService::Get(DIR_COMPONENT_USER, &components_dir)) {
++    return;
++  }
++  // Not BEST_EFFORT: that can wait past a quick quit and be dropped, and the
++  // user was told turning translation off deletes the files. BLOCK_SHUTDOWN
++  // makes a quit wait for the delete.
++  base::ThreadPool::PostTask(
++      FROM_HERE,
++      {base::MayBlock(), base::TaskPriority::USER_VISIBLE,
++       base::TaskShutdownBehavior::BLOCK_SHUTDOWN},
++      base::BindOnce(
++          [](const base::FilePath& dir) {
++            base::DeletePathRecursively(dir.Append(
++                on_device_translation::GetBinaryRelativeInstallDir()));
++            base::DeletePathRecursively(dir.Append(
++                on_device_translation::GetLanguagePackRelativeInstallDir()));
++          },
++          components_dir));
++}
++#endif  // BUILDFLAG(ENABLE_ON_DEVICE_TRANSLATION)
++
+ }  // namespace
+ 
+ void RegisterComponentsForUpdate() {
+@@ -204,15 +245,25 @@ void RegisterComponentsForUpdate() {
+   RegisterCommerceHeuristicsComponent(cus);
+ 
+ #if BUILDFLAG(ENABLE_ON_DEVICE_TRANSLATION)
+-  // TODO(crbug.com/364795294): Support other platforms.
+-  RegisterTranslateKitComponent(cus, g_browser_process->local_state(),
+-                                /*force_install=*/false,
+-                                /*registered_callback=*/base::OnceClosure(),
+-                                /*on_ready_callback=*/base::DoNothing());
+-  RegisterTranslateKitLanguagePackComponentsForUpdate(
+-      cus, g_browser_process->local_state());
+-  RegisterTranslateKitLanguagePackComponentsForAutoDownload(
+-      cus, g_browser_process->local_state());
++  // Tantalum: only while on-device translation is switched on.
++  if (base::FeatureList::IsEnabled(kTantalumOnDeviceTranslation)) {
++    for (const auto& [key, config] :
++         on_device_translation::kLanguagePackComponentConfigMap) {
++      AllowOnDeviceTranslationComponent(
++          crx_file::id_util::GenerateIdFromHash(config->public_key_sha));
++    }
++    // TODO(crbug.com/364795294): Support other platforms.
++    RegisterTranslateKitComponent(cus, g_browser_process->local_state(),
++                                  /*force_install=*/false,
++                                  /*registered_callback=*/base::OnceClosure(),
++                                  /*on_ready_callback=*/base::DoNothing());
++    RegisterTranslateKitLanguagePackComponentsForUpdate(
++        cus, g_browser_process->local_state());
++    RegisterTranslateKitLanguagePackComponentsForAutoDownload(
++        cus, g_browser_process->local_state());
++  } else {
++    RemoveOnDeviceTranslation(g_browser_process->local_state());
++  }
+ #endif  // BUILDFLAG(ENABLE_ON_DEVICE_TRANSLATION)
+ 
+ #if BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC) || BUILDFLAG(IS_LINUX) || \
+diff --git a/components/component_updater/component_updater_service.cc b/components/component_updater/component_updater_service.cc
+--- a/components/component_updater/component_updater_service.cc
++++ b/components/component_updater/component_updater_service.cc
+@@ -7,6 +7,7 @@
+ #include <stdint.h>
+ 
+ #include <algorithm>
++#include <functional>
+ #include <iterator>
+ #include <map>
+ #include <memory>
+@@ -23,7 +24,9 @@
+ #include "base/functional/bind.h"
+ #include "base/functional/callback.h"
+ #include "base/functional/callback_helpers.h"
++#include "base/containers/flat_set.h"
+ #include "base/logging.h"
++#include "base/no_destructor.h"
+ #include "base/memory/weak_ptr.h"
+ #include "base/metrics/histogram_macros.h"
+ #include "base/notreached.h"
+@@ -82,10 +85,24 @@
+ 
+ constexpr std::string_view kWidevineCdmId = "oimompecagnajdejgnnjijobebaeigek";
+ 
++// Tantalum: Google's TranslateKit engine, which on-device translation runs.
++constexpr std::string_view kTranslateKitId = "lbimbicckdokpoicboneldipejkhjgdg";
++
++// TranslateKit's language packs, added by AllowOnDeviceTranslationComponent.
++base::flat_set<std::string, std::less<>>& OnDeviceTranslationPacks() {
++  static base::NoDestructor<base::flat_set<std::string, std::less<>>> ids;
++  return *ids;
++}
++
+ bool MayUpdate(std::string_view id) {
+   if (kSecurityComponents.contains(id)) {
+     return true;
+   }
++  if ((id == kTranslateKitId || OnDeviceTranslationPacks().contains(id)) &&
++      base::FeatureList::IsEnabled(
++          component_updater::kTantalumOnDeviceTranslation)) {
++    return true;
++  }
+   return id == kWidevineCdmId &&
+          base::FeatureList::IsEnabled(kWidevineComponentUpdates);
+ }
+@@ -94,6 +111,12 @@
+ 
+ namespace component_updater {
+ 
++BASE_FEATURE(kTantalumOnDeviceTranslation, base::FEATURE_DISABLED_BY_DEFAULT);
++
++void AllowOnDeviceTranslationComponent(std::string_view id) {
++  OnDeviceTranslationPacks().emplace(id);
++}
++
+ ComponentInfo::ComponentInfo(const std::string& id,
+                              const std::string& fingerprint,
+                              const std::u16string& name,
+diff --git a/components/component_updater/component_updater_service.h b/components/component_updater/component_updater_service.h
+--- a/components/component_updater/component_updater_service.h
++++ b/components/component_updater/component_updater_service.h
+@@ -10,8 +10,10 @@
+ #include <map>
+ #include <memory>
+ #include <string>
++#include <string_view>
+ #include <vector>
+ 
++#include "base/feature_list.h"
+ #include "base/functional/callback_forward.h"
+ #include "base/gtest_prod_util.h"
+ #include "base/memory/scoped_refptr.h"
+@@ -279,6 +281,17 @@
+ // Register prefs required by the component update service.
+ void RegisterComponentUpdateServicePrefs(PrefRegistrySimple* registry);
+ 
++// Tantalum: on-device translation, off by default. While it is off the
++// browser never downloads or updates Google's TranslateKit engine or its
++// language packs, and deletes any copy at startup. While it is on they
++// update like the security components.
++BASE_DECLARE_FEATURE(kTantalumOnDeviceTranslation);
++
++// Tantalum: lets the component `id` update while kTantalumOnDeviceTranslation
++// is on. For TranslateKit's language packs, whose IDs come from the table in
++// //components/on_device_translation. Call on the update service's sequence.
++void AllowOnDeviceTranslationComponent(std::string_view id);
++
+ }  // namespace component_updater
+ 
+ #endif  // COMPONENTS_COMPONENT_UPDATER_COMPONENT_UPDATER_SERVICE_H_
+diff --git a/components/on_device_translation/public/pref_names.cc b/components/on_device_translation/public/pref_names.cc
+--- a/components/on_device_translation/public/pref_names.cc
++++ b/components/on_device_translation/public/pref_names.cc
+@@ -5,6 +5,7 @@
+ #include "components/on_device_translation/public/pref_names.h"
+ 
+ #include "base/files/file_path.h"
++#include "build/build_config.h"
+ #include "components/on_device_translation/public/language_pack.h"
+ #include "components/prefs/pref_registry_simple.h"
+ 
+@@ -38,7 +39,12 @@
+ }
+ 
+ void RegisterProfilePrefs(PrefRegistrySimple* registry) {
+-  registry->RegisterBooleanPref(prefs::kTranslatorAPIAllowed, true);
++  // Tantalum: websites may not use the on-device engine through the
++  // Translator API on macOS. A site could otherwise make the browser download
++  // language packs and learn which ones are installed. Tantalum's own
++  // Translate Page command does not go through this API.
++  registry->RegisterBooleanPref(prefs::kTranslatorAPIAllowed,
++                                !BUILDFLAG(IS_MAC));
+ }
+ 
+ }  // namespace on_device_translation

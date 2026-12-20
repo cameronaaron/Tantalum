@@ -1,0 +1,299 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+
+Chromium can make Control-Tab go by recent use (Settings > Appearance,
+off by default), but each press only flips between the last two tabs.
+A switcher should go by recent use by default and let you go further
+back: keep Control down and press Tab again.
+
+On macOS this turns the setting on for new profiles, and while Control
+stays down each press goes one tab further back in recent use
+(Control-Shift-Tab one nearer); letting go ends the walk, so the next
+press starts again from the tab you're on. A 50 ms timer watches for the
+release only while a walk lasts. tantalum_recent_tabs.h decides the order
+and the steps; tabs that closed, moved to another window or sit outside a
+focused group are skipped.
+
+There is no switcher panel: each press shows its tab at once.
+
+macOS build only: patches/macos/ is applied by tantalum-build and never by
+the Linux RPM.
+---
+diff --git a/chrome/browser/prefs/browser_prefs.cc b/chrome/browser/prefs/browser_prefs.cc
+--- a/chrome/browser/prefs/browser_prefs.cc
++++ b/chrome/browser/prefs/browser_prefs.cc
+@@ -2138,7 +2138,9 @@
+   contextual_search::ContextualSearchService::RegisterProfilePrefs(registry);
+   contextual_tasks::RegisterProfilePrefs(registry);
+   registry->RegisterIntegerPref(prefs::kContextualTasksNextPanelOpenCount, 0);
+-  registry->RegisterBooleanPref(prefs::kCtrlTabMru, false);
++  // Tantalum: Control-Tab goes by recent use, unless turned off in
++  // Settings > Appearance.
++  registry->RegisterBooleanPref(prefs::kCtrlTabMru, BUILDFLAG(IS_MAC));
+   cross_device::RegisterProfilePrefs(registry);
+   device_signals::RegisterProfilePrefs(registry);
+   enterprise::RegisterIdentifiersProfilePrefs(registry);
+diff --git a/chrome/browser/ui/BUILD.gn b/chrome/browser/ui/BUILD.gn
+--- a/chrome/browser/ui/BUILD.gn
++++ b/chrome/browser/ui/BUILD.gn
+@@ -825,6 +825,7 @@
+   source_set("browser_commands_impl") {
+     sources = [
+       "browser_commands.cc",
++      "tantalum_recent_tabs.h",
+       "tantalum_tab_tidy.h",
+     ]
+     public_deps = [ ":browser_commands" ]
+@@ -986,6 +987,9 @@
+     if (is_win || is_mac || is_linux) {
+       deps += [ "//chrome/browser/ui/views/scheduled_restart" ]
+     }
++    if (is_mac) {
++      deps += [ ":browser_commands_mac" ]
++    }
+   }
+ }
+ if (is_mac) {
+diff --git a/chrome/browser/ui/browser_command_controller.cc b/chrome/browser/ui/browser_command_controller.cc
+--- a/chrome/browser/ui/browser_command_controller.cc
++++ b/chrome/browser/ui/browser_command_controller.cc
+@@ -817,10 +817,10 @@
+     case IDC_CYCLE_TO_NEXT_TAB:
+       if (IsCtrlTabMruEnabled(browser_)) {
+         base::RecordAction(base::UserMetricsAction("Accel_CycleToNextTab"));
+-        CycleToMruTab(browser_,
+-                      TabStripUserGestureDetails(
+-                          TabStripUserGestureDetails::GestureType::kKeyboard,
+-                          time_stamp));
++        WalkRecentTabs(browser_, /*backward=*/false,
++                       TabStripUserGestureDetails(
++                           TabStripUserGestureDetails::GestureType::kKeyboard,
++                           time_stamp));
+       } else {
+         base::RecordAction(base::UserMetricsAction("Accel_SelectNextTab"));
+         SelectNextTab(browser_,
+@@ -832,10 +832,10 @@
+     case IDC_CYCLE_TO_PREV_TAB:
+       if (IsCtrlTabMruEnabled(browser_)) {
+         base::RecordAction(base::UserMetricsAction("Accel_CycleToPrevTab"));
+-        CycleToMruTab(browser_,
+-                      TabStripUserGestureDetails(
+-                          TabStripUserGestureDetails::GestureType::kKeyboard,
+-                          time_stamp));
++        WalkRecentTabs(browser_, /*backward=*/true,
++                       TabStripUserGestureDetails(
++                           TabStripUserGestureDetails::GestureType::kKeyboard,
++                           time_stamp));
+       } else {
+         base::RecordAction(base::UserMetricsAction("Accel_SelectPreviousTab"));
+         SelectPreviousTab(
+diff --git a/chrome/browser/ui/browser_commands.cc b/chrome/browser/ui/browser_commands.cc
+--- a/chrome/browser/ui/browser_commands.cc
++++ b/chrome/browser/ui/browser_commands.cc
+@@ -270,6 +270,8 @@
+ #endif
+ 
+ #if BUILDFLAG(IS_MAC)
++#include "chrome/browser/ui/browser_commands_mac.h"
++#include "chrome/browser/ui/tantalum_recent_tabs.h"
+ #include "chrome/browser/web_applications/extensions/launch.h"
+ #endif
+ 
+@@ -1656,6 +1658,85 @@
+   }
+ }
+ 
++#if BUILDFLAG(IS_MAC)
++namespace {
++
++// The walk Control-Tab is on: the window, its tabs from most to least
++// recently used when the walk began, and where the walk stands.
++struct TantalumRecentWalk {
++  SessionID window = SessionID::InvalidValue();
++  std::vector<tabs::TabHandle> order;
++  size_t pos = 0;
++  // Polls the Control key while the walk lasts, and ends it on release.
++  base::RepeatingTimer release_watch;
++};
++
++TantalumRecentWalk& TantalumWalk() {
++  static base::NoDestructor<TantalumRecentWalk> walk;
++  return *walk;
++}
++
++void TantalumEndWalkOnRelease() {
++  if (!IsControlKeyDown()) {
++    TantalumWalk().order.clear();
++    TantalumWalk().release_watch.Stop();
++  }
++}
++
++}  // namespace
++#endif
++
++void WalkRecentTabs(BrowserWindowInterface* browser,
++                    bool backward,
++                    TabStripUserGestureDetails gesture_detail) {
++#if BUILDFLAG(IS_MAC)
++  TantalumRecentWalk& walk = TantalumWalk();
++  TabStripModel* model = browser->GetTabStripModel();
++  tabs::TabInterface* const active = model->GetActiveTab();
++  // A new walk unless this press continues one: same window, Control held
++  // since, and still on the tab the last press chose.
++  if (walk.order.empty() || walk.window != browser->GetSessionID() ||
++      walk.pos >= walk.order.size() || walk.order[walk.pos].Get() != active) {
++    std::vector<tabs::TabInterface*> tabs;
++    std::vector<int64_t> used;
++    for (tabs::TabInterface* tab : *model) {
++      auto* unit =
++          resource_coordinator::TabLifecycleUnitExternal::FromWebContents(
++              tab->GetContents());
++      tabs.push_back(tab);
++      used.push_back(unit ? unit->GetLastFocusedTime()
++                                .ToDeltaSinceWindowsEpoch()
++                                .InMicroseconds()
++                          : 0);
++    }
++    const int active_index = model->active_index();
++    walk.order.clear();
++    for (size_t i : tantalum::recent::RecentOrder(
++             used, active_index >= 0 ? static_cast<size_t>(active_index)
++                                     : tabs.size())) {
++      walk.order.push_back(tabs[i]->GetHandle());
++    }
++    walk.pos = 0;
++    walk.window = browser->GetSessionID();
++    walk.release_watch.Start(FROM_HERE, base::Milliseconds(50),
++                             base::BindRepeating(&TantalumEndWalkOnRelease));
++  }
++  const std::optional<tab_groups::TabGroupId> focused_group =
++      model->GetFocusedGroup();
++  for (size_t tries = 0; tries < walk.order.size(); ++tries) {
++    walk.pos = tantalum::recent::Step(walk.pos, backward, walk.order.size());
++    tabs::TabInterface* tab = walk.order[walk.pos].Get();
++    if (tab && tab != active && tab->GetBrowserWindowInterface() == browser &&
++        IsTabSelectable(model, tab, focused_group)) {
++      ActivateTab(tab, gesture_detail);
++      return;
++    }
++  }
++#else
++  CycleToMruTab(browser, gesture_detail);
++#endif
++}
++
+ void MoveTabNext(BrowserWindowInterface* browser) {
+   base::RecordAction(UserMetricsAction("MoveTabNext"));
+   browser->GetTabStripModel()->MoveTabNext();
+diff --git a/chrome/browser/ui/browser_commands.h b/chrome/browser/ui/browser_commands.h
+--- a/chrome/browser/ui/browser_commands.h
++++ b/chrome/browser/ui/browser_commands.h
+@@ -171,6 +171,13 @@
+     BrowserWindowInterface* browser,
+     TabStripUserGestureDetails gesture_detail = TabStripUserGestureDetails(
+         TabStripUserGestureDetails::GestureType::kOther));
++// Tantalum: Control-Tab by recent use. While Control stays down, each press
++// goes one tab further back in recent use (`backward`: one nearer);
++// letting go ends the walk, so the next press starts again from the
++// tab then showing. Elsewhere than macOS, the same as CycleToMruTab.
++void WalkRecentTabs(BrowserWindowInterface* browser,
++                    bool backward,
++                    TabStripUserGestureDetails gesture_detail);
+ void MoveTabNext(BrowserWindowInterface* browser);
+ void MoveTabPrevious(BrowserWindowInterface* browser);
+ void SelectNumberedTab(
+diff --git a/chrome/browser/ui/browser_commands_mac.h b/chrome/browser/ui/browser_commands_mac.h
+--- a/chrome/browser/ui/browser_commands_mac.h
++++ b/chrome/browser/ui/browser_commands_mac.h
+@@ -24,6 +24,10 @@
+ // screen. It does not use GetRevealedLock to lock the toolbar as visible.
+ void RevealToolbarForTesting(BrowserWindowInterface* browser);
+ 
++// Tantalum: whether the Control key is down right now, so Control-Tab knows
++// whether presses are still part of one walk through recent tabs.
++bool IsControlKeyDown();
++
+ }  // namespace chrome
+ 
+ #endif  // CHROME_BROWSER_UI_BROWSER_COMMANDS_MAC_H_
+diff --git a/chrome/browser/ui/browser_commands_mac.mm b/chrome/browser/ui/browser_commands_mac.mm
+--- a/chrome/browser/ui/browser_commands_mac.mm
++++ b/chrome/browser/ui/browser_commands_mac.mm
+@@ -83,6 +83,10 @@
+                     !prefs->GetBoolean(prefs::kAllowJavascriptAppleEvents));
+ }
+ 
++bool IsControlKeyDown() {
++  return (NSEvent.modifierFlags & NSEventModifierFlagControl) != 0;
++}
++
+ void RevealToolbarForTesting(BrowserWindowInterface* browser) {
+   NSWindow* window =
+       browser->GetWindow()->GetNativeWindow().GetNativeNSWindow();
+diff --git a/chrome/browser/ui/tantalum_recent_tabs.h b/chrome/browser/ui/tantalum_recent_tabs.h
+new file mode 100644
+--- /dev/null
++++ b/chrome/browser/ui/tantalum_recent_tabs.h
+@@ -0,0 +1,53 @@
++// Copyright 2026 The Tantalum Authors
++// Licensed under the Apache License, Version 2.0; see
++// http://www.apache.org/licenses/LICENSE-2.0
++
++// Tantalum: the order Control-Tab walks when it goes by recent use. Only
++// the standard library is used, so the same file compiles in
++// Tantalum's `cargo test`; browser_commands.cc keeps the walk going while
++// presses come quickly and carries out where it lands.
++
++#ifndef CHROME_BROWSER_UI_TANTALUM_RECENT_TABS_H_
++#define CHROME_BROWSER_UI_TANTALUM_RECENT_TABS_H_
++
++#include <algorithm>
++#include <cstddef>
++#include <cstdint>
++#include <vector>
++
++namespace tantalum::recent {
++
++// Tab indices from most to least recently used: `active` first, then the
++// others by `last_used` (any clock, larger is later), latest first; tabs
++// used at the same moment keep their tab strip order.
++inline std::vector<size_t> RecentOrder(const std::vector<int64_t>& last_used,
++                                       size_t active) {
++  std::vector<size_t> order;
++  order.reserve(last_used.size());
++  for (size_t i = 0; i < last_used.size(); ++i) {
++    if (i != active) {
++      order.push_back(i);
++    }
++  }
++  std::stable_sort(order.begin(), order.end(), [&last_used](size_t a, size_t b) {
++    return last_used[a] > last_used[b];
++  });
++  if (active < last_used.size()) {
++    order.insert(order.begin(), active);
++  }
++  return order;
++}
++
++// The place in a walk of `size` tabs one press lands on from `pos`: one
++// further back for Control-Tab (`backward` false), one nearer for
++// Control-Shift-Tab, wrapping at either end.
++inline size_t Step(size_t pos, bool backward, size_t size) {
++  if (size == 0) {
++    return 0;
++  }
++  return backward ? (pos + size - 1) % size : (pos + 1) % size;
++}
++
++}  // namespace tantalum::recent
++
++#endif  // CHROME_BROWSER_UI_TANTALUM_RECENT_TABS_H_

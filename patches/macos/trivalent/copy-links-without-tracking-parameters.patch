@@ -1,0 +1,203 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+
+Copy links without tracking parameters; Command-Shift-C copies the URL.
+
+Copied links should not carry tracking parameters. Strip them for Copy
+Link Address, for a URL copied from the address bar, and for Copy URL, which also gets Command-Shift-C. The rule is in
+chrome/common/tantalum/clean_link.h: only names that are unambiguously
+click or campaign identifiers go (the utm_ family, fbclid, gclid,
+msclkid and others from Google, Microsoft, Meta, TikTok, X, LinkedIn,
+Mailchimp, HubSpot, Marketo and Yandex); generic names such as ref or
+source, which sites also use for real, stay. The rule has no //url
+dependency, so macos/tests/clean_link_test.cc tests it on its own.
+
+macOS build only: patches/macos/ is applied by tantalum-build and never by
+the Linux RPM.
+---
+diff --git a/chrome/browser/renderer_context_menu/render_view_context_menu.cc b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
+index 70d13ea..ed5687a 100644
+--- a/chrome/browser/renderer_context_menu/render_view_context_menu.cc
++++ b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
+@@ -165,6 +165,7 @@
+ #include "chrome/common/channel_info.h"
+ #include "chrome/common/chrome_constants.h"
+ #include "chrome/common/chrome_features.h"
++#include "chrome/common/tantalum/clean_link.h"
+ #include "chrome/common/chrome_render_frame.mojom.h"
+ #include "chrome/common/chrome_switches.h"
+ #include "chrome/common/content_restriction.h"
+@@ -4103,7 +4104,8 @@ void RenderViewContextMenu::ExecuteCommand(int id, int event_flags) {
+       break;
+ 
+     case IDC_CONTENT_CONTEXT_COPYLINKLOCATION:
+-      WriteURLToClipboard(params_.unfiltered_link_url, id);
++      // Tantalum: copied links lose their tracking parameters.
++      WriteURLToClipboard(tantalum::CleanLink(params_.unfiltered_link_url), id);
+       break;
+ 
+     case IDC_CONTENT_CONTEXT_ADD_LINK_TO_READING_LIST: {
+diff --git a/chrome/browser/ui/browser_commands.cc b/chrome/browser/ui/browser_commands.cc
+index 08d35f0..af65a7f 100644
+--- a/chrome/browser/ui/browser_commands.cc
++++ b/chrome/browser/ui/browser_commands.cc
+@@ -142,6 +142,7 @@
+ #include "chrome/browser/web_applications/web_app_provider.h"
+ #include "chrome/browser/web_applications/web_app_registrar.h"
+ #include "chrome/common/chrome_features.h"
++#include "chrome/common/tantalum/clean_link.h"
+ #include "chrome/common/content_restriction.h"
+ #include "chrome/common/pref_names.h"
+ #include "chrome/common/url_constants.h"
+@@ -2983,7 +2984,9 @@ bool IsDebuggerAttachedToCurrentTab(BrowserWindowInterface* browser) {
+ void CopyURL(BrowserWindowInterface* browser,
+              content::WebContents* web_contents) {
+   ui::ScopedClipboardWriter scw(ui::ClipboardBuffer::kCopyPaste);
+-  scw.WriteText(base::UTF8ToUTF16(web_contents->GetVisibleURL().spec()));
++  // Tantalum: without tracking parameters.
++  scw.WriteText(base::UTF8ToUTF16(
++      tantalum::CleanLink(web_contents->GetVisibleURL()).spec()));
+ 
+ #if !BUILDFLAG(IS_ANDROID)
+   if (toast_features::IsEnabled(toast_features::kLinkCopiedToast)) {
+diff --git a/chrome/browser/ui/cocoa/accelerators_cocoa.mm b/chrome/browser/ui/cocoa/accelerators_cocoa.mm
+index f1d4a2c..8b8d976 100644
+--- a/chrome/browser/ui/cocoa/accelerators_cocoa.mm
++++ b/chrome/browser/ui/cocoa/accelerators_cocoa.mm
+@@ -38,6 +38,8 @@ const struct AcceleratorMapping {
+     {IDC_DEV_TOOLS, ui::EF_COMMAND_DOWN | ui::EF_ALT_DOWN, ui::VKEY_I},
+     {IDC_DEV_TOOLS_CONSOLE, ui::EF_COMMAND_DOWN | ui::EF_ALT_DOWN, ui::VKEY_J},
+     {IDC_DEV_TOOLS_INSPECT, ui::EF_COMMAND_DOWN | ui::EF_ALT_DOWN, ui::VKEY_C},
++    // Tantalum: Copy URL, cleaned of tracking parameters.
++    {IDC_COPY_URL, ui::EF_COMMAND_DOWN | ui::EF_SHIFT_DOWN, ui::VKEY_C},
+     {IDC_FIND, ui::EF_COMMAND_DOWN, ui::VKEY_F},
+     {IDC_NEW_INCOGNITO_WINDOW, ui::EF_COMMAND_DOWN | ui::EF_SHIFT_DOWN,
+      ui::VKEY_N},
+diff --git a/chrome/browser/ui/omnibox/omnibox_edit_model.cc b/chrome/browser/ui/omnibox/omnibox_edit_model.cc
+index b08aa88..5e39d38 100644
+--- a/chrome/browser/ui/omnibox/omnibox_edit_model.cc
++++ b/chrome/browser/ui/omnibox/omnibox_edit_model.cc
+@@ -42,6 +42,7 @@
+ #include "chrome/browser/ui/omnibox/omnibox_popup_view.h"
+ #include "chrome/browser/ui/omnibox/omnibox_view.h"
+ #include "chrome/common/chrome_features.h"
++#include "chrome/common/tantalum/clean_link.h"
+ #include "chrome/common/webui_url_constants.h"
+ #include "chrome/grit/theme_resources.h"
+ #include "components/bookmarks/browser/bookmark_model.h"
+@@ -521,6 +522,15 @@ void OmniboxEditModel::AdjustTextForCopy(int sel_min,
+       controller_->client()->GetPageClassification(/*is_prefetch=*/false),
+       controller_->client()->GetContextualTasksInnerFrameURL(), url_from_text,
+       write_url);
++  // Tantalum: a URL copied from the address bar loses its tracking
++  // parameters; text the user typed or selected in part is left alone.
++  if (*write_url) {
++    const GURL cleaned = tantalum::CleanLink(*url_from_text);
++    if (cleaned != *url_from_text) {
++      *url_from_text = cleaned;
++      *text = base::UTF8ToUTF16(cleaned.spec());
++    }
++  }
+ }
+ 
+ bool OmniboxEditModel::ShouldShowCurrentPageIcon() const {
+diff --git a/chrome/common/tantalum/clean_link.h b/chrome/common/tantalum/clean_link.h
+new file mode 100644
+index 0000000..e23a929
+--- /dev/null
++++ b/chrome/common/tantalum/clean_link.h
+@@ -0,0 +1,85 @@
++// Copyright 2026 The Tantalum Authors
++// Licensed under the Apache License, Version 2.0.
++
++#ifndef CHROME_COMMON_TANTALUM_CLEAN_LINK_H_
++#define CHROME_COMMON_TANTALUM_CLEAN_LINK_H_
++
++#include <array>
++#include <string>
++#include <string_view>
++
++// Tantalum: removes tracking parameters from a link's query before it is
++// copied. Only names that are unambiguously click or campaign identifiers
++// are removed (Google, Microsoft, Meta, TikTok, X, LinkedIn, Mailchimp,
++// HubSpot, Marketo, Yandex and the utm_ family); generic names such as
++// "ref" or "source", which sites also use for real, are kept. Order and
++// spelling of everything kept are unchanged. No dependency on //url, so
++// the rule can be tested on its own.
++namespace tantalum {
++
++inline bool IsTrackingParameter(std::string_view name) {
++  static constexpr std::array<std::string_view, 27> kExact = {
++      "fbclid", "gclid",   "gclsrc",     "dclid",      "gbraid",
++      "wbraid", "msclkid", "mc_cid",     "mc_eid",     "igshid",
++      "igsh",   "twclid",  "ttclid",     "li_fat_id",  "yclid",
++      "_hsenc", "_hsmi",   "mkt_tok",    "oly_anon_id", "oly_enc_id",
++      "vero_id", "vero_conv", "rb_clickid", "s_cid",   "srsltid",
++      "_gl",    "epik"};
++  if (name.starts_with("utm_")) {
++    return true;
++  }
++  for (std::string_view t : kExact) {
++    if (name == t) {
++      return true;
++    }
++  }
++  return false;
++}
++
++// Returns `query` (without its leading '?') minus tracking parameters.
++inline std::string CleanQuery(std::string_view query) {
++  std::string out;
++  while (!query.empty()) {
++    const size_t amp = query.find('&');
++    const std::string_view pair = query.substr(0, amp);
++    query = amp == std::string_view::npos ? std::string_view()
++                                          : query.substr(amp + 1);
++    const std::string_view name = pair.substr(0, pair.find('='));
++    if (pair.empty() || IsTrackingParameter(name)) {
++      continue;
++    }
++    if (!out.empty()) {
++      out += '&';
++    }
++    out += pair;
++  }
++  return out;
++}
++
++}  // namespace tantalum
++
++// The GURL form, for the browser. Left out where //url is not available
++// (the standalone test of the rule above).
++#if !defined(TANTALUM_CLEAN_LINK_RULE_ONLY)
++#include "url/gurl.h"
++
++namespace tantalum {
++
++inline GURL CleanLink(const GURL& url) {
++  if (!url.is_valid() || !url.has_query() || !url.SchemeIsHTTPOrHTTPS()) {
++    return url;
++  }
++  const std::string query = CleanQuery(url.query());
++  GURL::Replacements replacements;
++  if (query.empty()) {
++    replacements.ClearQuery();
++  } else {
++    replacements.SetQueryStr(query);
++  }
++  return url.ReplaceComponents(replacements);
++}
++
++}  // namespace tantalum
++#endif
++
++#endif  // CHROME_COMMON_TANTALUM_CLEAN_LINK_H_

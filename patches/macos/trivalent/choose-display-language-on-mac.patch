@@ -1,0 +1,409 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+
+Let Settings choose Tantalum's display language on macOS.
+
+Settings > Languages offers "Display in this language" on Windows only;
+on macOS the only way was System Settings > General > Language & Region
+> Applications, which most people never find. Show the same choice on
+macOS. macOS takes an app's language from its AppleLanguages default,
+not from Chromium's intl.app_locale preference, so choosing a language
+writes the app's AppleLanguages (the key System Settings writes) as well
+as the preference the page watches; Relaunch then applies it.
+The page's languages handler, which upstream installs only on Windows and
+ChromeOS, is installed on macOS too: without it the page waits for the
+display language forever and lists no languages, as the first build did.
+
+macOS build only: patches/macos/ is applied by tantalum-build and never by
+the Linux RPM.
+---
+diff --git a/chrome/app/settings_chromium_strings.grdp b/chrome/app/settings_chromium_strings.grdp
+--- a/chrome/app/settings_chromium_strings.grdp
++++ b/chrome/app/settings_chromium_strings.grdp
+@@ -316,7 +316,7 @@
+   </message>
+ 
+   <!-- Languages Page -->
+-  <if expr="is_win">
++  <if expr="is_win or is_macosx">
+     <message name="IDS_SETTINGS_LANGUAGES_IS_DISPLAYED_IN_THIS_LANGUAGE" desc="The label for a language that is currently used as the UI display language.">
+       This language is used to display menus, settings, alerts, and other text in Chromium
+     </message>
+diff --git a/chrome/app/settings_google_chrome_strings.grdp b/chrome/app/settings_google_chrome_strings.grdp
+--- a/chrome/app/settings_google_chrome_strings.grdp
++++ b/chrome/app/settings_google_chrome_strings.grdp
+@@ -306,7 +306,7 @@
+   </message>
+ 
+   <!-- Languages Page -->
+-  <if expr="is_win">
++  <if expr="is_win or is_macosx">
+     <message name="IDS_SETTINGS_LANGUAGES_IS_DISPLAYED_IN_THIS_LANGUAGE" desc="The label for a language that is currently used as the UI display language.">
+       This language is used to display menus, settings, alerts, and other text in Chrome
+     </message>
+diff --git a/chrome/browser/resources/settings/languages_page/languages.ts b/chrome/browser/resources/settings/languages_page/languages.ts
+--- a/chrome/browser/resources/settings/languages_page/languages.ts
++++ b/chrome/browser/resources/settings/languages_page/languages.ts
+@@ -89,7 +89,7 @@
+   private enabledLanguageSet_: Set<string> = new Set();
+   private observerIds_: number[] = [];
+ 
+-  // <if expr="is_win">
++  // <if expr="is_win or is_macosx">
+   /** Prospective UI language when the page was loaded. */
+   private originalProspectiveUILanguage_: string = '';
+   // </if>
+@@ -166,7 +166,7 @@
+               args.neverTranslateCodes = result;
+             }));
+ 
+-    // <if expr="is_win">
++    // <if expr="is_win or is_macosx">
+     // Fetch the starting UI language, which affects which actions should be
+     // enabled.
+     promises.push(this.browserProxy_.getProspectiveUiLanguage().then(
+@@ -213,7 +213,7 @@
+         () => this.preferredLanguagesPrefChanged_());
+     this.observePref_<string>(
+         'intl.app_locale', pref => this.intlAppLocalePref_ = pref, () => {
+-          // <if expr="is_win">
++          // <if expr="is_win or is_macosx">
+           this.prospectiveUiLanguageChanged_();
+           // </if>
+           this.updateRemovableLanguages_();
+@@ -276,7 +276,7 @@
+     }));
+   }
+ 
+-  // <if expr="is_win">
++  // <if expr="is_win or is_macosx">
+   /**
+    * Updates the prospective UI language based on the new pref value.
+    */
+@@ -536,7 +536,7 @@
+     }
+ 
+     let prospectiveUILanguage;
+-    // <if expr="is_win">
++    // <if expr="is_win or is_macosx">
+     // eslint-disable-next-line prefer-const
+     prospectiveUILanguage =
+         this.intlAppLocalePref_?.value || this.originalProspectiveUILanguage_;
+@@ -568,7 +568,7 @@
+       neverTranslateSites: args.neverTranslateSites,
+       spellCheckOnLanguages,
+       spellCheckOffLanguages,
+-      // <if expr="is_win">
++      // <if expr="is_win or is_macosx">
+       prospectiveUILanguage: prospectiveUILanguage,
+       // </if>
+     };
+@@ -737,7 +737,7 @@
+     return this.resolver_.promise;
+   }
+ 
+-  // <if expr="is_win">
++  // <if expr="is_win or is_macosx">
+   /**
+    * Sets the prospective UI language to the chosen language. This won't affect
+    * the actual UI language until a restart.
+@@ -795,7 +795,7 @@
+   }
+ 
+   canDisableLanguage(_languageState: LanguageState): boolean {
+-    // <if expr="is_win">
++    // <if expr="is_win or is_macosx">
+     // Cannot disable the prospective UI language.
+     if (_languageState.language.code ===
+         this.languages!.prospectiveUILanguage) {
+diff --git a/chrome/browser/resources/settings/languages_page/languages_browser_proxy.ts b/chrome/browser/resources/settings/languages_page/languages_browser_proxy.ts
+--- a/chrome/browser/resources/settings/languages_page/languages_browser_proxy.ts
++++ b/chrome/browser/resources/settings/languages_page/languages_browser_proxy.ts
+@@ -7,12 +7,12 @@
+  * to interact with the browser.
+  */
+ 
+-// <if expr="is_win">
++// <if expr="is_win or is_macosx">
+ import {sendWithPromise} from 'chrome://resources/js/cr.js';
+ // </if>
+ 
+ export interface LanguagesBrowserProxy {
+-  // <if expr="is_win">
++  // <if expr="is_win or is_macosx">
+   /**
+    * Sets the prospective UI language to the chosen language. This won't
+    * affect the actual UI language until a restart.
+@@ -27,7 +27,7 @@
+ }
+ 
+ export class LanguagesBrowserProxyImpl implements LanguagesBrowserProxy {
+-  // <if expr="is_win">
++  // <if expr="is_win or is_macosx">
+   setProspectiveUiLanguage(languageCode: string) {
+     chrome.send('setProspectiveUILanguage', [languageCode]);
+   }
+diff --git a/chrome/browser/resources/settings/languages_page/languages_page.html.ts b/chrome/browser/resources/settings/languages_page/languages_page.html.ts
+--- a/chrome/browser/resources/settings/languages_page/languages_page.html.ts
++++ b/chrome/browser/resources/settings/languages_page/languages_page.html.ts
+@@ -35,7 +35,7 @@
+             <div class="target-info secondary">
+               $i18n{translateTargetLabel}
+             </div>
+-<if expr="is_win">
++<if expr="is_win or is_macosx">
+             <div class="explain-selected"
+                 ?hidden="${!this.isProspectiveUiLanguage_(
+                     item.language.code, this.prospectiveUILanguage_)}">
+@@ -43,7 +43,7 @@
+             </div>
+ </if>
+           </div>
+-<if expr="is_win">
++<if expr="is_win or is_macosx">
+           ${this.isRestartRequired_(
+               item.language.code, this.prospectiveUILanguage_) ?
+               html`
+@@ -64,7 +64,7 @@
+           <cr-action-menu role-description="$i18n{menu}"
+               class="${this.isWindows_() ? 'complex' : ''}"
+               @close="${this.onMenuClose_}">
+-<if expr="is_win">
++<if expr="is_win or is_macosx">
+             <cr-checkbox id="uiLanguageItem" class="dropdown-item"
+                 ?checked="${this.isProspectiveUiLanguage_(
+                     this.detailLanguage_?.language.code ?? '',
+diff --git a/chrome/browser/resources/settings/languages_page/languages_page.ts b/chrome/browser/resources/settings/languages_page/languages_page.ts
+--- a/chrome/browser/resources/settings/languages_page/languages_page.ts
++++ b/chrome/browser/resources/settings/languages_page/languages_page.ts
+@@ -79,7 +79,7 @@
+       enabledLanguages_: {type: Array},
+       translateTarget_: {type: String},
+       canEnableSomeSupportedLanguage_: {type: Boolean},
+-      // <if expr="is_win">
++      // <if expr="is_win or is_macosx">
+       prospectiveUILanguage_: {type: String},
+       // </if>
+ 
+@@ -101,7 +101,7 @@
+   protected accessor enabledLanguages_: LanguageState[] = [];
+   protected accessor translateTarget_: string = '';
+   protected accessor canEnableSomeSupportedLanguage_: boolean = false;
+-  // <if expr="is_win">
++  // <if expr="is_win or is_macosx">
+   protected accessor prospectiveUILanguage_: string = '';
+   // </if>
+   protected accessor detailLanguage_: LanguageState|undefined = undefined;
+@@ -116,7 +116,7 @@
+   private languageSettingsMetricsProxy_: LanguageSettingsMetricsProxy =
+       LanguageSettingsMetricsProxyImpl.getInstance();
+ 
+-  // <if expr="is_win">
++  // <if expr="is_win or is_macosx">
+   private isChangeInProgress_: boolean = false;
+   // </if>
+ 
+@@ -148,7 +148,7 @@
+     this.supportedLanguages_ = languages.supported;
+     this.enabledLanguages_ = languages.enabled;
+     this.translateTarget_ = languages.translateTarget;
+-    // <if expr="is_win">
++    // <if expr="is_win or is_macosx">
+     this.prospectiveUILanguage_ = languages.prospectiveUILanguage ?? '';
+     // </if>
+     this.canEnableSomeSupportedLanguage_ = languages.supported.some(
+@@ -246,7 +246,7 @@
+   }
+ 
+   protected async onMenuClose_() {
+-    // <if expr="is_win">
++    // <if expr="is_win or is_macosx">
+     if (!this.isChangeInProgress_) {
+       return;
+     }
+@@ -261,7 +261,7 @@
+     // </if>
+   }
+ 
+-  // <if expr="is_win">
++  // <if expr="is_win or is_macosx">
+   /**
+    * @param languageCode The language code identifying a language.
+    * @param prospectiveUILanguage The prospective UI language.
+@@ -425,7 +425,7 @@
+    * @param languageCode The language code identifying a language.
+    * @return The class name for the language item.
+    */
+-  // <if expr="is_win">
++  // <if expr="is_win or is_macosx">
+   protected getLanguageItemClass_(languageCode: string): string {
+     if (languageCode === this.prospectiveUILanguage_) {
+       return 'selected';
+@@ -433,7 +433,7 @@
+     return '';
+   }
+   // </if>
+-  // <if expr="not is_win">
++  // <if expr="not is_win and not is_macosx">
+   protected getLanguageItemClass_(_languageCode: string): string {
+     return '';
+   }
+diff --git a/chrome/browser/resources/settings/languages_page/languages_types.ts b/chrome/browser/resources/settings/languages_page/languages_types.ts
+--- a/chrome/browser/resources/settings/languages_page/languages_types.ts
++++ b/chrome/browser/resources/settings/languages_page/languages_types.ts
+@@ -71,7 +71,7 @@
+ 
+   whenReady(): Promise<void>;
+ 
+-  // <if expr="is_win">
++  // <if expr="is_win or is_macosx">
+   /**
+    * Sets the prospective UI language to the chosen language. This won't affect
+    * the actual UI language until a restart.
+diff --git a/chrome/browser/ui/webui/settings/languages_handler.cc b/chrome/browser/ui/webui/settings/languages_handler.cc
+--- a/chrome/browser/ui/webui/settings/languages_handler.cc
++++ b/chrome/browser/ui/webui/settings/languages_handler.cc
+@@ -13,6 +13,10 @@
+ #include "components/prefs/pref_service.h"
+ #include "content/public/browser/web_ui.h"
+ 
++#if BUILDFLAG(IS_MAC)
++#include "chrome/browser/ui/webui/settings/settings_utils.h"
++#endif
++
+ #if BUILDFLAG(IS_CHROMEOS)
+ #include "base/check_deref.h"
+ #include "chrome/browser/ash/base/locale_util.h"
+@@ -57,6 +61,11 @@
+   locale = profile_->GetPrefs()->GetString(language::prefs::kApplicationLocale);
+ #endif  // BUILDFLAG(IS_CHROMEOS)
+ 
++#if BUILDFLAG(IS_MAC)
++  // Tantalum: macOS decides from the app's AppleLanguages default.
++  locale = settings_utils::GetMacAppLanguage();
++#endif
++
+   if (locale.empty()) {
+     locale = g_browser_process->local_state()->GetString(
+         language::prefs::kApplicationLocale);
+@@ -70,10 +79,15 @@
+   AllowJavascript();
+   CHECK_EQ(1U, args.size());
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC)
+   PrefService* prefs = g_browser_process->local_state();
+   const std::string& language_code = args[0].GetString();
+   prefs->SetString(language::prefs::kApplicationLocale, language_code);
++#if BUILDFLAG(IS_MAC)
++  // Tantalum: macOS reads the app's language from its AppleLanguages
++  // default, not from the preference above (which the page watches).
++  settings_utils::SetMacAppLanguage(language_code);
++#endif
+ #elif BUILDFLAG(IS_CHROMEOS)
+   // Secondary users and public session users cannot change the locale.
+   const user_manager::User* user =
+diff --git a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
+--- a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
++++ b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
+@@ -1503,7 +1503,7 @@
+       {"addLanguages", IDS_SETTINGS_LANGUAGES_LANGUAGES_ADD},
+       {"addLanguagesDialogTitle",
+        IDS_SETTINGS_LANGUAGES_MANAGE_LANGUAGES_TITLE},
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC)
+       {"isDisplayedInThisLanguage",
+        IDS_SETTINGS_LANGUAGES_IS_DISPLAYED_IN_THIS_LANGUAGE},
+       {"displayInThisLanguage",
+diff --git a/chrome/browser/ui/webui/settings/settings_utils.h b/chrome/browser/ui/webui/settings/settings_utils.h
+--- a/chrome/browser/ui/webui/settings/settings_utils.h
++++ b/chrome/browser/ui/webui/settings/settings_utils.h
+@@ -32,6 +32,18 @@
+ // Invoke UI for SSL certificates.
+ void ShowManageSSLCertificates(content::WebContents* web_contents);
+ 
++#if BUILDFLAG(IS_MAC)
++// Tantalum: the language this app is set to use from its next launch, from
++// the app's AppleLanguages default (which System Settings > Language &
++// Region > Applications also writes); empty if it follows the system.
++std::string GetMacAppLanguage();
++
++// Sets the app's AppleLanguages default so that the next launch uses
++// `language_code`; macOS takes the app's language from it, not from
++// Chromium's intl.app_locale preference.
++void SetMacAppLanguage(const std::string& language_code);
++#endif
++
+ // Returns whether |url_string| is a valid startup page. |fixed_url| is set to
+ // the fixed up, valid URL if not null.
+ bool FixupAndValidateStartupPage(const std::string& url_string,
+diff --git a/chrome/browser/ui/webui/settings/settings_utils_mac.mm b/chrome/browser/ui/webui/settings/settings_utils_mac.mm
+--- a/chrome/browser/ui/webui/settings/settings_utils_mac.mm
++++ b/chrome/browser/ui/webui/settings/settings_utils_mac.mm
+@@ -8,6 +8,7 @@
+ 
+ #include <vector>
+ 
++#include "base/apple/bundle_locations.h"
+ #include "base/apple/foundation_util.h"
+ #include "base/apple/osstatus_logging.h"
+ #include "base/functional/callback_helpers.h"
+@@ -62,4 +63,21 @@
+   ValidateFontFamily(prefs, prefs::kWebKitMathFontFamily);
+ }
+ 
++std::string GetMacAppLanguage() {
++  NSArray* languages = [NSUserDefaults.standardUserDefaults
++      persistentDomainForName:base::apple::OuterBundle().bundleIdentifier]
++                           [@"AppleLanguages"];
++  if (![languages isKindOfClass:[NSArray class]] || languages.count == 0 ||
++      ![languages[0] isKindOfClass:[NSString class]]) {
++    return std::string();
++  }
++  return base::SysNSStringToUTF8(languages[0]);
++}
++
++void SetMacAppLanguage(const std::string& language_code) {
++  [NSUserDefaults.standardUserDefaults
++      setObject:@[ base::SysUTF8ToNSString(language_code) ]
++         forKey:@"AppleLanguages"];
++}
++
+ }  // namespace settings_utils
+diff --git a/chrome/browser/ui/webui/settings/settings_ui.cc b/chrome/browser/ui/webui/settings/settings_ui.cc
+--- a/chrome/browser/ui/webui/settings/settings_ui.cc
++++ b/chrome/browser/ui/webui/settings/settings_ui.cc
+@@ -173,9 +173,9 @@
+ #include "chrome/grit/settings_shared_resources_map.h"
+ #endif
+ 
+-#if BUILDFLAG(IS_WIN) || BUILDFLAG(IS_CHROMEOS)
++#if BUILDFLAG(IS_WIN) || BUILDFLAG(IS_CHROMEOS) || BUILDFLAG(IS_MAC)
+ #include "chrome/browser/ui/webui/settings/languages_handler.h"
+-#endif  // BUILDFLAG(IS_WIN) || BUILDFLAG(IS_CHROMEOS)
++#endif  // BUILDFLAG(IS_WIN) || BUILDFLAG(IS_CHROMEOS) || BUILDFLAG(IS_MAC)
+ 
+ #if BUILDFLAG(IS_CHROMEOS)
+ #include "ash/webui/eche_app_ui/eche_app_manager.h"
+@@ -291,9 +291,10 @@
+   AddSettingsPageUIHandler(std::make_unique<ImportDataHandler>());
+   AddSettingsPageUIHandler(std::make_unique<HatsHandler>());
+ 
+-#if BUILDFLAG(IS_WIN)
++// Tantalum: the display language is chosen in Settings on macOS too.
++#if BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC)
+   AddSettingsPageUIHandler(std::make_unique<LanguagesHandler>());
+-#endif  // BUILDFLAG(IS_WIN)
++#endif  // BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC)
+ 
+   AddSettingsPageUIHandler(
+       std::make_unique<MediaDevicesSelectionHandler>(profile));

@@ -1,0 +1,78 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+
+Darken light websites while Tantalum is dark (adaptive dark mode).
+
+Light sites are glaring in a dark browser. The darkening should leave
+sites with their own dark design alone. Chromium has the darkening
+(Blink's auto dark mode) but only as an always-on switch. Add
+TantalumAdaptiveDarkMode, off by default and offered in Settings >
+Tantalum: while the preferred colour scheme is dark, it turns auto dark
+mode on for the page; Blink forces a scheme only on pages that declare
+none, so a page with its own dark colour-scheme keeps it. The value is
+recomputed with the other preferences after each navigation and when the
+appearance changes, so pages follow a switch between light and dark.
+
+macOS build only: patches/macos/ is applied by tantalum-build and never by
+the Linux RPM.
+---
+diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
+--- a/chrome/browser/chrome_content_browser_client.cc
++++ b/chrome/browser/chrome_content_browser_client.cc
+@@ -4192,6 +4192,22 @@
+   return {preferred_color_scheme, preferred_root_scrollbar_color_scheme};
+ }
+ 
++#if BUILDFLAG(IS_MAC)
++// Tantalum: adaptive dark mode. While Tantalum's preferred scheme is dark,
++// light pages are darkened by Blink's auto dark mode; pages that declare a
++// dark color-scheme of their own keep it, because Blink only forces a scheme
++// on pages without one. Off by default; Settings > Tantalum turns it on.
++BASE_FEATURE(kTantalumAdaptiveDarkMode, base::FEATURE_DISABLED_BY_DEFAULT);
++
++bool TantalumForceDarkMode(const PrefService& prefs,
++                           const WebPreferences& web_prefs) {
++  return prefs.GetBoolean(prefs::kWebKitForceDarkModeEnabled) ||
++         (base::FeatureList::IsEnabled(kTantalumAdaptiveDarkMode) &&
++          web_prefs.preferred_color_scheme ==
++              blink::mojom::PreferredColorScheme::kDark);
++}
++#endif  // BUILDFLAG(IS_MAC)
++
+ std::optional<SkColor> GetRootScrollbarThemeColor(WebContents* web_contents) {
+   bool root_scrollbar_follows_browser_theme = false;
+ #if BUILDFLAG(IS_LINUX) || BUILDFLAG(IS_WIN)
+@@ -5055,6 +5071,10 @@
+       GetPreferredColorScheme(*web_prefs,
+                               main_frame_site.GetSecurityPrincipal(),
+                               web_contents, *profile);
++#if BUILDFLAG(IS_MAC)
++  web_prefs->force_dark_mode_enabled =
++      TantalumForceDarkMode(*profile->GetPrefs(), *web_prefs);
++#endif
+ 
+   web_prefs->root_scrollbar_theme_color =
+       GetRootScrollbarThemeColor(web_contents);
+@@ -5199,6 +5219,13 @@
+       web_prefs->preferred_color_scheme != old_preferred_color_scheme ||
+       web_prefs->preferred_root_scrollbar_color_scheme !=
+           old_preferred_root_scrollbar_color_scheme;
++#if BUILDFLAG(IS_MAC)
++  // Recomputed here too, so a page darkens or lightens with the appearance.
++  const bool tantalum_force_dark =
++      TantalumForceDarkMode(*profile->GetPrefs(), *web_prefs);
++  prefs_changed |= web_prefs->force_dark_mode_enabled != tantalum_force_dark;
++  web_prefs->force_dark_mode_enabled = tantalum_force_dark;
++#endif
+ 
+ #if BUILDFLAG(IS_ANDROID)
+   if (auto* theme_client =

@@ -1,0 +1,102 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+
+Offer the sidebar swipe for moving between tabs.
+
+Some people would rather swipe between tabs than between profiles. Add
+kTantalumSwipeBetweenTabs, off by default and switchable in Settings >
+Tantalum: when on, a two-finger sideways swipe on the sidebar selects the
+next or previous tab instead of switching profiles. Tab-group focus mode
+keeps its own use of the swipe, and with one tab nothing happens.
+
+macOS build only: patches/macos/ is applied by tantalum-build and never by
+the Linux RPM.
+---
+diff --git a/chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_focus_swipe_controller.cc b/chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_focus_swipe_controller.cc
+--- a/chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_focus_swipe_controller.cc
++++ b/chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_focus_swipe_controller.cc
+@@ -29,6 +29,10 @@
+ // mode, switches to the next or previous profile.
+ BASE_FEATURE(kTantalumSwipeBetweenProfiles, base::FEATURE_ENABLED_BY_DEFAULT);
+ 
++// Tantalum: the same swipe moves to the next or previous tab instead. Off by
++// default; when on it takes the swipe from profile switching.
++BASE_FEATURE(kTantalumSwipeBetweenTabs, base::FEATURE_DISABLED_BY_DEFAULT);
++
+ }  // namespace
+ 
+ VerticalTabStripFocusSwipeController::VerticalTabStripFocusSwipeController(
+@@ -42,7 +46,8 @@
+ // static
+ bool VerticalTabStripFocusSwipeController::ShouldInstall() {
+   return base::FeatureList::IsEnabled(features::kTabGroupsFocusing) ||
+-         base::FeatureList::IsEnabled(kTantalumSwipeBetweenProfiles);
++         base::FeatureList::IsEnabled(kTantalumSwipeBetweenProfiles) ||
++         base::FeatureList::IsEnabled(kTantalumSwipeBetweenTabs);
+ }
+ 
+ VerticalTabStripFocusSwipeController::~VerticalTabStripFocusSwipeController() {
+@@ -160,6 +165,8 @@
+       has_triggered_in_current_gesture_ = true;
+       if (InFocusMode()) {
+         RotateTabGroupFocus(forward);
++      } else if (SwipesBetweenTabs()) {
++        SwitchTab(forward);
+       } else {
+         SwitchProfile(forward);
+       }
+@@ -183,8 +190,28 @@
+          region_view_->tab_strip_model()->GetFocusedGroup().has_value();
+ }
+ 
++bool VerticalTabStripFocusSwipeController::SwipesBetweenTabs() const {
++  return base::FeatureList::IsEnabled(kTantalumSwipeBetweenTabs) &&
++         region_view_->tab_strip_model()->count() > 1;
++}
++
++void VerticalTabStripFocusSwipeController::SwitchTab(bool forward) {
++  TabStripModel* const model = region_view_->tab_strip_model();
++  const TabStripUserGestureDetails gesture(
++      TabStripUserGestureDetails::GestureType::kOther);
++  if (forward) {
++    model->SelectNextTab(gesture);
++  } else {
++    model->SelectPreviousTab(gesture);
++  }
++}
++
+ bool VerticalTabStripFocusSwipeController::CanSwitchProfiles() const {
+-  if (!base::FeatureList::IsEnabled(kTantalumSwipeBetweenProfiles)) {
++  if (SwipesBetweenTabs()) {
++    return true;
++  }
++  if (base::FeatureList::IsEnabled(kTantalumSwipeBetweenTabs) ||
++      !base::FeatureList::IsEnabled(kTantalumSwipeBetweenProfiles)) {
+     return false;
+   }
+   ProfileManager* const manager = g_browser_process->profile_manager();
+diff --git a/chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_focus_swipe_controller.h b/chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_focus_swipe_controller.h
+--- a/chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_focus_swipe_controller.h
++++ b/chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_focus_swipe_controller.h
+@@ -60,8 +60,12 @@
+   void RotateTabGroupFocus(bool forward);
+   // Tantalum: whether a swipe cycles tab groups (focus mode) or profiles.
+   bool InFocusMode() const;
++  // True when the swipe should act at all outside focus mode: it moves
++  // between tabs, or between profiles.
+   bool CanSwitchProfiles() const;
+   void SwitchProfile(bool forward);
++  bool SwipesBetweenTabs() const;
++  void SwitchTab(bool forward);
+ 
+   const raw_ptr<VerticalTabStripRegionView> region_view_;
+ 

@@ -1,0 +1,57 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+
+Turn off component update pings unless asked for.
+
+After each component install or update, the component updater sends a
+ping to the update server reporting which component changed from which
+version to which, and whether it worked. Updates work without them.
+
+Vanadium's 0097, which Trivalent carries, turns them off by changing the
+default of pings_enabled_ in component_updater_command_line_config_policy.h,
+but in Chromium 159 the constructor overwrites that default from the
+command line (on unless --component-updater=disable-pings), so the patch
+has no effect: the first macOS build sent eight pings to
+update.googleapis.com in three minutes. Turn them on only for
+--component-updater=enable-pings.
+
+macOS build only: patches/macos/ is applied by tantalum-build and never by
+the Linux RPM.
+---
+diff --git a/components/component_updater/component_updater_command_line_config_policy.cc b/components/component_updater/component_updater_command_line_config_policy.cc
+index 4d598f6..1be303d 100644
+--- a/components/component_updater/component_updater_command_line_config_policy.cc
++++ b/components/component_updater/component_updater_command_line_config_policy.cc
+@@ -29,6 +29,9 @@ constexpr char kSwitchFastUpdate[] = "fast-update";
+ // the success or the failure of component install or update attempts.
+ constexpr char kSwitchDisablePings[] = "disable-pings";
+ 
++// Tantalum: pings are off unless asked for with this.
++constexpr char kSwitchEnablePings[] = "enable-pings";
++
+ // Sets the URL for updates.
+ constexpr char kSwitchUrlSource[] = "url-source";
+ 
+@@ -85,7 +88,12 @@ ComponentUpdaterCommandLineConfigPolicy::
+   deltas_enabled_ =
+       !std::ranges::contains(switch_values, kSwitchDisableDeltaUpdates);
+   fast_update_ = std::ranges::contains(switch_values, kSwitchFastUpdate);
+-  pings_enabled_ = !std::ranges::contains(switch_values, kSwitchDisablePings);
++  // Tantalum: install and update reports (pings) tell the update server
++  // which component changed from which version to which; updates work
++  // without them. Off unless --component-updater=enable-pings.
++  pings_enabled_ =
++      std::ranges::contains(switch_values, kSwitchEnablePings) &&
++      !std::ranges::contains(switch_values, kSwitchDisablePings);
+   test_request_ = std::ranges::contains(switch_values, kSwitchTestRequestParam);
+ 
+   const std::string switch_url_source =

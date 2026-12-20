@@ -1,0 +1,373 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+
+Move tabs to another profile from the tab context menu.
+
+Move a tab, several tabs or a group to another profile. Chromium
+has no such command: profiles keep separate storage, so a tab can't carry
+its page across. A "Move to Profile" submenu lists the other profiles;
+choosing one opens that profile's last window (or a new one), reopens the
+selected tabs there in order with their pinned state, and only then closes
+them here, so they land in Recently Closed and a page with unsaved changes
+still asks before it closes. Pages reload with the other profile's cookies
+and sign-ins; back history stays behind. Nothing closes if the profile
+can't be opened. Off-the-record and guest windows don't show the submenu.
+
+macOS build only: patches/macos/ is applied by tantalum-build and never by
+the Linux RPM.
+---
+diff --git a/chrome/app/generated_resources.grd b/chrome/app/generated_resources.grd
+--- a/chrome/app/generated_resources.grd
++++ b/chrome/app/generated_resources.grd
+@@ -11540,6 +11540,9 @@
+         <message name="IDS_TANTALUM_TAB_CXMENU_SLEEP" desc="The label of the tab context menu item that puts one or more tabs to sleep, unloading them to free memory until they are shown again.">
+           Sleep
+         </message>
++        <message name="IDS_TANTALUM_TAB_CXMENU_MOVE_TO_PROFILE" desc="The label of the tab context menu submenu that lists the user's other browser profiles; choosing one reopens the tabs in that profile and closes them here.">
++          Move to profile
++        </message>
+         <message name="IDS_TAB_CXMENU_UNPIN_TAB" desc="The label of the tab context menu item for unpinning one or more tabs.">
+           Unpin
+         </message>
+@@ -11673,6 +11676,9 @@
+         <message name="IDS_TANTALUM_TAB_CXMENU_SLEEP" desc="In Title Case: The label of the tab context menu item that puts one or more tabs to sleep, unloading them to free memory until they are shown again.">
+           Sleep
+         </message>
++        <message name="IDS_TANTALUM_TAB_CXMENU_MOVE_TO_PROFILE" desc="In Title Case: The label of the tab context menu submenu that lists the user's other browser profiles; choosing one reopens the tabs in that profile and closes them here.">
++          Move to Profile
++        </message>
+         <message name="IDS_TAB_CXMENU_UNPIN_TAB" desc="In Title Case: The label of the tab context menu item for unpinning one or more tabs.">
+           Unpin
+         </message>
+diff --git a/chrome/browser/ui/browser_commands.cc b/chrome/browser/ui/browser_commands.cc
+--- a/chrome/browser/ui/browser_commands.cc
++++ b/chrome/browser/ui/browser_commands.cc
+@@ -52,6 +52,7 @@
+ #include "chrome/browser/media/router/media_router_feature.h"
+ #include "chrome/browser/prefs/incognito_mode_prefs.h"
+ #include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/profiles/profile_window.h"
+ #include "chrome/browser/reading_list/reading_list_model_factory.h"
+ #include "chrome/browser/resource_coordinator/tab_lifecycle_unit_external.h"
+ #include "chrome/browser/search/search.h"
+@@ -3531,6 +3532,69 @@
+   }
+ }
+ 
++void MoveTabsToProfile(BrowserWindowInterface* browser,
++                       const std::vector<int>& indices,
++                       const base::FilePath& profile_path) {
++  TabStripModel* const model = browser->GetTabStripModel();
++  if (profile_path.empty() ||
++      profile_path == browser->GetProfile()->GetPath() ||
++      browser->GetProfile()->IsOffTheRecord()) {
++    return;
++  }
++  struct MovingTab {
++    tabs::TabHandle handle;
++    GURL url;
++    bool pinned;
++  };
++  std::vector<MovingTab> moving;
++  for (int index : indices) {
++    if (!model->ContainsIndex(index)) {
++      continue;
++    }
++    tabs::TabInterface* const tab = model->GetTabAtIndex(index);
++    content::WebContents* const contents = tab->GetContents();
++    GURL url = contents->GetLastCommittedURL();
++    if (!url.is_valid() || url.is_empty()) {
++      url = contents->GetVisibleURL();
++    }
++    moving.push_back({tab->GetHandle(), url, tab->IsPinned()});
++  }
++  if (moving.empty()) {
++    return;
++  }
++  profiles::SwitchToProfile(
++      profile_path, /*always_create=*/false,
++      base::BindOnce(
++          [](std::vector<MovingTab> moving, BrowserWindowInterface* target) {
++            if (!target) {
++              return;
++            }
++            for (size_t i = 0; i < moving.size(); ++i) {
++              chrome::AddTabAt(target, moving[i].url, /*index=*/-1,
++                               /*foreground=*/i + 1 == moving.size(),
++                               /*group=*/std::nullopt, moving[i].pinned);
++            }
++            // Only now that every tab is open in the other profile do the
++            // originals close. Each is looked up again: its window may have
++            // changed or closed while the profile loaded.
++            for (const MovingTab& tab : moving) {
++              tabs::TabInterface* const original = tab.handle.Get();
++              if (!original || !original->GetBrowserWindowInterface()) {
++                continue;
++              }
++              TabStripModel* const strip =
++                  original->GetBrowserWindowInterface()->GetTabStripModel();
++              const int index = strip->GetIndexOfTab(original);
++              if (index != TabStripModel::kNoTab) {
++                strip->CloseWebContentsAt(
++                    index, TabCloseTypes::CLOSE_USER_GESTURE |
++                               TabCloseTypes::CLOSE_CREATE_HISTORICAL_TAB);
++              }
++            }
++          },
++          std::move(moving)));
++}
++
+ void SleepSelectedTabs(BrowserWindowInterface* browser) {
+   TabStripModel* const model = browser->GetTabStripModel();
+   std::vector<int> indices;
+diff --git a/chrome/browser/ui/browser_commands.h b/chrome/browser/ui/browser_commands.h
+--- a/chrome/browser/ui/browser_commands.h
++++ b/chrome/browser/ui/browser_commands.h
+@@ -231,6 +231,14 @@
+ void SleepTabs(BrowserWindowInterface* browser, const std::vector<int>& indices);
+ // Tantalum: SleepTabs() for the selected tabs.
+ void SleepSelectedTabs(BrowserWindowInterface* browser);
++// Tantalum: reopens the tabs at `indices` in the profile at `profile_path`
++// (its last window, or a new one) and then closes them here, so they land
++// in Recently Closed. Pages reload in the other profile with its cookies
++// and sign-ins; back history stays behind. If the profile can't be opened,
++// nothing is closed.
++void MoveTabsToProfile(BrowserWindowInterface* browser,
++                       const std::vector<int>& indices,
++                       const base::FilePath& profile_path);
+ // Tantalum: starts the timers that run Clean Up Tabs and Group Tabs by Site
+ // over every ordinary window, for the switches that are on. Safe to call for
+ // each new window: the timers start once.
+diff --git a/chrome/browser/ui/browser_tab_strip_model_delegate.cc b/chrome/browser/ui/browser_tab_strip_model_delegate.cc
+--- a/chrome/browser/ui/browser_tab_strip_model_delegate.cc
++++ b/chrome/browser/ui/browser_tab_strip_model_delegate.cc
+@@ -347,6 +347,12 @@
+   chrome::SleepTabs(browser_, indices);
+ }
+ 
++void BrowserTabStripModelDelegate::MoveTabsToProfile(
++    const std::vector<int>& indices,
++    const base::FilePath& profile_path) {
++  chrome::MoveTabsToProfile(browser_, indices, profile_path);
++}
++
+ void BrowserTabStripModelDelegate::AddToReadLater(
+     std::vector<content::WebContents*> web_contentses) {
+   ReadingListModel* model =
+diff --git a/chrome/browser/ui/browser_tab_strip_model_delegate.h b/chrome/browser/ui/browser_tab_strip_model_delegate.h
+--- a/chrome/browser/ui/browser_tab_strip_model_delegate.h
++++ b/chrome/browser/ui/browser_tab_strip_model_delegate.h
+@@ -75,6 +75,8 @@
+   bool IsTabClosable(const tabs::TabInterface* tab) const override;
+   bool CanReload() const override;
+   void SleepTabs(const std::vector<int>& indices) override;
++  void MoveTabsToProfile(const std::vector<int>& indices,
++                         const base::FilePath& profile_path) override;
+   void AddToReadLater(
+       std::vector<content::WebContents*> web_contentses) override;
+   bool SupportsReadLater() override;
+diff --git a/chrome/browser/ui/tabs/tab_menu_model.cc b/chrome/browser/ui/tabs/tab_menu_model.cc
+--- a/chrome/browser/ui/tabs/tab_menu_model.cc
++++ b/chrome/browser/ui/tabs/tab_menu_model.cc
+@@ -22,7 +22,11 @@
+ #include "chrome/browser/glic/public/glic_keyed_service_factory.h"
+ #include "chrome/browser/glic/public/service/glic_instance_coordinator.h"
+ #include "chrome/browser/glic/resources/grit/glic_browser_resources.h"
++#include "chrome/browser/browser_process.h"
+ #include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/profiles/profile_attributes_entry.h"
++#include "chrome/browser/profiles/profile_attributes_storage.h"
++#include "chrome/browser/profiles/profile_manager.h"
+ #include "chrome/browser/send_tab_to_self/send_tab_to_self_util.h"
+ #include "chrome/browser/ui/browser_element_identifiers.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_features.h"
+@@ -86,6 +90,70 @@
+ DEFINE_CLASS_ELEMENT_IDENTIFIER_VALUE(TabMenuModel, kDuplicateMenuItem);
+ DEFINE_CLASS_ELEMENT_IDENTIFIER_VALUE(TabMenuModel, kFocusSelectionMenuItem);
+ 
++namespace {
++
++// Tantalum: the "Move to Profile" submenu of the tab context menu, one item
++// per other profile. Its items hand the move to the tab
++// strip's delegate.
++class TantalumMoveToProfileMenu : public ui::SimpleMenuModel,
++                                  public ui::SimpleMenuModel::Delegate {
++ public:
++  // Item ids stay clear of the parent menu's commands.
++  static constexpr int kFirstCommandId = 0x7A00;
++
++  TantalumMoveToProfileMenu(TabStripModel* tab_strip,
++                            std::vector<tabs::TabHandle> tabs,
++                            std::vector<ProfileAttributesEntry*> profiles)
++      : ui::SimpleMenuModel(this), tab_strip_(tab_strip), tabs_(tabs) {
++    for (ProfileAttributesEntry* entry : profiles) {
++      AddItem(kFirstCommandId + static_cast<int>(paths_.size()),
++              entry->GetName());
++      paths_.push_back(entry->GetPath());
++    }
++  }
++
++  // The other profiles a tab in `profile` can move to.
++  static std::vector<ProfileAttributesEntry*> Targets(Profile* profile) {
++    std::vector<ProfileAttributesEntry*> targets;
++    if (!profile || profile->IsOffTheRecord() || profile->IsGuestSession() ||
++        !g_browser_process->profile_manager()) {
++      return targets;
++    }
++    for (ProfileAttributesEntry* entry :
++         g_browser_process->profile_manager()
++             ->GetProfileAttributesStorage()
++             .GetAllProfilesAttributesSortedForDisplay()) {
++      if (entry->GetPath() != profile->GetPath() && !entry->IsOmitted() &&
++          !entry->IsSigninRequired()) {
++        targets.push_back(entry);
++      }
++    }
++    return targets;
++  }
++
++  void ExecuteCommand(int command_id, int event_flags) override {
++    const size_t which = static_cast<size_t>(command_id - kFirstCommandId);
++    if (command_id < kFirstCommandId || which >= paths_.size()) {
++      return;
++    }
++    std::vector<int> indices;
++    for (const tabs::TabHandle& handle : tabs_) {
++      const int index = tab_strip_->GetIndexOfTab(handle.Get());
++      if (index != TabStripModel::kNoTab) {
++        indices.push_back(index);
++      }
++    }
++    tab_strip_->delegate()->MoveTabsToProfile(indices, paths_[which]);
++  }
++
++ private:
++  raw_ptr<TabStripModel> tab_strip_;
++  std::vector<tabs::TabHandle> tabs_;
++  std::vector<base::FilePath> paths_;
++};
++
++}  // namespace
++
+ TabMenuModel::TabMenuModel(ui::SimpleMenuModel::Delegate* delegate,
+                            TabMenuModelDelegate* tab_menu_model_delegate,
+                            TabStripModel* tab_strip,
+@@ -512,6 +580,29 @@
+     }
+   }
+ 
++  if (std::vector<ProfileAttributesEntry*> targets =
++          TantalumMoveToProfileMenu::Targets(tab_strip_->profile());
++      !targets.empty()) {
++    std::vector<tabs::TabHandle> moving;
++    const int context_index = tab_strip_->GetIndexOfTab(context_tab.Get());
++    if (context_index != TabStripModel::kNoTab &&
++        tab_strip_->IsTabSelected(context_index)) {
++      for (int index = 0; index < tab_strip_->count(); ++index) {
++        if (tab_strip_->IsTabSelected(index)) {
++          moving.push_back(tab_strip_->GetTabAtIndex(index)->GetHandle());
++        }
++      }
++    } else {
++      moving.push_back(context_tab);
++    }
++    tantalum_move_to_profile_submenu_ =
++        std::make_unique<TantalumMoveToProfileMenu>(tab_strip_, moving,
++                                                    targets);
++    AddSubMenuWithStringId(TabStripModel::CommandTantalumMoveToProfile,
++                           IDS_TANTALUM_TAB_CXMENU_MOVE_TO_PROFILE,
++                           tantalum_move_to_profile_submenu_.get());
++  }
++
+   AddSeparator(ui::NORMAL_SEPARATOR);
+   AddItemWithStringId(TabStripModel::CommandReload, IDS_TAB_CXMENU_RELOAD);
+ 
+diff --git a/chrome/browser/ui/tabs/tab_menu_model.h b/chrome/browser/ui/tabs/tab_menu_model.h
+--- a/chrome/browser/ui/tabs/tab_menu_model.h
++++ b/chrome/browser/ui/tabs/tab_menu_model.h
+@@ -108,6 +108,8 @@
+   std::unique_ptr<ui::SimpleMenuModel> glic_tab_sub_menu_model_;
+   std::unique_ptr<ui::SimpleMenuModel> contextual_tasks_tab_sub_menu_model_;
+   std::unique_ptr<ui::SimpleMenuModel> send_tab_to_self_submenu_;
++  // Tantalum: "Move to Profile".
++  std::unique_ptr<ui::SimpleMenuModel> tantalum_move_to_profile_submenu_;
+ 
+   // `tab_strip_` needs to outlive this class.
+   raw_ptr<TabStripModel> tab_strip_;
+diff --git a/chrome/browser/ui/tabs/tab_strip_model.cc b/chrome/browser/ui/tabs/tab_strip_model.cc
+--- a/chrome/browser/ui/tabs/tab_strip_model.cc
++++ b/chrome/browser/ui/tabs/tab_strip_model.cc
+@@ -207,6 +207,7 @@
+     case TabStripModel::CommandCloseTabsToRight:
+     case TabStripModel::CommandCloseAllTabs:
+     case TabStripModel::CommandTantalumSleepTabs:
++    case TabStripModel::CommandTantalumMoveToProfile:
+       return false;
+     case TabStripModel::CommandNewTabToRight:
+     case TabStripModel::CommandReload:
+@@ -2951,6 +2952,7 @@
+       return SupportsTabGroups();
+ 
+     case CommandTantalumSleepTabs:
++    case CommandTantalumMoveToProfile:
+       return true;
+ 
+     case CommandToggleFocusGroup: {
+@@ -3422,6 +3424,10 @@
+       break;
+     }
+ 
++    case CommandTantalumMoveToProfile:
++      // A submenu: its items carry out the move.
++      break;
++
+     case CommandMoveToExistingWindow: {
+       base::UmaHistogramCounts1000(
+           "Tab.ContextMenu.MoveToExistingWindow.SelectedTabsCount",
+diff --git a/chrome/browser/ui/tabs/tab_strip_model_delegate.h b/chrome/browser/ui/tabs/tab_strip_model_delegate.h
+--- a/chrome/browser/ui/tabs/tab_strip_model_delegate.h
++++ b/chrome/browser/ui/tabs/tab_strip_model_delegate.h
+@@ -17,6 +17,10 @@
+ #include "components/tab_groups/tab_group_id.h"
+ #include "components/tabs/public/tab_interface.h"
+ 
++namespace base {
++class FilePath;
++}  // namespace base
++
+ class BrowserWindowInterface;
+ class GURL;
+ 
+@@ -189,6 +193,11 @@
+   // Tantalum: puts the tabs at `indices` to sleep (discards them).
+   virtual void SleepTabs(const std::vector<int>& indices) {}
+ 
++  // Tantalum: reopens the tabs at `indices` in the profile at
++  // `profile_path` and closes them here.
++  virtual void MoveTabsToProfile(const std::vector<int>& indices,
++                                 const base::FilePath& profile_path) {}
++
+   // Adds the vector of WebContents to read later.
+   virtual void AddToReadLater(
+       std::vector<content::WebContents*> web_contentses) = 0;
+diff --git a/components/tabs/public/tab_context_menu_command.h b/components/tabs/public/tab_context_menu_command.h
+--- a/components/tabs/public/tab_context_menu_command.h
++++ b/components/tabs/public/tab_context_menu_command.h
+@@ -44,6 +44,8 @@
+   CommandToggleFocusGroup,
+   // Tantalum: puts the tabs to sleep (discards them) to free memory.
+   CommandTantalumSleepTabs,
++  // Tantalum: the "Move to Profile" submenu; its items do the moving.
++  CommandTantalumMoveToProfile,
+ };
+ // LINT.ThenChange(//tools/metrics/histograms/metadata/tab/histograms.xml:TabContextMenuCommand)
+ 

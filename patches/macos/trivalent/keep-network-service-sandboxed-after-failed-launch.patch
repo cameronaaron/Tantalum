@@ -1,0 +1,58 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+
+Keep the network service sandboxed after a failed launch.
+
+On macOS Chromium always runs the network service in its Seatbelt
+sandbox (sandbox::policy::features::IsNetworkSandboxEnabled() returns
+true there, and no policy can turn it off), with one exception: if a
+sandboxed launch failed, or the process crashed before its first IPC,
+SystemNetworkContextManager records the milestone in Local State and
+launches the network service without the sandbox until the next major
+version. The downgrade is silent and lasts for weeks.
+
+Fail closed instead: a new NetworkServiceUnsandboxedFallback feature,
+off by default, gates the fallback. A sandbox problem then shows as a
+network failure the user can see and report, and
+--enable-features=NetworkServiceUnsandboxedFallback restores upstream's
+behaviour for someone who needs the network more than the sandbox.
+
+macOS build only: patches/macos/ is applied by tantalum-build and never by
+the Linux RPM.
+---
+diff --git a/chrome/browser/net/system_network_context_manager.cc b/chrome/browser/net/system_network_context_manager.cc
+index 4a2ea5e..2547b43 100644
+--- a/chrome/browser/net/system_network_context_manager.cc
++++ b/chrome/browser/net/system_network_context_manager.cc
+@@ -269,11 +269,20 @@ void OnAuthPrefsChanged(PrefService* local_state,
+   content::GetNetworkService()->ConfigureHttpAuthPrefs(std::move(params));
+ }
+ 
++// Tantalum: after a failed or crashed sandboxed launch, upstream launches
++// the network service without its sandbox until the next milestone. Keep it
++// sandboxed instead, so a sandbox problem shows as a network failure rather
++// than a silent downgrade. --enable-features=NetworkServiceUnsandboxedFallback
++// restores upstream's behaviour.
++BASE_FEATURE(kNetworkServiceUnsandboxedFallback,
++             base::FEATURE_DISABLED_BY_DEFAULT);
++
+ NetworkSandboxState IsNetworkSandboxEnabledInternal() {
+   if (g_system_network_context_manager) {
+     // If previously an attempt to launch the sandboxed process failed, then
+-    // launch unsandboxed.
+-    if (g_system_network_context_manager->HasFailedPreviousRecentLaunch()) {
++    // launch unsandboxed, if Tantalum's fallback feature allows it.
++    if (base::FeatureList::IsEnabled(kNetworkServiceUnsandboxedFallback) &&
++        g_system_network_context_manager->HasFailedPreviousRecentLaunch()) {
+       return NetworkSandboxState::kDisabledBecauseOfFailedLaunch;
+     }
+   } else {

@@ -1,0 +1,267 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+
+Adds two Settings > Tantalum switches, both off by default, that run the
+Tab menu's tidying on their own:
+
+* TantalumAutoCleanUpTabs runs Clean Up Tabs every ten minutes, closing
+  tabs unused for twelve hours (the "after" and "every" parameters).
+* TantalumAutoGroupTabsBySite runs Group Tabs by Site every thirty
+  seconds ("every").
+
+Both skip the little window and any window whose tabs are being dragged.
+
+Group Tabs by Site now also adds a loose tab to the group already named
+for its site, so a third tab from a site joins the group the first two
+made instead of staying loose; tantalum_tab_tidy.h decides which.
+
+macOS build only: patches/macos/ is applied by tantalum-build and never by
+the Linux RPM.
+---
+diff --git a/chrome/browser/ui/browser_command_controller.cc b/chrome/browser/ui/browser_command_controller.cc
+--- a/chrome/browser/ui/browser_command_controller.cc
++++ b/chrome/browser/ui/browser_command_controller.cc
+@@ -353,6 +353,7 @@
+       command_updater_(CreateCommandUpdater()),
+       scoped_unowned_user_data_(bwi->GetUnownedUserDataHost(), *this) {
+   browser_->tab_strip_model()->AddObserver(this);
++  StartTantalumAutoTidy();
+   PrefService* local_state = g_browser_process->local_state();
+   if (local_state) {
+     local_pref_registrar_.Init(local_state);
+diff --git a/chrome/browser/ui/browser_commands.cc b/chrome/browser/ui/browser_commands.cc
+--- a/chrome/browser/ui/browser_commands.cc
++++ b/chrome/browser/ui/browser_commands.cc
+@@ -17,6 +17,8 @@
+ #include "base/check_deref.h"
+ #include "base/command_line.h"
+ #include "base/feature_list.h"
++#include "base/no_destructor.h"
++#include "base/timer/timer.h"
+ #include "base/functional/bind.h"
+ #include "base/i18n/case_conversion.h"
+ #include "base/i18n/rtl.h"
+@@ -46,6 +48,7 @@
+ #include "chrome/browser/feedback/report_unsafe_site_dialog.h"
+ #include "chrome/browser/feedback/show_feedback_page.h"
+ #include "chrome/browser/lifetime/application_lifetime.h"
++#include "chrome/browser/lifetime/browser_shutdown.h"
+ #include "chrome/browser/media/router/media_router_feature.h"
+ #include "chrome/browser/prefs/incognito_mode_prefs.h"
+ #include "chrome/browser/profiles/profile.h"
+@@ -82,6 +85,7 @@
+ #include "chrome/browser/ui/browser_window.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_features.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
++#include "chrome/browser/ui/browser_window/public/browser_window_interface_iterator.h"
+ #include "chrome/browser/ui/browser_window/public/create_browser_window.h"
+ #include "chrome/browser/ui/browser_window/public/desktop_browser_window_capabilities.h"
+ #include "chrome/browser/ui/browser_window/public/global_browser_collection.h"
+@@ -1699,11 +1703,31 @@
+   }
+ }
+ 
++// Tantalum: Settings > Tantalum switches that run Clean Up Tabs and Group
++// Tabs by Site on their own. "after" is how long a tab may go unused before
++// Clean Up Tabs closes it, for the menu command too; "every" is how often
++// each runs.
++BASE_FEATURE(kTantalumAutoCleanUpTabs, base::FEATURE_DISABLED_BY_DEFAULT);
++BASE_FEATURE_PARAM(base::TimeDelta,
++                   kTantalumCleanUpAfter,
++                   &kTantalumAutoCleanUpTabs,
++                   "after",
++                   base::Hours(12));
++BASE_FEATURE_PARAM(base::TimeDelta,
++                   kTantalumCleanUpEvery,
++                   &kTantalumAutoCleanUpTabs,
++                   "every",
++                   base::Minutes(10));
++BASE_FEATURE(kTantalumAutoGroupTabsBySite, base::FEATURE_DISABLED_BY_DEFAULT);
++BASE_FEATURE_PARAM(base::TimeDelta,
++                   kTantalumGroupEvery,
++                   &kTantalumAutoGroupTabsBySite,
++                   "every",
++                   base::Seconds(30));
++
+ int TidyTabs(BrowserWindowInterface* browser) {
+-  // Tantalum: how long a tab may go unused before Clean Up Tabs closes it.
+-  constexpr base::TimeDelta kTidyTabsAfter = base::Hours(12);
+   TabStripModel* model = browser->GetTabStripModel();
+-  const base::Time cutoff = base::Time::Now() - kTidyTabsAfter;
++  const base::Time cutoff = base::Time::Now() - kTantalumCleanUpAfter.Get();
+   int closed = 0;
+   // From the end, so closing a tab does not move the ones still to check.
+   for (int i = model->count() - 1; i >= 0; --i) {
+@@ -1768,6 +1792,13 @@
+     tab.active = i == model->active_index();
+     tab.busy = contents->IsCurrentlyAudible() || contents->IsBeingCaptured() ||
+                contents->HasPictureInPictureVideo();
++    if (const std::optional<tab_groups::TabGroupId> group =
++            model->GetTabGroupForTab(i)) {
++      if (const TabGroup* tab_group =
++              model->group_model()->GetTabGroup(*group)) {
++        tab.group = base::UTF16ToUTF8(tab_group->visual_data()->title());
++      }
++    }
+     tabs.push_back(std::move(tab));
+   }
+   return tabs;
+@@ -1854,6 +1885,23 @@
+   if (!model->SupportsTabGroups()) {
+     return;
+   }
++  // Joining moves tabs, so remember tabs and groups, not indices.
++  std::vector<std::pair<content::WebContents*, tab_groups::TabGroupId>> joins;
++  for (const auto& [tab, member] : tantalum::tidy::TabsToJoin(
++           TantalumDescribeTabs(model, TantalumTidyKey::kSite))) {
++    if (const std::optional<tab_groups::TabGroupId> group =
++            model->GetTabGroupForTab(static_cast<int>(member))) {
++      joins.emplace_back(model->GetWebContentsAt(static_cast<int>(tab)),
++                         *group);
++    }
++  }
++  for (const auto& [contents, group] : joins) {
++    const int index = model->GetIndexOfWebContents(contents);
++    if (index != TabStripModel::kNoTab &&
++        model->group_model()->ContainsTabGroup(group)) {
++      model->AddToExistingGroup({index}, group);
++    }
++  }
+   // Grouping moves tabs, so remember each group's tabs, not their indices.
+   std::vector<std::vector<content::WebContents*>> groups;
+   for (const std::vector<size_t>& indices : tantalum::tidy::SiteGroups(
+@@ -1886,6 +1934,45 @@
+   }
+ }
+ 
++namespace {
++
++// Runs Clean Up Tabs or Group Tabs by Site over every ordinary window: not
++// the little window, and not a window whose tabs are being dragged.
++void TantalumAutoTidy(bool clean_up) {
++  if (browser_shutdown::HasShutdownStarted()) {
++    return;
++  }
++  for (BrowserWindowInterface* browser : GetAllBrowserWindowInterfaces()) {
++    if (browser->GetType() != BrowserWindowInterface::TYPE_NORMAL ||
++        WindowFeatureController::From(browser)->IsLittleWindow() ||
++        !browser->GetTabStripModel()->delegate()->IsTabStripEditable()) {
++      continue;
++    }
++    if (clean_up) {
++      TidyTabs(browser);
++    } else {
++      GroupTabsBySite(browser);
++    }
++  }
++}
++
++}  // namespace
++
++void StartTantalumAutoTidy() {
++  static base::NoDestructor<base::RepeatingTimer> clean_up;
++  static base::NoDestructor<base::RepeatingTimer> group;
++  if (base::FeatureList::IsEnabled(kTantalumAutoCleanUpTabs) &&
++      !clean_up->IsRunning()) {
++    clean_up->Start(FROM_HERE, kTantalumCleanUpEvery.Get(),
++                    base::BindRepeating(&TantalumAutoTidy, true));
++  }
++  if (base::FeatureList::IsEnabled(kTantalumAutoGroupTabsBySite) &&
++      !group->IsRunning()) {
++    group->Start(FROM_HERE, kTantalumGroupEvery.Get(),
++                 base::BindRepeating(&TantalumAutoTidy, false));
++  }
++}
++
+ void DuplicateTab(BrowserWindowInterface* browser) {
+   base::RecordAction(UserMetricsAction("Duplicate"));
+   DuplicateTabAt(browser, browser->GetTabStripModel()->active_index());
+diff --git a/chrome/browser/ui/browser_commands.h b/chrome/browser/ui/browser_commands.h
+--- a/chrome/browser/ui/browser_commands.h
++++ b/chrome/browser/ui/browser_commands.h
+@@ -184,7 +184,7 @@
+         TabStripUserGestureDetails::GestureType::kOther));
+ void DuplicateTab(BrowserWindowInterface* browser);
+ // Tantalum: closes every tab of `browser` that has not been active for
+-// kTidyTabsAfter, except the active tab and pinned, audible, captured or
++// kTantalumCleanUpAfter (12 hours), except the active tab and pinned, audible, captured or
+ // picture-in-picture ones. Each goes to Recently Closed. Returns how many.
+ int TidyTabs(BrowserWindowInterface* browser);
+ // Tantalum: the Tab menu's other tidying commands; tantalum_tab_tidy.h
+@@ -200,9 +200,14 @@
+ // Sorts each run of loose tabs between pinned tabs, tab groups and split
+ // views, which keep their places.
+ void SortTabs(BrowserWindowInterface* browser, TabSortKey key);
+-// Puts loose tabs from the same site, two or more, into a group named for
+-// the site.
++// Adds loose tabs to the group already named for their site, then puts
++// loose tabs from the same site, two or more, into a group named for the
++// site.
+ void GroupTabsBySite(BrowserWindowInterface* browser);
++// Tantalum: starts the timers that run Clean Up Tabs and Group Tabs by Site
++// over every ordinary window, for the switches that are on. Safe to call for
++// each new window: the timers start once.
++void StartTantalumAutoTidy();
+ bool CanDuplicateTab(const BrowserWindowInterface* browser);
+ bool CanDuplicateKeyboardFocusedTab(const BrowserWindowInterface* browser);
+ bool CanMoveActiveTabToNewWindow(BrowserWindowInterface* browser);
+diff --git a/chrome/browser/ui/tantalum_tab_tidy.h b/chrome/browser/ui/tantalum_tab_tidy.h
+--- a/chrome/browser/ui/tantalum_tab_tidy.h
++++ b/chrome/browser/ui/tantalum_tab_tidy.h
+@@ -15,6 +15,7 @@
+ #include <cstddef>
+ #include <map>
+ #include <string>
++#include <utility>
+ #include <vector>
+ 
+ namespace tantalum::tidy {
+@@ -30,6 +31,8 @@
+   bool active = false;
+   // Playing sound, being captured or showing picture-in-picture video.
+   bool busy = false;
++  // The title of the tab group the tab is in; empty outside a group.
++  std::string group;
+ };
+ 
+ // The tab strip order after sorting: entry p is the index of the tab that
+@@ -117,6 +120,30 @@
+   return groups;
+ }
+ 
++// Before Group Tabs by Site makes new groups, loose tabs join the groups
++// already named for their site: for each unpinned tab outside groups and
++// split views whose key is some group's title, the pair (that tab, a tab in
++// the first such group), ascending by tab.
++inline std::vector<std::pair<size_t, size_t>> TabsToJoin(
++    const std::vector<Tab>& tabs) {
++  std::map<std::string, size_t> member;
++  for (size_t i = 0; i < tabs.size(); ++i) {
++    if (!tabs[i].group.empty()) {
++      member.emplace(tabs[i].group, i);
++    }
++  }
++  std::vector<std::pair<size_t, size_t>> join;
++  for (size_t i = 0; i < tabs.size(); ++i) {
++    if (tabs[i].key.empty() || tabs[i].pinned || tabs[i].fixed) {
++      continue;
++    }
++    if (auto it = member.find(tabs[i].key); it != member.end()) {
++      join.emplace_back(i, it->second);
++    }
++  }
++  return join;
++}
++
+ // The tabs Clear Unpinned Tabs closes, ascending: every unpinned tab that is
+ // not busy. The caller opens a New Tab page first if none would be left.
+ inline std::vector<size_t> TabsToClear(const std::vector<Tab>& tabs) {

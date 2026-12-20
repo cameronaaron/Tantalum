@@ -1,0 +1,678 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+
+Translate pages on this Mac from the Translate menu items
+
+With TantalumOnDeviceTranslation on, the page menu's Translate item and the
+page context menu's "Translate to ..." item translate the main frame's text
+with Google's TranslateKit engine through Chromium's on-device translation
+service, instead of opening Google's translate bubble (which needs a Google
+API key Tantalum does not have, and would send the page to Google). The
+same items show the original again.
+
+TantalumPageTranslator collects the visible text nodes in Chrome's
+translate isolated world, sends each to the OnDeviceTranslator, which runs
+in a utility process whose macOS sandbox denies network access, and writes
+the results back as text, never as HTML. All page translations share one
+service keyed by an internal origin. The page's language comes from CLD3
+(detect-page-languages-offline.patch). The first translation from a
+language downloads its pack through the component updater.
+
+Frames other than the main frame are not translated yet, and the menu item
+keeps its "Translate to ..." label while a page is translated.
+
+macOS build only: patches/macos/ is applied by tantalum-build and never by
+the Linux RPM.
+---
+diff --git a/chrome/browser/on_device_translation/BUILD.gn b/chrome/browser/on_device_translation/BUILD.gn
+--- a/chrome/browser/on_device_translation/BUILD.gn
++++ b/chrome/browser/on_device_translation/BUILD.gn
+@@ -16,6 +16,9 @@
+     "installer_impl.h",
+     "service_controller_manager_factory.cc",
+     "service_controller_manager_factory.h",
++    "tantalum_page_translator.cc",
++    "tantalum_page_translator.h",
++    "tantalum_page_translator_scripts.h",
+     "translation_manager_impl.cc",
+     "translation_manager_impl.h",
+   ]
+@@ -28,9 +31,11 @@
+     "//chrome/browser:browser_process",
+     "//chrome/browser/content_settings",
+     "//chrome/browser/content_settings:content_settings_factory",
++    "//chrome/common",
+     "//components/component_updater",
+     "//components/content_settings/core/browser",
+     "//components/keyed_service/content",
++    "//components/language_detection/core",
+     "//components/on_device_translation",
+     "//components/on_device_translation:metrics",
+     "//components/on_device_translation/public/mojom",
+diff --git a/chrome/browser/on_device_translation/tantalum_page_translator.cc b/chrome/browser/on_device_translation/tantalum_page_translator.cc
+new file mode 100644
+--- /dev/null
++++ b/chrome/browser/on_device_translation/tantalum_page_translator.cc
+@@ -0,0 +1,195 @@
++// Copyright 2026 The Tantalum Authors
++// Licensed under the Apache License, Version 2.0; see
++// http://www.apache.org/licenses/LICENSE-2.0
++
++#include "chrome/browser/on_device_translation/tantalum_page_translator.h"
++
++#include <string_view>
++#include <utility>
++
++#include "base/feature_list.h"
++#include "base/functional/bind.h"
++#include "base/json/json_writer.h"
++#include "base/strings/strcat.h"
++#include "base/strings/utf_string_conversions.h"
++#include "chrome/browser/on_device_translation/service_controller_manager_factory.h"
++#include "chrome/browser/on_device_translation/tantalum_page_translator_scripts.h"
++#include "chrome/common/chrome_isolated_world_ids.h"
++#include "components/component_updater/component_updater_service.h"
++#include "components/language_detection/core/constants.h"
++#include "components/on_device_translation/service_controller_manager.h"
++#include "content/public/browser/render_frame_host.h"
++#include "content/public/browser/web_contents.h"
++#include "mojo/public/cpp/bindings/callback_helpers.h"
++#include "url/gurl.h"
++#include "url/origin.h"
++
++namespace on_device_translation {
++
++namespace {
++
++// Every page translation shares one translation service, keyed by this
++// internal origin rather than by each site's, so sites never start services
++// of their own through this command.
++url::Origin TranslatorOrigin() {
++  return url::Origin::Create(GURL("chrome://translate-internals/"));
++}
++
++}  // namespace
++
++TantalumPageTranslator::TantalumPageTranslator(
++    content::WebContents* web_contents)
++    : content::WebContentsObserver(web_contents),
++      content::WebContentsUserData<TantalumPageTranslator>(*web_contents) {}
++
++TantalumPageTranslator::~TantalumPageTranslator() = default;
++
++// static
++bool TantalumPageTranslator::IsOn() {
++  return base::FeatureList::IsEnabled(
++      component_updater::kTantalumOnDeviceTranslation);
++}
++
++// static
++void TantalumPageTranslator::Toggle(content::WebContents* web_contents,
++                                    const std::string& source_lang,
++                                    const std::string& target_lang) {
++  if (!IsOn() || !web_contents) {
++    return;
++  }
++  TantalumPageTranslator* self = FromWebContents(web_contents);
++  if (self && self->state_ == State::kTranslated) {
++    self->Restore();
++    return;
++  }
++  if (self && self->state_ == State::kTranslating) {
++    return;
++  }
++  if (source_lang.empty() ||
++      source_lang == language_detection::kUnknownLanguageCode ||
++      target_lang.empty() || source_lang == target_lang) {
++    return;
++  }
++  CreateForWebContents(web_contents);
++  FromWebContents(web_contents)->Start(source_lang, target_lang);
++}
++
++// static
++bool TantalumPageTranslator::IsTranslated(content::WebContents* web_contents) {
++  TantalumPageTranslator* self =
++      web_contents ? FromWebContents(web_contents) : nullptr;
++  return self && self->state_ == State::kTranslated;
++}
++
++void TantalumPageTranslator::PrimaryPageChanged(content::Page& page) {
++  // A new page: drop any translation in flight for the old one.
++  weak_ptr_factory_.InvalidateWeakPtrs();
++  translator_.reset();
++  results_.clear();
++  pending_ = 0;
++  state_ = State::kIdle;
++}
++
++void TantalumPageTranslator::Start(const std::string& source_lang,
++                                   const std::string& target_lang) {
++  ServiceControllerManager* manager =
++      ServiceControllerManagerFactory::GetInstance()->Get(
++          web_contents()->GetBrowserContext());
++  if (!manager) {
++    return;
++  }
++  state_ = State::kTranslating;
++  manager->CreateTranslator(
++      TranslatorOrigin(), source_lang, target_lang,
++      base::BindOnce(&TantalumPageTranslator::OnTranslator,
++                     weak_ptr_factory_.GetWeakPtr()));
++}
++
++void TantalumPageTranslator::Restore() {
++  weak_ptr_factory_.InvalidateWeakPtrs();
++  translator_.reset();
++  results_.clear();
++  pending_ = 0;
++  state_ = State::kIdle;
++  web_contents()->GetPrimaryMainFrame()->ExecuteJavaScriptInIsolatedWorld(
++      base::UTF8ToUTF16(std::string_view(kTantalumRestoreScript)), base::DoNothing(),
++      ISOLATED_WORLD_ID_TRANSLATE);
++}
++
++void TantalumPageTranslator::OnTranslator(
++    base::expected<mojo::PendingRemote<mojom::OnDeviceTranslator>,
++                   OnDeviceTranslationController::CreateTranslatorError>
++        result) {
++  if (!result.has_value()) {
++    state_ = State::kIdle;
++    return;
++  }
++  translator_.reset();
++  translator_.Bind(std::move(result.value()));
++  web_contents()->GetPrimaryMainFrame()->ExecuteJavaScriptInIsolatedWorld(
++      base::UTF8ToUTF16(std::string_view(kTantalumCollectScript)),
++      base::BindOnce(&TantalumPageTranslator::OnCollected,
++                     weak_ptr_factory_.GetWeakPtr()),
++      ISOLATED_WORLD_ID_TRANSLATE);
++}
++
++void TantalumPageTranslator::OnCollected(base::Value texts) {
++  if (!texts.is_list() || texts.GetList().empty() || !translator_.is_bound()) {
++    state_ = State::kIdle;
++    return;
++  }
++  const auto& list = texts.GetList();
++  results_.assign(list.size(), std::nullopt);
++  pending_ = list.size();
++  for (size_t i = 0; i < list.size(); ++i) {
++    const std::string* text = list[i].GetIfString();
++    if (!text) {
++      OnTranslated(i, std::nullopt);
++      continue;
++    }
++    // If the translation process goes away, each reply still arrives, empty.
++    translator_->Translate(
++        *text, mojo::WrapCallbackWithDefaultInvokeIfNotRun(
++                   base::BindOnce(&TantalumPageTranslator::OnTranslated,
++                                  weak_ptr_factory_.GetWeakPtr(), i),
++                   std::nullopt));
++  }
++}
++
++void TantalumPageTranslator::OnTranslated(
++    size_t index,
++    const std::optional<std::string>& output) {
++  results_[index] = output;
++  if (--pending_ > 0) {
++    return;
++  }
++  translator_.reset();
++  base::ListValue out;
++  for (const std::optional<std::string>& r : results_) {
++    out.Append(r ? base::Value(*r) : base::Value());
++  }
++  results_.clear();
++  std::optional<std::string> json = base::WriteJson(out);
++  if (!json) {
++    state_ = State::kIdle;
++    return;
++  }
++  web_contents()->GetPrimaryMainFrame()->ExecuteJavaScriptInIsolatedWorld(
++      base::UTF8ToUTF16(base::StrCat(
++          {kTantalumApplyScriptStart, *json, kTantalumApplyScriptEnd})),
++      base::BindOnce(&TantalumPageTranslator::OnApplied,
++                     weak_ptr_factory_.GetWeakPtr()),
++      ISOLATED_WORLD_ID_TRANSLATE);
++}
++
++void TantalumPageTranslator::OnApplied(base::Value changed) {
++  // JavaScript numbers may come back as either kind of number.
++  const double count = changed.is_int()      ? changed.GetInt()
++                       : changed.is_double() ? changed.GetDouble()
++                                             : 0;
++  state_ = count > 0 ? State::kTranslated : State::kIdle;
++}
++
++WEB_CONTENTS_USER_DATA_KEY_IMPL(TantalumPageTranslator);
++
++}  // namespace on_device_translation
+diff --git a/chrome/browser/on_device_translation/tantalum_page_translator.h b/chrome/browser/on_device_translation/tantalum_page_translator.h
+new file mode 100644
+--- /dev/null
++++ b/chrome/browser/on_device_translation/tantalum_page_translator.h
+@@ -0,0 +1,83 @@
++// Copyright 2026 The Tantalum Authors
++// Licensed under the Apache License, Version 2.0; see
++// http://www.apache.org/licenses/LICENSE-2.0
++
++#ifndef CHROME_BROWSER_ON_DEVICE_TRANSLATION_TANTALUM_PAGE_TRANSLATOR_H_
++#define CHROME_BROWSER_ON_DEVICE_TRANSLATION_TANTALUM_PAGE_TRANSLATOR_H_
++
++#include <optional>
++#include <string>
++#include <vector>
++
++#include "base/memory/weak_ptr.h"
++#include "base/types/expected.h"
++#include "base/values.h"
++#include "components/on_device_translation/public/mojom/translator.mojom.h"
++#include "components/on_device_translation/service_controller.h"
++#include "content/public/browser/web_contents_observer.h"
++#include "content/public/browser/web_contents_user_data.h"
++#include "mojo/public/cpp/bindings/pending_remote.h"
++#include "mojo/public/cpp/bindings/remote.h"
++
++namespace on_device_translation {
++
++// Tantalum: translates the text of a page's main frame on this Mac with
++// Google's TranslateKit engine, which runs in a utility process whose macOS
++// sandbox denies network access. Only exists while the
++// kTantalumOnDeviceTranslation switch is on. The first translation from a
++// language downloads its language pack through the component updater.
++class TantalumPageTranslator
++    : public content::WebContentsObserver,
++      public content::WebContentsUserData<TantalumPageTranslator> {
++ public:
++  ~TantalumPageTranslator() override;
++
++  // Whether the on-device translation switch is on.
++  static bool IsOn();
++
++  // Translates the page from `source_lang` to `target_lang`, or, if it is
++  // already translated, shows the original. Does nothing while a
++  // translation is running, or if the page's language is unknown or already
++  // `target_lang`.
++  static void Toggle(content::WebContents* web_contents,
++                     const std::string& source_lang,
++                     const std::string& target_lang);
++
++  // Whether the page currently shows a translation.
++  static bool IsTranslated(content::WebContents* web_contents);
++
++ private:
++  friend class content::WebContentsUserData<TantalumPageTranslator>;
++
++  enum class State { kIdle, kTranslating, kTranslated };
++
++  explicit TantalumPageTranslator(content::WebContents* web_contents);
++
++  // content::WebContentsObserver:
++  void PrimaryPageChanged(content::Page& page) override;
++
++  void Start(const std::string& source_lang, const std::string& target_lang);
++  void Restore();
++  void OnTranslator(
++      base::expected<mojo::PendingRemote<mojom::OnDeviceTranslator>,
++                     OnDeviceTranslationController::CreateTranslatorError>
++          result);
++  void OnCollected(base::Value texts);
++  void OnTranslated(size_t index, const std::optional<std::string>& output);
++  void OnApplied(base::Value changed);
++
++  State state_ = State::kIdle;
++  mojo::Remote<mojom::OnDeviceTranslator> translator_;
++  std::vector<std::optional<std::string>> results_;
++  size_t pending_ = 0;
++
++  // Invalidated on a new page and on restore, so replies for the old page
++  // are dropped.
++  base::WeakPtrFactory<TantalumPageTranslator> weak_ptr_factory_{this};
++
++  WEB_CONTENTS_USER_DATA_KEY_DECL();
++};
++
++}  // namespace on_device_translation
++
++#endif  // CHROME_BROWSER_ON_DEVICE_TRANSLATION_TANTALUM_PAGE_TRANSLATOR_H_
+diff --git a/chrome/browser/on_device_translation/tantalum_page_translator_scripts.h b/chrome/browser/on_device_translation/tantalum_page_translator_scripts.h
+new file mode 100644
+--- /dev/null
++++ b/chrome/browser/on_device_translation/tantalum_page_translator_scripts.h
+@@ -0,0 +1,104 @@
++// Copyright 2026 The Tantalum Authors
++// Licensed under the Apache License, Version 2.0; see
++// http://www.apache.org/licenses/LICENSE-2.0
++
++#ifndef CHROME_BROWSER_ON_DEVICE_TRANSLATION_TANTALUM_PAGE_TRANSLATOR_SCRIPTS_H_
++#define CHROME_BROWSER_ON_DEVICE_TRANSLATION_TANTALUM_PAGE_TRANSLATOR_SCRIPTS_H_
++
++namespace on_device_translation {
++
++// The scripts Tantalum's Translate Page command runs in the page's main
++// frame, in Chrome's translate isolated world, so the page's own scripts
++// cannot see or change their state. macos/tests/page_translator.mjs runs
++// these exact strings in a page.
++
++// Collects the page's visible text nodes and returns their trimmed text as
++// an array of strings. Skips code, form fields, editable areas and anything
++// the page marks translate="no" or class "notranslate", and text with no
++// letters. Keeps the nodes and their original values for the other two
++// scripts.
++inline constexpr char kTantalumCollectScript[] = R"JS((() => {
++  const skip = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEXTAREA', 'CODE',
++      'PRE', 'KBD', 'SAMP', 'VAR', 'SVG', 'MATH', 'TEMPLATE']);
++  const blocked = (el) => {
++    for (let e = el; e; e = e.parentElement) {
++      if (skip.has(e.tagName.toUpperCase()) || e.isContentEditable ||
++          e.getAttribute('translate') === 'no' ||
++          e.classList.contains('notranslate')) {
++        return true;
++      }
++    }
++    return false;
++  };
++  const root = document.body || document.documentElement;
++  const nodes = [];
++  const texts = [];
++  if (root) {
++    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
++    for (let n = walker.nextNode(); n && nodes.length < 4000;
++         n = walker.nextNode()) {
++      const text = n.nodeValue.trim();
++      if (!text || text.length > 4000 || !/\p{L}/u.test(text) ||
++          blocked(n.parentElement)) {
++        continue;
++      }
++      nodes.push(n);
++      texts.push(text);
++    }
++  }
++  globalThis.tantalumTranslate = {
++    nodes,
++    originals: nodes.map((n) => n.nodeValue),
++    applied: nodes.map(() => null),
++  };
++  return texts;
++})())JS";
++
++// Prefix of the script that writes translations back; the caller appends a
++// JSON array with one string (or null) per collected node, then
++// kTantalumApplyScriptEnd. A node the page has changed since it was
++// collected keeps the page's text. Each node keeps its original leading and
++// trailing whitespace. Returns the number of nodes changed.
++inline constexpr char kTantalumApplyScriptStart[] = R"JS(((out) => {
++  const s = globalThis.tantalumTranslate;
++  if (!s || !Array.isArray(out) || out.length !== s.nodes.length) {
++    return 0;
++  }
++  let changed = 0;
++  out.forEach((t, i) => {
++    const n = s.nodes[i];
++    const o = s.originals[i];
++    if (typeof t !== 'string' || !n.isConnected || n.nodeValue !== o) {
++      return;
++    }
++    const value = o.match(/^\s*/)[0] + t + o.match(/\s*$/)[0];
++    n.nodeValue = value;
++    s.applied[i] = value;
++    changed++;
++  });
++  return changed;
++})()JS";
++inline constexpr char kTantalumApplyScriptEnd[] = ")";
++
++// Puts the original text back in every node that still shows the
++// translation, and forgets the collected nodes. Returns the number restored.
++inline constexpr char kTantalumRestoreScript[] = R"JS((() => {
++  const s = globalThis.tantalumTranslate;
++  delete globalThis.tantalumTranslate;
++  if (!s) {
++    return 0;
++  }
++  let restored = 0;
++  s.nodes.forEach((n, i) => {
++    if (s.applied[i] !== null && n.isConnected &&
++        n.nodeValue === s.applied[i]) {
++      n.nodeValue = s.originals[i];
++      restored++;
++    }
++  });
++  return restored;
++})())JS";
++
++}  // namespace on_device_translation
++
++#endif  // CHROME_BROWSER_ON_DEVICE_TRANSLATION_TANTALUM_PAGE_TRANSLATOR_SCRIPTS_H_
+diff --git a/chrome/browser/renderer_context_menu/BUILD.gn b/chrome/browser/renderer_context_menu/BUILD.gn
+--- a/chrome/browser/renderer_context_menu/BUILD.gn
++++ b/chrome/browser/renderer_context_menu/BUILD.gn
+@@ -2,6 +2,7 @@
+ # Use of this source code is governed by a BSD-style license that can be
+ # found in the LICENSE file.
+ 
++import("//components/on_device_translation/buildflags/features.gni")
+ import("//components/spellcheck/spellcheck_build_features.gni")
+ import("//extensions/buildflags/buildflags.gni")
+ import("//pdf/features.gni")
+@@ -255,6 +256,10 @@
+       "//extensions/common",
+     ]
+   }
++  deps += [ "//components/on_device_translation/buildflags" ]
++  if (enable_on_device_translation) {
++    deps += [ "//chrome/browser/on_device_translation" ]
++  }
+ }
+ 
+ static_library("test_support") {
+diff --git a/chrome/browser/renderer_context_menu/render_view_context_menu.cc b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
+--- a/chrome/browser/renderer_context_menu/render_view_context_menu.cc
++++ b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
+@@ -256,6 +256,7 @@
+ #include "content/public/common/referrer.h"
+ #include "content/public/common/url_constants.h"
+ #include "content/public/common/url_utils.h"
++#include "components/on_device_translation/buildflags/buildflags.h"
+ #include "extensions/buildflags/buildflags.h"
+ #include "media/base/media_switches.h"
+ #include "mojo/public/cpp/bindings/associated_remote.h"
+@@ -406,6 +407,10 @@
+ #include "ui/base/page_transition_types.h"
+ #endif
+ 
++#if BUILDFLAG(ENABLE_ON_DEVICE_TRANSLATION)
++#include "chrome/browser/on_device_translation/tantalum_page_translator.h"
++#endif  // BUILDFLAG(ENABLE_ON_DEVICE_TRANSLATION)
++
+ using base::UserMetricsAction;
+ using blink::ContextMenuData;
+ using blink::ContextMenuDataEditFlags;
+@@ -5917,6 +5922,19 @@
+     return;
+   }
+ 
++#if BUILDFLAG(ENABLE_ON_DEVICE_TRANSLATION)
++  // Tantalum: translate on this Mac, or show the original again.
++  if (on_device_translation::TantalumPageTranslator::IsOn()) {
++    std::string source;
++    std::string target;
++    chrome_translate_client->GetTranslateLanguages(
++        embedder_web_contents_, &source, &target, /*for_display=*/false);
++    on_device_translation::TantalumPageTranslator::Toggle(
++        embedder_web_contents_, source, target);
++    return;
++  }
++#endif  // BUILDFLAG(ENABLE_ON_DEVICE_TRANSLATION)
++
+   translate::TranslateManager* manager =
+       chrome_translate_client->GetTranslateManager();
+   CHECK(manager, base::NotFatalUntil::M163);
+@@ -6287,6 +6305,13 @@
+ bool RenderViewContextMenu::CanTranslate(bool menu_logging) {
+   ChromeTranslateClient* chrome_translate_client =
+       ChromeTranslateClient::FromWebContents(embedder_web_contents_);
++#if BUILDFLAG(ENABLE_ON_DEVICE_TRANSLATION)
++  // Tantalum: on-device translation needs no Google key or connection.
++  if (on_device_translation::TantalumPageTranslator::IsOn()) {
++    return chrome_translate_client &&
++           embedder_web_contents_->GetLastCommittedURL().SchemeIsHTTPOrHTTPS();
++  }
++#endif  // BUILDFLAG(ENABLE_ON_DEVICE_TRANSLATION)
+   return chrome_translate_client &&
+          chrome_translate_client->GetTranslateManager()->CanManuallyTranslate(
+              menu_logging);
+diff --git a/chrome/browser/ui/BUILD.gn b/chrome/browser/ui/BUILD.gn
+--- a/chrome/browser/ui/BUILD.gn
++++ b/chrome/browser/ui/BUILD.gn
+@@ -15,6 +15,7 @@
+ import("//components/enterprise/buildflags/buildflags.gni")
+ import("//components/lens/features.gni")
+ import("//components/offline_pages/buildflags/features.gni")
++import("//components/on_device_translation/buildflags/features.gni")
+ import("//content/browser/devtools/features.gni")
+ import("//content/public/common/features.gni")
+ import("//crypto/features.gni")
+@@ -801,6 +802,10 @@
+         "//chrome/browser/ui/startup/default_browser_prompt",
+       ]
+     }
++    deps += [ "//components/on_device_translation/buildflags" ]
++    if (enable_on_device_translation) {
++      deps += [ "//chrome/browser/on_device_translation" ]
++    }
+   }
+ 
+   source_set("browser_commands") {
+@@ -830,8 +835,6 @@
+     ]
+     public_deps = [ ":browser_commands" ]
+     deps = [
+-      "//base:i18n",
+-      "//net",
+       ":accelerator_utils_headers",
+       ":browser_command_controller",
+       ":browser_init_state",
+@@ -846,6 +849,7 @@
+       ":ui_features",
+       ":url_identity",
+       "//base",
++      "//base:i18n",
+       "//build:branding_buildflags",
+       "//chrome/app:command_ids",
+       "//chrome/app:generated_resources",
+@@ -974,6 +978,7 @@
+       "//content/public/browser",
+       "//content/public/common",
+       "//extensions/buildflags",
++      "//net",
+       "//pdf:features",
+       "//printing/buildflags",
+       "//ui/actions",
+@@ -990,6 +995,10 @@
+     if (is_mac) {
+       deps += [ ":browser_commands_mac" ]
+     }
++    deps += [ "//components/on_device_translation/buildflags" ]
++    if (enable_on_device_translation) {
++      deps += [ "//chrome/browser/on_device_translation" ]
++    }
+   }
+ }
+ if (is_mac) {
+diff --git a/chrome/browser/ui/browser_command_controller.cc b/chrome/browser/ui/browser_command_controller.cc
+--- a/chrome/browser/ui/browser_command_controller.cc
++++ b/chrome/browser/ui/browser_command_controller.cc
+@@ -147,6 +147,7 @@
+ #include "content/public/common/url_constants.h"
+ #include "extensions/browser/extension_registrar.h"
+ #include "extensions/browser/extension_registry.h"
++#include "components/on_device_translation/buildflags/buildflags.h"
+ #include "extensions/buildflags/buildflags.h"
+ #include "extensions/common/extension_urls.h"
+ #include "printing/buildflags/buildflags.h"
+@@ -208,6 +209,10 @@
+ #include "chrome/browser/ui/signin/signin_view_controller.h"
+ #endif  // BUILDFLAG(ENABLE_DICE_SUPPORT)
+ 
++#if BUILDFLAG(ENABLE_ON_DEVICE_TRANSLATION)
++#include "chrome/browser/on_device_translation/tantalum_page_translator.h"
++#endif  // BUILDFLAG(ENABLE_ON_DEVICE_TRANSLATION)
++
+ static_assert(BUILDFLAG(ENABLE_EXTENSIONS));
+ 
+ using Extension = extensions::Extension;
+@@ -2355,9 +2360,17 @@
+ 
+   ChromeTranslateClient* chrome_translate_client =
+       ChromeTranslateClient::FromWebContents(current_web_contents);
+-  const bool can_translate =
++  bool can_translate =
+       chrome_translate_client &&
+       chrome_translate_client->GetTranslateManager()->CanManuallyTranslate();
++#if BUILDFLAG(ENABLE_ON_DEVICE_TRANSLATION)
++  // Tantalum: on-device translation needs no Google key or connection.
++  if (chrome_translate_client &&
++      on_device_translation::TantalumPageTranslator::IsOn()) {
++    can_translate =
++        current_web_contents->GetLastCommittedURL().SchemeIsHTTPOrHTTPS();
++  }
++#endif  // BUILDFLAG(ENABLE_ON_DEVICE_TRANSLATION)
+   UpdateCommandAndActionEnabled(IDC_SHOW_TRANSLATE, kActionShowTranslate,
+                                 can_translate);
+ 
+diff --git a/chrome/browser/ui/browser_commands.cc b/chrome/browser/ui/browser_commands.cc
+--- a/chrome/browser/ui/browser_commands.cc
++++ b/chrome/browser/ui/browser_commands.cc
+@@ -215,6 +215,7 @@
+ #include "content/public/common/content_switches.h"
+ #include "content/public/common/url_constants.h"
+ #include "content/public/common/url_utils.h"
++#include "components/on_device_translation/buildflags/buildflags.h"
+ #include "extensions/buildflags/buildflags.h"
+ #include "pdf/buildflags.h"
+ #include "printing/buildflags/buildflags.h"
+@@ -301,6 +302,10 @@
+ #include "chrome/browser/ui/views/scheduled_restart/scheduled_restart_bubble_controller.h"
+ #endif  // BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC) || BUILDFLAG(IS_LINUX)
+ 
++#if BUILDFLAG(ENABLE_ON_DEVICE_TRANSLATION)
++#include "chrome/browser/on_device_translation/tantalum_page_translator.h"
++#endif  // BUILDFLAG(ENABLE_ON_DEVICE_TRANSLATION)
++
+ namespace {
+ 
+ const char kOsOverrideForTabletSite[] = "Linux; Android 9; Chrome tablet";
+@@ -2732,6 +2737,21 @@
+     return;
+   }
+ 
++#if BUILDFLAG(ENABLE_ON_DEVICE_TRANSLATION)
++  // Tantalum: with on-device translation on, Translate translates the page on
++  // this Mac, or shows the original again if it is already translated.
++  if (on_device_translation::TantalumPageTranslator::IsOn()) {
++    std::string source;
++    std::string target;
++    chrome_translate_client->GetTranslateLanguages(web_contents, &source,
++                                                   &target,
++                                                   /*for_display=*/false);
++    on_device_translation::TantalumPageTranslator::Toggle(web_contents, source,
++                                                          target);
++    return;
++  }
++#endif  // BUILDFLAG(ENABLE_ON_DEVICE_TRANSLATION)
++
+   // The Translate bubble will not show if a text field is focused, so we clear
+   // focus here as the user has intentionally opened the bubble.
+   web_contents->ClearFocusedElement();

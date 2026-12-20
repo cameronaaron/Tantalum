@@ -1,0 +1,447 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+
+Run browser commands by name from the address bar.
+
+Run any browser command by typing its name. The address bar now offers the menu bar's commands, with the menus' own
+labels: a command matches when every typed word starts one of its words.
+Typing ">" first asks for commands only, so they come first and the top
+one runs on Return; otherwise at most two follow the other suggestions
+and never take Return from a search. Choosing one runs the command in the
+window in front, after the address bar is done, as the menu item would.
+
+The matches come from the built-in provider and are worked out on the
+Mac; typing reaches the search engine only as any typing does, if search
+suggestions are on. Only commands the browser offered run, only when
+enabled, and the classifier
+(pasted or dropped text) never turns text into a command. Commands for a
+menu's target tab and Allow JavaScript from Apple Events are left out.
+
+macOS build only: patches/macos/ is applied by tantalum-build and never by
+the Linux RPM.
+---
+diff --git a/chrome/browser/autocomplete/chrome_autocomplete_provider_client.cc b/chrome/browser/autocomplete/chrome_autocomplete_provider_client.cc
+--- a/chrome/browser/autocomplete/chrome_autocomplete_provider_client.cc
++++ b/chrome/browser/autocomplete/chrome_autocomplete_provider_client.cc
+@@ -12,11 +12,18 @@
+ 
+ #include "base/containers/span.h"
+ #include "base/feature_list.h"
++#include "base/functional/bind.h"
+ #include "base/functional/callback_helpers.h"
+ #include "base/strings/cstring_view.h"
++#include "base/strings/string_util.h"
+ #include "base/strings/utf_string_conversions.h"
++#include "base/task/sequenced_task_runner.h"
+ #include "build/build_config.h"
+ #include "chrome/app/chrome_command_ids.h"
++#include "chrome/grit/branded_strings.h"
++#include "chrome/grit/generated_resources.h"
++#include "components/strings/grit/components_strings.h"
++#include "ui/base/l10n/l10n_util.h"
+ #include "chrome/browser/autocomplete/aim_eligibility_service_factory.h"
+ #include "chrome/browser/autocomplete/autocomplete_classifier_factory.h"
+ #include "chrome/browser/autocomplete/autocomplete_scoring_model_service_factory.h"
+@@ -131,6 +138,7 @@
+ #include "chrome/browser/ui/browser_commands.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"  // nogncheck crbug.com/40147906
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface_iterator.h"  // nogncheck crbug.com/40147906
++#include "chrome/browser/ui/browser_window/public/profile_browser_collection.h"  // nogncheck crbug.com/40147906
+ #include "chrome/browser/ui/lens/lens_search_controller.h"
+ #include "chrome/browser/ui/lens/lens_searchbox_controller.h"
+ #include "chrome/browser/ui/omnibox/omnibox_next_features.h"
+@@ -918,6 +926,168 @@
+ #endif  // !BUILDFLAG(IS_ANDROID)
+ }
+ 
++namespace {
++
++#if BUILDFLAG(IS_MAC)
++// Tantalum: the menu bar commands the address bar runs by name, with the
++// menu's own labels. Commands for a menu's target tab, and Allow
++// JavaScript from Apple Events (a security setting), are left out.
++struct TantalumCommand {
++  int command_id;
++  int label_id;
++};
++constexpr TantalumCommand kTantalumCommands[] = {
++    {IDC_NEW_TAB, IDS_NEW_TAB_MAC},
++    {IDC_NEW_WINDOW, IDS_NEW_WINDOW_MAC},
++    {IDC_TANTALUM_NEW_LITTLE_WINDOW, IDS_TANTALUM_NEW_LITTLE_WINDOW_MAC},
++    {IDC_NEW_INCOGNITO_WINDOW, IDS_NEW_INCOGNITO_WINDOW_MAC},
++    {IDC_RESTORE_TAB, IDS_REOPEN_CLOSED_TABS_MAC},
++    {IDC_OPEN_FILE, IDS_OPEN_FILE_MAC},
++    {IDC_CLOSE_TAB, IDS_CLOSE_TAB_MAC},
++    {IDC_SAVE_PAGE, IDS_SAVE_PAGE_MAC},
++    {IDC_PRINT, IDS_PRINT},
++    {IDC_COPY_URL, IDS_COPY_URL},
++    {IDC_TANTALUM_COPY_URL_AS_MARKDOWN, IDS_TANTALUM_COPY_URL_AS_MARKDOWN_MAC},
++    {IDC_FIND, IDS_EDIT_FIND_MAC},
++    {IDC_SHOW_BOOKMARK_BAR, IDS_BOOKMARK_BAR_ALWAYS_SHOW_MAC},
++    {IDC_SHOW_FULL_URLS, IDS_CONTEXT_MENU_SHOW_FULL_URLS},
++    {IDC_TOGGLE_VERTICAL_TABS_COLLAPSE,
++     IDS_VERTICAL_TABS_VIEW_MENU_TOGGLE_COLLAPSE},
++    {IDC_RELOAD, IDS_RELOAD_MENU_MAC},
++    {IDC_RELOAD_BYPASSING_CACHE, IDS_RELOAD_BYPASSING_CACHE_MENU_MAC},
++    {IDC_BACK, IDS_HISTORY_BACK_MAC},
++    {IDC_FORWARD, IDS_HISTORY_FORWARD_MAC},
++    {IDC_ZOOM_NORMAL, IDS_TEXT_DEFAULT_MAC},
++    {IDC_ZOOM_PLUS, IDS_TEXT_BIGGER_MAC},
++    {IDC_ZOOM_MINUS, IDS_TEXT_SMALLER_MAC},
++    {IDC_VIEW_SOURCE, IDS_VIEW_SOURCE_MAC},
++    {IDC_DEV_TOOLS, IDS_DEV_TOOLS_MAC},
++    {IDC_DEV_TOOLS_CONSOLE, IDS_DEV_TOOLS_CONSOLE_MAC},
++    {IDC_SHOW_HISTORY, IDS_HISTORY_SHOWFULLHISTORY_MAC},
++    {IDC_BOOKMARK_THIS_TAB, IDS_BOOKMARK_THIS_TAB_MAC},
++    {IDC_BOOKMARK_ALL_TABS, IDS_BOOKMARK_ALL_TABS_MAC},
++    {IDC_SHOW_AS_TAB, IDS_SHOW_AS_TAB},
++    {IDC_NAME_WINDOW, IDS_NAME_WINDOW_MAC},
++    {IDC_TANTALUM_MERGE_ALL_WINDOWS, IDS_TANTALUM_MERGE_ALL_WINDOWS_MAC},
++    {IDC_TANTALUM_KEEP_WINDOW_ON_TOP, IDS_TANTALUM_KEEP_WINDOW_ON_TOP_MAC},
++    {IDC_SHOW_DOWNLOADS, IDS_SHOW_DOWNLOADS_MAC},
++    {IDC_MANAGE_EXTENSIONS, IDS_SHOW_EXTENSIONS_MAC},
++    {IDC_TASK_MANAGER_MAIN_MENU, IDS_TASK_MANAGER_MAC},
++    {IDC_CLEAR_BROWSING_DATA, IDS_CLEAR_BROWSING_DATA_MAC},
++    {IDC_IMPORT_SETTINGS, IDS_IMPORT_SETTINGS_MENU_MAC},
++    {IDC_OPTIONS, IDS_PREFERENCES},
++    {IDC_DUPLICATE_TAB, IDS_DUPLICATE_TAB_MAC},
++    {IDC_TANTALUM_TIDY_TABS, IDS_TANTALUM_TIDY_TABS_MAC},
++    {IDC_TANTALUM_CLEAR_UNPINNED_TABS, IDS_TANTALUM_CLEAR_UNPINNED_TABS_MAC},
++    {IDC_TANTALUM_CLOSE_DUPLICATE_TABS, IDS_TANTALUM_CLOSE_DUPLICATE_TABS_MAC},
++    {IDC_TANTALUM_SORT_TABS_BY_SITE, IDS_TANTALUM_SORT_TABS_BY_SITE_MAC},
++    {IDC_TANTALUM_SORT_TABS_BY_TITLE, IDS_TANTALUM_SORT_TABS_BY_TITLE_MAC},
++    {IDC_TANTALUM_GROUP_TABS_BY_SITE, IDS_TANTALUM_GROUP_TABS_BY_SITE_MAC},
++    {IDC_TANTALUM_SLEEP_TABS, IDS_TANTALUM_SLEEP_TABS_MAC},
++    {IDC_TANTALUM_COPY_TAB_ADDRESSES, IDS_TANTALUM_COPY_TAB_ADDRESSES_MAC},
++    {IDC_TANTALUM_COPY_TAB_ADDRESSES_AS_MARKDOWN,
++     IDS_TANTALUM_COPY_TAB_ADDRESSES_AS_MARKDOWN_MAC},
++    {IDC_WINDOW_MUTE_SITE, IDS_MUTE_SITE_MAC},
++    {IDC_WINDOW_PIN_TAB, IDS_PIN_TAB_MAC},
++    {IDC_WINDOW_GROUP_TAB, IDS_GROUP_TAB_MAC},
++    {IDC_WINDOW_CLOSE_OTHER_TABS, IDS_TAB_CXMENU_CLOSEOTHERTABS},
++    {IDC_WINDOW_CLOSE_TABS_TO_RIGHT, IDS_TAB_CXMENU_CLOSETABSBELOW},
++    {IDC_MOVE_TAB_TO_NEW_WINDOW, IDS_MOVE_TAB_TO_NEW_WINDOW},
++    {IDC_NEW_SPLIT_TAB, IDS_TAB_CXMENU_ADD_TAB_TO_NEW_SPLIT},
++    {IDC_TAB_SEARCH, IDS_SEARCH_TABS},
++    {IDC_CYCLE_TO_NEXT_TAB, IDS_NEXT_TAB_MAC},
++    {IDC_CYCLE_TO_PREV_TAB, IDS_PREV_TAB_MAC},
++};
++
++// A menu label as the menu shows it: no "&" mnemonic marks and no
++// trailing ellipsis.
++std::u16string TantalumMenuLabel(int label_id) {
++  const std::u16string label = l10n_util::GetStringUTF16(label_id);
++  std::u16string out;
++  for (size_t i = 0; i < label.size(); ++i) {
++    if (label[i] == u'&') {
++      if (i + 1 < label.size() && label[i + 1] == u'&') {
++        out += u'&';
++        ++i;
++      }
++      continue;
++    }
++    out += label[i];
++  }
++  for (std::u16string_view suffix : {u"...", u"\u2026"}) {
++    if (base::EndsWith(out, suffix)) {
++      out.resize(out.size() - suffix.size());
++    }
++  }
++  return out;
++}
++
++// The window a command from `profile`'s address bar runs in: this
++// profile's most recently active normal window. Not FindTabbedBrowser(),
++// which also skips windows on other Spaces (and every headless window).
++BrowserWindowInterface* TantalumCommandWindow(Profile* profile) {
++  BrowserWindowInterface* match = nullptr;
++  ProfileBrowserCollection::GetForProfile(profile)->ForEach(
++      [&match](BrowserWindowInterface* browser) {
++        if (browser->GetType() != BrowserWindowInterface::TYPE_NORMAL ||
++            browser->IsDeleteScheduled()) {
++          return true;
++        }
++        match = browser;
++        return false;  // stop at the most recently active one
++      },
++      ProfileBrowserCollection::Order::kActivation);
++  return match;
++}
++#endif  // BUILDFLAG(IS_MAC)
++
++}  // namespace
++
++void ChromeAutocompleteProviderClient::ExecuteTantalumCommand(int command_id) {
++#if BUILDFLAG(IS_MAC)
++  bool offered = false;
++  for (const TantalumCommand& command : kTantalumCommands) {
++    offered = offered || command.command_id == command_id;
++  }
++  if (!offered) {
++    return;
++  }
++  BrowserWindowInterface* const window = TantalumCommandWindow(profile_);
++  if (!window) {
++    return;
++  }
++  // Runs after the address bar has finished with the choice, since a
++  // command may close the tab or window it belongs to.
++  base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
++      FROM_HERE,
++      base::BindOnce(
++          [](base::WeakPtr<BrowserWindowInterface> window, int command_id) {
++            if (window && chrome::IsCommandEnabled(window.get(), command_id)) {
++              chrome::ExecuteCommand(window.get(), command_id);
++            }
++          },
++          window->GetWeakPtr(), command_id));
++#endif  // BUILDFLAG(IS_MAC)
++}
++
++std::vector<std::pair<std::u16string, int>>
++ChromeAutocompleteProviderClient::GetTantalumCommands() {
++  std::vector<std::pair<std::u16string, int>> commands;
++#if BUILDFLAG(IS_MAC)
++  BrowserWindowInterface* const browser = TantalumCommandWindow(profile_);
++  if (!browser) {
++    return commands;
++  }
++  for (const TantalumCommand& command : kTantalumCommands) {
++    if (chrome::IsCommandEnabled(browser, command.command_id)) {
++      commands.emplace_back(TantalumMenuLabel(command.label_id),
++                            command.command_id);
++    }
++  }
++#endif  // BUILDFLAG(IS_MAC)
++  return commands;
++}
++
+ void ChromeAutocompleteProviderClient::PromptPageTranslation() {
+ #if !BUILDFLAG(IS_ANDROID)
+   BrowserWindowInterface* const bwi =
+diff --git a/chrome/browser/autocomplete/chrome_autocomplete_provider_client.h b/chrome/browser/autocomplete/chrome_autocomplete_provider_client.h
+--- a/chrome/browser/autocomplete/chrome_autocomplete_provider_client.h
++++ b/chrome/browser/autocomplete/chrome_autocomplete_provider_client.h
+@@ -156,6 +156,8 @@
+   void OpenIncognitoClearBrowsingDataDialog() override;
+   void CloseIncognitoWindows() override;
+   void PromptPageTranslation() override;
++  void ExecuteTantalumCommand(int command_id) override;
++  std::vector<std::pair<std::u16string, int>> GetTantalumCommands() override;
+   bool OpenJourneys(const std::string& query) override;
+   void OpenLensOverlay(
+       bool show,
+diff --git a/components/omnibox/browser/actions/omnibox_action.h b/components/omnibox/browser/actions/omnibox_action.h
+--- a/components/omnibox/browser/actions/omnibox_action.h
++++ b/components/omnibox/browser/actions/omnibox_action.h
+@@ -101,6 +101,11 @@
+     // Presents translation prompt for current tab web contents.
+     virtual void PromptPageTranslation() = 0;
+ 
++    // Tantalum: runs the browser command `command_id`, as a menu item would,
++    // in the window in front. Only commands the embedder offered through
++    // AutocompleteProviderClient::GetTantalumCommands() run.
++    virtual void ExecuteTantalumCommand(int command_id) {}
++
+     // Opens Journeys in an embedder-specific way. If this returns true, that
+     // means that the embedder successfully opened Journeys, and the caller can
+     // early exit. If this returns false, the caller should open the WebUI.
+diff --git a/components/omnibox/browser/actions/omnibox_action_client_delegator.cc b/components/omnibox/browser/actions/omnibox_action_client_delegator.cc
+--- a/components/omnibox/browser/actions/omnibox_action_client_delegator.cc
++++ b/components/omnibox/browser/actions/omnibox_action_client_delegator.cc
+@@ -30,6 +30,10 @@
+   delegate_->PromptPageTranslation();
+ }
+ 
++void OmniboxActionClientDelegator::ExecuteTantalumCommand(int command_id) {
++  delegate_->ExecuteTantalumCommand(command_id);
++}
++
+ bool OmniboxActionClientDelegator::OpenJourneys(const std::string& query) {
+   return delegate_->OpenJourneys(query);
+ }
+diff --git a/components/omnibox/browser/actions/omnibox_action_client_delegator.h b/components/omnibox/browser/actions/omnibox_action_client_delegator.h
+--- a/components/omnibox/browser/actions/omnibox_action_client_delegator.h
++++ b/components/omnibox/browser/actions/omnibox_action_client_delegator.h
+@@ -28,6 +28,7 @@
+   void OpenIncognitoClearBrowsingDataDialog() override;
+   void CloseIncognitoWindows() override;
+   void PromptPageTranslation() override;
++  void ExecuteTantalumCommand(int command_id) override;
+   bool OpenJourneys(const std::string& query) override;
+   void OpenLensOverlay(
+       bool show,
+diff --git a/components/omnibox/browser/autocomplete_provider_client.h b/components/omnibox/browser/autocomplete_provider_client.h
+--- a/components/omnibox/browser/autocomplete_provider_client.h
++++ b/components/omnibox/browser/autocomplete_provider_client.h
+@@ -7,6 +7,7 @@
+ 
+ #include <memory>
+ #include <string>
++#include <utility>
+ #include <vector>
+ 
+ #include "base/callback_list.h"
+@@ -136,6 +137,13 @@
+   // (e.g., |chrome| for Chrome).
+   virtual std::string GetEmbedderRepresentationOfAboutScheme() const = 0;
+ 
++  // Tantalum: the browser commands the address bar offers by name, as
++  // (name, command id) pairs, limited to those that can run now in the
++  // window in front. See OmniboxAction::Client::ExecuteTantalumCommand().
++  virtual std::vector<std::pair<std::u16string, int>> GetTantalumCommands() {
++    return {};
++  }
++
+   // The set of built-in URLs considered worth suggesting as autocomplete
+   // suggestions to the user.  Some built-in URLs, e.g. hidden URLs that
+   // intentionally crash the product for testing purposes, may be omitted from
+diff --git a/components/omnibox/browser/builtin_provider.cc b/components/omnibox/browser/builtin_provider.cc
+--- a/components/omnibox/browser/builtin_provider.cc
++++ b/components/omnibox/browser/builtin_provider.cc
+@@ -8,9 +8,14 @@
+ 
+ #include <string>
+ 
++#include "base/i18n/case_conversion.h"
++#include "base/memory/scoped_refptr.h"
+ #include "base/strings/strcat.h"
++#include "base/strings/string_number_conversions.h"
++#include "base/strings/string_split.h"
+ #include "base/strings/string_util.h"
+ #include "base/strings/utf_string_conversions.h"
++#include "components/omnibox/browser/actions/omnibox_action.h"
+ #include "components/omnibox/browser/autocomplete_input.h"
+ #include "components/omnibox/browser/autocomplete_match.h"
+ #include "components/omnibox/browser/autocomplete_match_classification.h"
+@@ -20,6 +25,10 @@
+ #include "third_party/metrics_proto/omnibox_input_type.pb.h"
+ #include "url/url_constants.h"
+ 
++#if defined(SUPPORT_PEDALS_VECTOR_ICONS)
++#include "components/omnibox/browser/vector_icons.h"  // nogncheck
++#endif
++
+ const int BuiltinProvider::kRelevance = 860;
+ 
+ BuiltinProvider::BuiltinProvider(AutocompleteProviderClient* client)
+@@ -29,6 +38,98 @@
+   template_url_service_ = client->GetTemplateURLService();
+ }
+ 
++namespace {
++
++// Tantalum: a browser command offered in the address bar by name.
++// Choosing it runs the command instead of
++// navigating.
++class TantalumCommandAction : public OmniboxAction {
++ public:
++  TantalumCommandAction(const std::u16string& name, int command_id)
++      : OmniboxAction(LabelStrings(name, name, name, name), GURL()),
++        command_id_(command_id) {}
++
++  void Execute(ExecutionContext& context) const override {
++    context.client_->ExecuteTantalumCommand(command_id_);
++  }
++
++#if defined(SUPPORT_PEDALS_VECTOR_ICONS)
++  const gfx::VectorIcon& GetVectorIcon() const override {
++    return omnibox::kSubdirectoryArrowRightIcon;
++  }
++#endif
++
++ private:
++  ~TantalumCommandAction() override = default;
++
++  const int command_id_;
++};
++
++// Commands whose name has every typed word as the start of one of its
++// words. Typing ">" first asks for commands only: they come first and the
++// top one runs on Return. Without it, a few matching commands follow the
++// other suggestions and never take Return from a search.
++ACMatches TantalumCommandMatches(AutocompleteProvider* provider,
++                                 AutocompleteProviderClient* client,
++                                 const AutocompleteInput& input) {
++  ACMatches matches;
++  // The classifier (pasted or dropped text) asks for synchronous matches
++  // only; a command there would turn text into an action.
++  if (input.omit_asynchronous_matches()) {
++    return matches;
++  }
++  std::u16string text(
++      base::TrimWhitespace(input.text(), base::TRIM_ALL));
++  const bool commands_only = base::StartsWith(text, u">");
++  if (commands_only) {
++    text = std::u16string(
++        base::TrimWhitespace(text.substr(1), base::TRIM_LEADING));
++  } else if (text.size() < 3) {
++    return matches;
++  }
++  const std::vector<std::u16string> typed =
++      base::SplitString(base::i18n::ToLower(text), u" ",
++                        base::TRIM_WHITESPACE, base::SPLIT_WANT_NONEMPTY);
++  const size_t limit = commands_only ? 8 : 2;
++  for (const auto& [name, command_id] : client->GetTantalumCommands()) {
++    const std::vector<std::u16string> words =
++        base::SplitString(base::i18n::ToLower(name), u" ",
++                          base::TRIM_WHITESPACE, base::SPLIT_WANT_NONEMPTY);
++    bool every_word = true;
++    for (const std::u16string& t : typed) {
++      bool found = false;
++      for (const std::u16string& w : words) {
++        found = found || base::StartsWith(w, t);
++      }
++      every_word = every_word && found;
++    }
++    if (!every_word) {
++      continue;
++    }
++    const int rank = static_cast<int>(matches.size());
++    AutocompleteMatch match(provider, (commands_only ? 1600 : 500) - rank,
++                            false, omnibox::AutocompleteMatchType::kPedal);
++    match.contents = name;
++    match.contents_class.emplace_back(0, ACMatchClassification::NONE);
++    match.fill_into_edit = input.text();
++    match.allowed_to_be_default_match = commands_only;
++    // Distinct per command so results don't merge them; never navigated
++    // to, since the action runs instead.
++    match.destination_url = GURL(base::StrCat(
++        {"chrome://tantalum-command/", base::NumberToString(command_id)}));
++    match.transition = ui::PAGE_TRANSITION_GENERATED;
++    match.takeover_action =
++        base::MakeRefCounted<TantalumCommandAction>(name, command_id);
++    matches.push_back(std::move(match));
++    if (matches.size() == limit) {
++      break;
++    }
++  }
++  return matches;
++}
++
++}  // namespace
++
+ void BuiltinProvider::Start(const AutocompleteInput& input,
+                             bool minimal_changes) {
+   matches_.clear();
+@@ -41,6 +142,11 @@
+     DoBuiltinAutocompletion(input.text());
+     UpdateRelevanceScores(input);
+   }
++
++  for (AutocompleteMatch& match :
++       TantalumCommandMatches(this, client_, input)) {
++    matches_.push_back(std::move(match));
++  }
+ }
+ 
+ BuiltinProvider::~BuiltinProvider() = default;

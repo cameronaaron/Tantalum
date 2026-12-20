@@ -1,0 +1,1107 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+
+Add a Tantalum page to Settings.
+
+The choices only Tantalum has (its own features, the 71 bundled block
+lists) were reachable only through Tantalum Control, a second app most
+people would never find. Settings now has a Tantalum section, below
+Privacy and security, that shows them with Settings' own rows and
+switches: features grouped as the launcher groups them, block lists
+folded by category with an "n of m on" count, and a button to relaunch
+once something changed. Moving in from another browser is there too:
+it lists the Chromium-based browsers found on this Mac (one entry per
+profile where a browser has several), and imports bookmarks, pinned tabs and open tabs through
+Chromium's own bookmarks-file importer.
+
+The launcher keeps these choices and applies them at startup, so the
+handler runs the bundle's main executable (the launcher) with its
+--tantalum-settings and --tantalum-import modes on a background thread
+and passes their JSON through; the launcher checks every name and value.
+An import writes a private file (mode 0600, in a new 0700 folder in the
+profile) that is deleted when the import ends. Strings are English only.
+
+macOS build only: patches/macos/ is applied by tantalum-build and never by
+the Linux RPM.
+---
+diff --git a/chrome/browser/resources/settings/BUILD.gn b/chrome/browser/resources/settings/BUILD.gn
+--- a/chrome/browser/resources/settings/BUILD.gn
++++ b/chrome/browser/resources/settings/BUILD.gn
+@@ -590,6 +590,9 @@
+     ts_files += [
+       "autofill_page/passwords/passkey_edit_dialog.html.ts",
+       "autofill_page/passwords/passkey_edit_dialog.ts",
++      "tantalum_page/tantalum_browser_proxy.ts",
++      "tantalum_page/tantalum_page.html.ts",
++      "tantalum_page/tantalum_page.ts",
+     ]
+   }
+ 
+@@ -778,6 +781,9 @@
+     "site_settings/zoom_levels.css",
+     "system_page/system_page.css",
+   ]
++  if (is_mac) {
++    css_files += [ "tantalum_page/tantalum_page.css" ]
++  }
+ 
+   mojo_files_deps = [
+     "//chrome/browser/ui/webui/settings/search/mojom:mojom_ts__generator",
+diff --git a/chrome/browser/resources/settings/lazy_load.ts b/chrome/browser/resources/settings/lazy_load.ts
+--- a/chrome/browser/resources/settings/lazy_load.ts
++++ b/chrome/browser/resources/settings/lazy_load.ts
+@@ -121,6 +121,9 @@
+ import './reset_page/reset_page.js';
+ // <if expr="not is_chromeos">
+ import './system_page/system_page.js';
++// <if expr="is_macosx">
++import './tantalum_page/tantalum_page.js';
++// </if>
+ 
+ // </if>
+ 
+diff --git a/chrome/browser/resources/settings/route.ts b/chrome/browser/resources/settings/route.ts
+--- a/chrome/browser/resources/settings/route.ts
++++ b/chrome/browser/resources/settings/route.ts
+@@ -339,6 +339,12 @@
+   }
+   // </if>
+ 
++  // <if expr="is_macosx">
++  // Tantalum: the choices only Tantalum has, kept by its launcher.
++  r.TANTALUM = r.ADVANCED.createSection(
++      '/tantalum', 'tantalum', loadTimeData.getString('tantalumPageTitle'));
++  // </if>
++
+   if (!isSettingsRefresh2026Enabled && visibility.reset !== false) {
+     r.RESET = r.ADVANCED.createSection(
+         '/reset', 'reset', loadTimeData.getString('resetPageTitle'));
+diff --git a/chrome/browser/resources/settings/router.ts b/chrome/browser/resources/settings/router.ts
+--- a/chrome/browser/resources/settings/router.ts
++++ b/chrome/browser/resources/settings/router.ts
+@@ -121,6 +121,7 @@
+   SYNC: Route;
+   SYNC_ADVANCED: Route;
+   SYSTEM: Route;
++  TANTALUM: Route;
+   TRAVEL: Route;
+   TRIGGERED_RESET_DIALOG: Route;
+   ACCOUNT: Route;
+diff --git a/chrome/browser/resources/settings/settings_main/settings_main.html.ts b/chrome/browser/resources/settings/settings_main/settings_main.html.ts
+--- a/chrome/browser/resources/settings/settings_main/settings_main.html.ts
++++ b/chrome/browser/resources/settings/settings_main/settings_main.html.ts
+@@ -174,6 +174,14 @@
+   ` : ''}
+ </if>
+ 
++<if expr="is_macosx">
++  <div slot="view" id="tantalum">
++    ${this.renderPlugin_(this.routes_.TANTALUM) ? html`
++      <settings-tantalum-page></settings-tantalum-page>
++    ` : ''}
++  </div>
++</if>
++
+   ${!this.settingsRefresh2026Enabled_ &&
+           this.showPage_(this.pageVisibility_?.reset) ?
+       html`
+diff --git a/chrome/browser/resources/settings/settings_menu/settings_menu.html.ts b/chrome/browser/resources/settings/settings_menu/settings_menu.html.ts
+--- a/chrome/browser/resources/settings/settings_menu/settings_menu.html.ts
++++ b/chrome/browser/resources/settings/settings_menu/settings_menu.html.ts
+@@ -49,6 +49,14 @@
+       <span class="menu-label">$i18n{privacyPageTitle}</span>
+       <cr-ripple></cr-ripple>
+     </a>
++<if expr="is_macosx">
++    <a role="menuitem" id="tantalum" href="/tantalum"
++        class="cr-nav-menu-item">
++      <cr-icon icon="cr:chrome-product"></cr-icon>
++      <span class="menu-label">$i18n{tantalumPageTitle}</span>
++      <cr-ripple></cr-ripple>
++    </a>
++</if>
+     <a role="menuitem" id="performance" href="/performance"
+         class="cr-nav-menu-item" ?hidden="${
+             this.shouldHideMenuItem_(this.pageVisibility_?.performance)}">
+diff --git a/chrome/browser/resources/settings/tantalum_page/tantalum_browser_proxy.ts b/chrome/browser/resources/settings/tantalum_page/tantalum_browser_proxy.ts
+new file mode 100644
+--- /dev/null
++++ b/chrome/browser/resources/settings/tantalum_page/tantalum_browser_proxy.ts
+@@ -0,0 +1,101 @@
++// Copyright 2026 The Tantalum Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++/**
++ * @fileoverview Talks to TantalumHandler, which asks Tantalum's launcher
++ * for the choices only Tantalum has and saves changes through it.
++ */
++
++import {sendWithPromise} from 'chrome://resources/js/cr.js';
++
++export interface TantalumFeature {
++  name: string;
++  label: string;
++  summary: string;
++  on: boolean;
++  default: boolean;
++  changed: boolean;
++}
++
++export interface TantalumSection {
++  id: string;
++  title: string;
++  features: TantalumFeature[];
++}
++
++export interface TantalumFilterList {
++  id: string;
++  name: string;
++  on: boolean;
++  default: boolean;
++  source: string;
++  license: string;
++}
++
++export interface TantalumFilterCategory {
++  id: string;
++  title: string;
++  lists: TantalumFilterList[];
++}
++
++export interface TantalumSettings {
++  sections: TantalumSection[];
++  filter_categories: TantalumFilterCategory[];
++  filters_on: number;
++  filters_total: number;
++  warnings: string[];
++}
++
++/** A change set: a value of null puts a choice back to its default. */
++export interface TantalumChanges {
++  features?: {[name: string]: boolean|null};
++  filter_lists?: {[id: string]: boolean|null};
++}
++
++export interface TantalumBrowserOffer {
++  id: string;
++  label: string;
++}
++
++export interface TantalumImportResult {
++  ok: boolean;
++  links: number;
++  folders: number;
++}
++
++export interface TantalumBrowserProxy {
++  getSettings(): Promise<TantalumSettings>;
++  setSettings(changes: TantalumChanges): Promise<TantalumSettings>;
++  listBrowsers(): Promise<TantalumBrowserOffer[]>;
++  importFrom(id: string): Promise<TantalumImportResult>;
++}
++
++export class TantalumBrowserProxyImpl implements TantalumBrowserProxy {
++  getSettings() {
++    return sendWithPromise<TantalumSettings>('tantalumGetSettings');
++  }
++
++  setSettings(changes: TantalumChanges) {
++    return sendWithPromise<TantalumSettings>(
++        'tantalumSetSettings', JSON.stringify(changes));
++  }
++
++  listBrowsers() {
++    return sendWithPromise<TantalumBrowserOffer[]>('tantalumListBrowsers');
++  }
++
++  importFrom(id: string) {
++    return sendWithPromise<TantalumImportResult>('tantalumImport', id);
++  }
++
++  static getInstance(): TantalumBrowserProxy {
++    return instance || (instance = new TantalumBrowserProxyImpl());
++  }
++
++  static setInstance(obj: TantalumBrowserProxy) {
++    instance = obj;
++  }
++}
++
++let instance: TantalumBrowserProxy|null = null;
+diff --git a/chrome/browser/resources/settings/tantalum_page/tantalum_page.css b/chrome/browser/resources/settings/tantalum_page/tantalum_page.css
+new file mode 100644
+--- /dev/null
++++ b/chrome/browser/resources/settings/tantalum_page/tantalum_page.css
+@@ -0,0 +1,71 @@
++/* Copyright 2026 The Tantalum Authors
++ * Use of this source code is governed by a BSD-style license that can be
++ * found in the LICENSE file. */
++
++/* #css_wrapper_metadata_start
++ * #type=style-lit
++ * #import=../settings_shared_lit.css.js
++ * #import=chrome://resources/cr_elements/cr_shared_style_lit.css.js
++ * #include=cr-shared-style-lit settings-shared-lit
++ * #css_wrapper_metadata_end */
++
++/* Each group sits in its own rounded card inside the page card, so the page
++ * reads as a few calm blocks rather than one long list. */
++.group {
++  background: var(--color-sys-surface-container-low,
++                  var(--cr-card-background-color));
++  border-radius: 12px;
++  margin: 0 var(--cr-section-padding) 16px;
++  padding: 4px 0 8px;
++}
++
++.group h2 {
++  padding: 12px 16px 4px;
++}
++
++.intro {
++  margin-bottom: 8px;
++}
++
++.intro-text {
++  padding: 0 16px 8px;
++}
++
++.toggle-row {
++  align-items: center;
++  display: flex;
++  gap: 16px;
++  min-height: var(--cr-section-two-line-min-height);
++  padding: 0 16px;
++}
++
++.toggle-row + .toggle-row {
++  border-top: var(--cr-separator-line);
++}
++
++.toggle-row.nested {
++  padding-inline-start: 32px;
++}
++
++.label {
++  padding: var(--cr-section-vertical-padding) 0;
++}
++
++cr-expand-button.category {
++  --cr-expand-button-height: var(--cr-section-two-line-min-height);
++  border-top: var(--cr-separator-line);
++  padding: 0 16px;
++}
++
++.message {
++  gap: 12px;
++}
++
++.message cr-icon {
++  color: var(--cr-secondary-text-color);
++}
++
++.footer {
++  border-top: none;
++  justify-content: flex-end;
++}
+diff --git a/chrome/browser/resources/settings/tantalum_page/tantalum_page.html.ts b/chrome/browser/resources/settings/tantalum_page/tantalum_page.html.ts
+new file mode 100644
+--- /dev/null
++++ b/chrome/browser/resources/settings/tantalum_page/tantalum_page.html.ts
+@@ -0,0 +1,127 @@
++// Copyright 2026 The Tantalum Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++import {html} from '//resources/lit/v3_0/lit.rollup.js';
++
++import type {SettingsTantalumPageElement} from './tantalum_page.js';
++
++export function getHtml(this: SettingsTantalumPageElement) {
++  // clang-format off
++  return html`<!--_html_template_start_-->
++<settings-section page-title="$i18n{tantalumPageTitle}"
++    class="cr-centered-card-container">
++  <div class="cr-row first intro">
++    <div class="flex cr-padded-text">
++      <div>$i18n{tantalumIntro}</div>
++      <div class="secondary">$i18n{tantalumIntroSecondary}</div>
++    </div>
++    ${this.needsRelaunch_ ? html`
++      <cr-button id="relaunch" class="action-button"
++          @click="${this.onRelaunchClick_}">
++        $i18n{restart}
++      </cr-button>
++    ` : ''}
++  </div>
++  ${this.loadFailed_ ? html`
++    <div class="cr-row message" id="loadFailed">
++      <cr-icon icon="cr:error-outline"></cr-icon>
++      <div class="cr-padded-text">$i18n{tantalumLoadFailed}</div>
++    </div>
++  ` : ''}
++  ${this.saveError_ ? html`
++    <div class="cr-row message" id="saveError">
++      <cr-icon icon="cr:error-outline"></cr-icon>
++      <div class="cr-padded-text">${this.saveError_}</div>
++    </div>
++  ` : ''}
++  ${this.settings_ ? html`
++    ${this.settings_.warnings.map(w => html`
++      <div class="cr-row message">
++        <cr-icon icon="cr:warning"></cr-icon>
++        <div class="cr-padded-text secondary">${w}</div>
++      </div>
++    `)}
++
++    ${this.settings_.sections.map(section => html`
++      <div class="group" id="section-${section.id}">
++        <h2>${section.title}</h2>
++        ${section.features.map(f => html`
++          <div class="toggle-row">
++            <div class="flex label" id="label-${f.name}">
++              <div>${f.label}</div>
++              <div class="secondary">${f.summary}</div>
++            </div>
++            <cr-toggle .checked="${f.on}" data-name="${f.name}"
++                @change="${this.onFeatureChange_}"
++                aria-labelledby="label-${f.name}">
++            </cr-toggle>
++          </div>
++        `)}
++      </div>
++    `)}
++
++    <div class="group" id="blockLists">
++      <h2>$i18n{tantalumBlockListsTitle}</h2>
++      <div class="secondary intro-text">
++        ${this.blockListsSummary_()} $i18n{tantalumBlockListsSecondary}
++      </div>
++      ${this.settings_.filter_categories.map(c => html`
++        <cr-expand-button class="category" data-category="${c.id}"
++            ?expanded="${this.expanded_[c.id]}"
++            @expanded-changed="${this.onCategoryExpandedChanged_}">
++          <div>${c.title}</div>
++          <div class="secondary">${this.categorySummary_(c)}</div>
++        </cr-expand-button>
++        <cr-collapse ?opened="${this.expanded_[c.id]}">
++          ${c.lists.map(l => html`
++            <div class="toggle-row nested">
++              <div class="flex label" id="list-${l.id}">
++                <div>${l.name}</div>
++                <div class="secondary">${l.license}</div>
++              </div>
++              <cr-toggle .checked="${l.on}" data-id="${l.id}"
++                  @change="${this.onListChange_}"
++                  aria-labelledby="list-${l.id}">
++              </cr-toggle>
++            </div>
++          `)}
++        </cr-collapse>
++      `)}
++    </div>
++
++    <div class="group" id="moveIn">
++      <h2>$i18n{tantalumMoveInTitle}</h2>
++      <div class="secondary intro-text">$i18n{tantalumMoveInSecondary}</div>
++      ${this.offers_.length === 0 ? html`
++        <div class="toggle-row"><div class="secondary">
++          $i18n{tantalumMoveInNone}
++        </div></div>
++      ` : ''}
++      ${this.offers_.map(o => html`
++        <div class="toggle-row">
++          <div class="flex">${o.label}</div>
++          <cr-button data-id="${o.id}" ?disabled="${!!this.importing_}"
++              @click="${this.onImportClick_}">
++            ${this.importButtonLabel_(o.id)}
++          </cr-button>
++        </div>
++      `)}
++      ${this.importMessage_ ? html`
++        <div class="toggle-row" id="importMessage" role="status">
++          <div class="secondary">${this.importMessage_}</div>
++        </div>
++      ` : ''}
++    </div>
++
++    <div class="cr-row footer">
++      <cr-button id="resetAll" ?disabled="${this.onlyDefaults_()}"
++          @click="${this.onResetClick_}">
++        $i18n{tantalumResetAll}
++      </cr-button>
++    </div>
++  ` : ''}
++</settings-section>
++<!--_html_template_end_-->`;
++  // clang-format on
++}
+diff --git a/chrome/browser/resources/settings/tantalum_page/tantalum_page.ts b/chrome/browser/resources/settings/tantalum_page/tantalum_page.ts
+new file mode 100644
+--- /dev/null
++++ b/chrome/browser/resources/settings/tantalum_page/tantalum_page.ts
+@@ -0,0 +1,186 @@
++// Copyright 2026 The Tantalum Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++/**
++ * @fileoverview The Tantalum page: the choices only Tantalum has (its own
++ * features, the bundled block lists) and moving in from another browser.
++ * The launcher keeps these choices and applies them when Tantalum starts,
++ * so a change asks for a relaunch.
++ */
++
++import 'chrome://resources/cr_elements/cr_button/cr_button.js';
++import 'chrome://resources/cr_elements/cr_collapse/cr_collapse.js';
++import 'chrome://resources/cr_elements/cr_expand_button/cr_expand_button.js';
++import 'chrome://resources/cr_elements/cr_icon/cr_icon.js';
++import 'chrome://resources/cr_elements/cr_toggle/cr_toggle.js';
++import '../relaunch_confirmation_dialog.js';
++import '../settings_page/settings_section.js';
++
++import {CrLitElement} from 'chrome://resources/lit/v3_0/lit.rollup.js';
++
++import {loadTimeData} from '../i18n_setup.js';
++import {RelaunchMixinLit, RestartType} from '../relaunch_mixin_lit.js';
++import {getSearchManager} from '../search_settings.js';
++import type {SettingsPlugin} from '../settings_main/settings_plugin.js';
++
++import {getCss} from './tantalum_page.css.js';
++import {getHtml} from './tantalum_page.html.js';
++import {TantalumBrowserProxyImpl} from './tantalum_browser_proxy.js';
++import type {TantalumBrowserOffer, TantalumChanges, TantalumFilterCategory, TantalumSettings} from './tantalum_browser_proxy.js';
++
++const SettingsTantalumPageElementBase = RelaunchMixinLit(CrLitElement);
++
++export class SettingsTantalumPageElement extends
++    SettingsTantalumPageElementBase implements SettingsPlugin {
++  static get is() {
++    return 'settings-tantalum-page';
++  }
++
++  static override get styles() {
++    return getCss();
++  }
++
++  override render() {
++    return getHtml.bind(this)();
++  }
++
++  static override get properties() {
++    return {
++      settings_: {type: Object},
++      loadFailed_: {type: Boolean},
++      saveError_: {type: String},
++      needsRelaunch_: {type: Boolean},
++      expanded_: {type: Object},
++      offers_: {type: Array},
++      importing_: {type: String},
++      importMessage_: {type: String},
++    };
++  }
++
++  protected accessor settings_: TantalumSettings|null = null;
++  protected accessor loadFailed_: boolean = false;
++  protected accessor saveError_: string = '';
++  protected accessor needsRelaunch_: boolean = false;
++  protected accessor expanded_: {[category: string]: boolean} = {};
++  protected accessor offers_: TantalumBrowserOffer[] = [];
++  protected accessor importing_: string = '';
++  protected accessor importMessage_: string = '';
++
++  private browserProxy_ = TantalumBrowserProxyImpl.getInstance();
++
++  override connectedCallback() {
++    super.connectedCallback();
++    this.browserProxy_.getSettings().then(
++        s => this.settings_ = s, () => this.loadFailed_ = true);
++    this.browserProxy_.listBrowsers().then(
++        offers => this.offers_ = offers, () => this.offers_ = []);
++  }
++
++  private async apply_(changes: TantalumChanges) {
++    this.saveError_ = '';
++    try {
++      this.settings_ = await this.browserProxy_.setSettings(changes);
++      this.needsRelaunch_ = true;
++    } catch {
++      this.saveError_ = loadTimeData.getString('tantalumSaveFailed');
++      // Show what is really saved, not what the switch was flipped to.
++      this.settings_ = await this.browserProxy_.getSettings();
++    }
++  }
++
++  protected onFeatureChange_(e: Event) {
++    const toggle = e.target as HTMLElement & {checked: boolean};
++    const name = toggle.dataset['name']!;
++    this.apply_({features: {[name]: toggle.checked}});
++  }
++
++  protected onListChange_(e: Event) {
++    const toggle = e.target as HTMLElement & {checked: boolean};
++    const id = toggle.dataset['id']!;
++    this.apply_({filter_lists: {[id]: toggle.checked}});
++  }
++
++  protected onCategoryExpandedChanged_(e: CustomEvent<{value: boolean}>) {
++    const id = (e.target as HTMLElement).dataset['category']!;
++    this.expanded_ = {...this.expanded_, [id]: e.detail.value};
++  }
++
++  protected onlyDefaults_(): boolean {
++    const s = this.settings_;
++    return !s ||
++        (s.sections.every(sec => sec.features.every(f => !f.changed)) &&
++         s.filter_categories.every(c => c.lists.every(l => l.on === l.default)));
++  }
++
++  protected onResetClick_() {
++    const s = this.settings_;
++    if (!s) {
++      return;
++    }
++    const changes: TantalumChanges = {features: {}, filter_lists: {}};
++    for (const sec of s.sections) {
++      for (const f of sec.features) {
++        changes.features![f.name] = null;
++      }
++    }
++    for (const c of s.filter_categories) {
++      for (const l of c.lists) {
++        changes.filter_lists![l.id] = null;
++      }
++    }
++    this.apply_(changes);
++  }
++
++  protected onRelaunchClick_() {
++    this.performRestart(RestartType.RESTART);
++  }
++
++  protected categorySummary_(c: TantalumFilterCategory): string {
++    const on = c.lists.filter(l => l.on).length;
++    return loadTimeData.getStringF(
++        'tantalumCategorySummary', on, c.lists.length);
++  }
++
++  protected blockListsSummary_(): string {
++    const s = this.settings_!;
++    return loadTimeData.getStringF(
++        'tantalumBlockListsSummary', s.filters_on, s.filters_total);
++  }
++
++  protected importButtonLabel_(id: string): string {
++    return loadTimeData.getString(
++        this.importing_ === id ? 'tantalumImporting' : 'tantalumImportButton');
++  }
++
++  protected async onImportClick_(e: Event) {
++    const id = (e.target as HTMLElement).dataset['id']!;
++    const offer = this.offers_.find(o => o.id === id);
++    this.importing_ = id;
++    this.importMessage_ = '';
++    try {
++      const r = await this.browserProxy_.importFrom(id);
++      this.importMessage_ = r.ok ?
++          loadTimeData.getStringF(
++              'tantalumImportDone', r.links, offer?.label ?? '') :
++          loadTimeData.getString('tantalumImportFailed');
++    } catch {
++      this.importMessage_ = loadTimeData.getString('tantalumImportFailed');
++    }
++    this.importing_ = '';
++  }
++
++  async searchContents(query: string) {
++    const searchRequest = await getSearchManager().search(query, this);
++    return searchRequest.getSearchResult();
++  }
++}
++
++declare global {
++  interface HTMLElementTagNameMap {
++    'settings-tantalum-page': SettingsTantalumPageElement;
++  }
++}
++
++customElements.define(
++    SettingsTantalumPageElement.is, SettingsTantalumPageElement);
+diff --git a/chrome/browser/ui/webui/settings/BUILD.gn b/chrome/browser/ui/webui/settings/BUILD.gn
+--- a/chrome/browser/ui/webui/settings/BUILD.gn
++++ b/chrome/browser/ui/webui/settings/BUILD.gn
+@@ -142,7 +142,10 @@
+   }
+ 
+   if (is_mac) {
+-    sources += [ "mac_system_settings_handler.h" ]
++    sources += [
++      "mac_system_settings_handler.h",
++      "tantalum_handler.h",
++    ]
+   }
+ 
+   if (is_chromeos) {
+@@ -393,6 +396,7 @@
+     sources += [
+       "mac_system_settings_handler.cc",
+       "settings_utils_mac.mm",
++      "tantalum_handler.mm",
+     ]
+   }
+ 
+diff --git a/chrome/browser/ui/webui/settings/settings_ui.cc b/chrome/browser/ui/webui/settings/settings_ui.cc
+--- a/chrome/browser/ui/webui/settings/settings_ui.cc
++++ b/chrome/browser/ui/webui/settings/settings_ui.cc
+@@ -216,6 +216,7 @@
+ 
+ #if BUILDFLAG(IS_MAC)
+ #include "chrome/browser/ui/webui/settings/mac_system_settings_handler.h"
++#include "chrome/browser/ui/webui/settings/tantalum_handler.h"
+ #endif
+ 
+ #if BUILDFLAG(IS_WIN)
+@@ -338,6 +339,9 @@
+ 
+ #if BUILDFLAG(IS_MAC)
+   AddSettingsPageUIHandler(std::make_unique<MacSystemSettingsHandler>());
++  // Tantalum: the page for choices only Tantalum has.
++  AddSettingsPageUIHandler(std::make_unique<TantalumHandler>());
++  TantalumHandler::AddStrings(html_source);
+ #endif
+ 
+   if (features::IsSettingsSearch2026Enabled()) {
+diff --git a/chrome/browser/ui/webui/settings/tantalum_handler.h b/chrome/browser/ui/webui/settings/tantalum_handler.h
+new file mode 100644
+--- /dev/null
++++ b/chrome/browser/ui/webui/settings/tantalum_handler.h
+@@ -0,0 +1,95 @@
++// Copyright 2026 The Tantalum Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++#ifndef CHROME_BROWSER_UI_WEBUI_SETTINGS_TANTALUM_HANDLER_H_
++#define CHROME_BROWSER_UI_WEBUI_SETTINGS_TANTALUM_HANDLER_H_
++
++#include <optional>
++#include <set>
++#include <string>
++#include <vector>
++
++#include "base/files/file_path.h"
++#include "base/memory/raw_ptr.h"
++#include "base/memory/weak_ptr.h"
++#include "base/values.h"
++#include "chrome/browser/importer/importer_progress_observer.h"
++#include "chrome/browser/ui/webui/settings/settings_page_ui_handler.h"
++
++class ExternalProcessImporterHost;
++
++namespace content {
++class WebUIDataSource;
++}
++
++namespace settings {
++
++// Backs the Tantalum page of Settings. The choices it shows are kept by
++// Tantalum's launcher (the app bundle's main executable), which applies them
++// when Tantalum starts; this handler runs the launcher's
++// --tantalum-settings and --tantalum-import modes off the UI thread and
++// passes their JSON to the page. Moving in from another browser has the
++// launcher write a private bookmarks file, which Chromium's own importer then
++// reads; the file is deleted once the import ends.
++class TantalumHandler : public SettingsPageUIHandler,
++                        public importer::ImporterProgressObserver {
++ public:
++  TantalumHandler();
++  TantalumHandler(const TantalumHandler&) = delete;
++  TantalumHandler& operator=(const TantalumHandler&) = delete;
++  ~TantalumHandler() override;
++
++  // The page's strings. English only: Tantalum has no translations of its
++  // own yet.
++  static void AddStrings(content::WebUIDataSource* source);
++
++  // SettingsPageUIHandler:
++  void RegisterMessages() override;
++  void OnJavascriptAllowed() override {}
++  void OnJavascriptDisallowed() override;
++
++ private:
++  using LauncherResult = std::optional<base::Value>;
++
++  void HandleGetSettings(const base::ListValue& args);
++  void HandleSetSettings(const base::ListValue& args);
++  void HandleListBrowsers(const base::ListValue& args);
++  void HandleImport(const base::ListValue& args);
++
++  void ResolveOrReject(const std::string& callback_id, LauncherResult result);
++  void OnBrowsersListed(const std::string& callback_id, LauncherResult result);
++  // A bookmarks file the launcher wrote, in a new private folder.
++  struct Exported {
++    // Empty if no folder could be made.
++    base::FilePath file;
++    // What the file holds, as counts; nullopt if the launcher failed.
++    std::optional<base::Value> counts;
++  };
++  static Exported ExportBookmarks(const base::FilePath& profile_dir,
++                                  const std::string& id);
++  void OnExported(Exported exported);
++  void FinishImport(bool ok);
++
++  // importer::ImporterProgressObserver:
++  void ImportStarted() override {}
++  void ImportItemStarted(user_data_importer::ImportItem item) override {}
++  void ImportItemEnded(user_data_importer::ImportItem item) override;
++  void ImportEnded() override;
++
++  // Offer ids the page was last shown; an import must name one of them.
++  std::set<std::string> offered_;
++
++  // The import under way, if any. The host deletes itself when done.
++  raw_ptr<ExternalProcessImporterHost> importer_host_ = nullptr;
++  std::string import_callback_id_;
++  base::FilePath import_file_;
++  base::DictValue import_counts_;
++  bool import_did_succeed_ = false;
++
++  base::WeakPtrFactory<TantalumHandler> weak_factory_{this};
++};
++
++}  // namespace settings
++
++#endif  // CHROME_BROWSER_UI_WEBUI_SETTINGS_TANTALUM_HANDLER_H_
+diff --git a/chrome/browser/ui/webui/settings/tantalum_handler.mm b/chrome/browser/ui/webui/settings/tantalum_handler.mm
+new file mode 100644
+--- /dev/null
++++ b/chrome/browser/ui/webui/settings/tantalum_handler.mm
+@@ -0,0 +1,319 @@
++// Copyright 2026 The Tantalum Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++#include "chrome/browser/ui/webui/settings/tantalum_handler.h"
++
++#import <Foundation/Foundation.h>
++
++#include <utility>
++
++#include "base/apple/bundle_locations.h"
++#include "base/apple/foundation_util.h"
++#include "base/base_paths.h"
++#include "base/files/file_util.h"
++#include "base/functional/bind.h"
++#include "base/json/json_reader.h"
++#include "base/json/json_writer.h"
++#include "base/path_service.h"
++#include "base/process/launch.h"
++#include "base/strings/sys_string_conversions.h"
++#include "base/task/thread_pool.h"
++#include "chrome/browser/importer/external_process_importer_host.h"
++#include "chrome/browser/importer/profile_writer.h"
++#include "chrome/browser/profiles/profile.h"
++#include "components/user_data_importer/common/importer_data_types.h"
++#include "content/public/browser/web_ui.h"
++#include "content/public/browser/web_ui_data_source.h"
++
++namespace settings {
++
++namespace {
++
++// Longest offer id the page may send back; the launcher's own ids are short.
++constexpr size_t kMaxOfferIdLength = 256;
++
++constexpr base::TaskTraits kLauncherTaskTraits = {
++    base::MayBlock(), base::TaskPriority::USER_VISIBLE,
++    base::TaskShutdownBehavior::SKIP_ON_SHUTDOWN};
++
++// The app bundle's main executable, Tantalum's launcher: the bundle's
++// CFBundleExecutable, under Contents/MacOS. NSBundle's executablePath can't
++// be used: in the running browser it names the browser binary, and running
++// that with the launcher's arguments starts a second browser on the
++// default profile. For the same reason the browser's own binary is never
++// returned.
++std::optional<base::FilePath> LauncherPath() {
++  NSBundle* const bundle = base::apple::OuterBundle();
++  NSString* const name = base::apple::ObjCCast<NSString>(
++      [bundle objectForInfoDictionaryKey:@"CFBundleExecutable"]);
++  if (!name.length || [name containsString:@"/"]) {
++    return std::nullopt;
++  }
++  const base::FilePath path = base::apple::NSStringToFilePath(bundle.bundlePath)
++                                  .Append("Contents")
++                                  .Append("MacOS")
++                                  .Append(base::SysNSStringToUTF8(name));
++  base::FilePath self;
++  if (!base::PathService::Get(base::FILE_EXE, &self) || path == self) {
++    return std::nullopt;
++  }
++  return path;
++}
++
++// Runs the launcher with `args` and parses what it prints. The launcher
++// prints JSON on success and exits non-zero, with nothing on standard
++// output, on failure.
++std::optional<base::Value> RunLauncher(std::vector<std::string> args) {
++  const std::optional<base::FilePath> launcher = LauncherPath();
++  if (!launcher) {
++    return std::nullopt;
++  }
++  std::vector<std::string> argv{launcher->value()};
++  argv.insert(argv.end(), std::make_move_iterator(args.begin()),
++              std::make_move_iterator(args.end()));
++  std::string output;
++  if (!base::GetAppOutput(argv, &output)) {
++    return std::nullopt;
++  }
++  return base::JSONReader::Read(output, base::JSON_PARSE_RFC);
++}
++
++}  // namespace
++
++// static
++TantalumHandler::Exported TantalumHandler::ExportBookmarks(
++    const base::FilePath& profile_dir,
++    const std::string& id) {
++  // A new private folder (mkdtemp, mode 0700) each time; the launcher
++  // creates the file in it itself, mode 0600, and never over an existing one.
++  base::FilePath dir;
++  if (!base::CreateTemporaryDirInDir(profile_dir, "Tantalum Import ", &dir)) {
++    return {};
++  }
++  base::FilePath file = dir.Append("bookmarks.html");
++  return {file, RunLauncher({"--tantalum-import=" + id, file.value()})};
++}
++
++TantalumHandler::TantalumHandler() = default;
++
++TantalumHandler::~TantalumHandler() {
++  if (importer_host_) {
++    importer_host_->set_observer(nullptr);
++  }
++  if (!import_file_.empty()) {
++    base::ThreadPool::PostTask(
++        FROM_HERE, kLauncherTaskTraits,
++        base::GetDeletePathRecursivelyCallback(import_file_.DirName()));
++  }
++}
++
++// static
++void TantalumHandler::AddStrings(content::WebUIDataSource* source) {
++  static constexpr struct {
++    const char* name;
++    const char16_t* value;
++  } kStrings[] = {
++      {"tantalumPageTitle", u"Tantalum"},
++      {"tantalumIntro", u"Choices only Tantalum has"},
++      {"tantalumIntroSecondary",
++       u"Changes take effect the next time Tantalum starts."},
++      {"tantalumLoadFailed",
++       u"Tantalum couldn't read its settings. Try relaunching Tantalum."},
++      {"tantalumSaveFailed", u"That change couldn't be saved."},
++      {"tantalumBlockListsTitle", u"Ad and tracker blocking"},
++      {"tantalumBlockListsSummary", u"$1 of $2 block lists on."},
++      {"tantalumBlockListsSecondary",
++       u"Lists are built into Tantalum and need no downloads."},
++      {"tantalumCategorySummary", u"$1 of $2 on"},
++      {"tantalumMoveInTitle", u"Move in from another browser"},
++      {"tantalumMoveInSecondary",
++       u"Brings bookmarks, pinned tabs and open tabs across as bookmarks. "
++       u"Passwords, cookies and history stay where they are."},
++      {"tantalumMoveInNone", u"No other browsers found on this Mac."},
++      {"tantalumImportButton", u"Import"},
++      {"tantalumImporting", u"Importing…"},
++      {"tantalumImportDone", u"Imported $1 bookmarks from $2."},
++      {"tantalumImportFailed", u"The import didn't finish."},
++      {"tantalumResetAll", u"Reset to defaults"},
++  };
++  for (const auto& s : kStrings) {
++    source->AddString(s.name, s.value);
++  }
++}
++
++void TantalumHandler::RegisterMessages() {
++  web_ui()->RegisterMessageCallback(
++      "tantalumGetSettings",
++      base::BindRepeating(&TantalumHandler::HandleGetSettings,
++                          base::Unretained(this)));
++  web_ui()->RegisterMessageCallback(
++      "tantalumSetSettings",
++      base::BindRepeating(&TantalumHandler::HandleSetSettings,
++                          base::Unretained(this)));
++  web_ui()->RegisterMessageCallback(
++      "tantalumListBrowsers",
++      base::BindRepeating(&TantalumHandler::HandleListBrowsers,
++                          base::Unretained(this)));
++  web_ui()->RegisterMessageCallback(
++      "tantalumImport", base::BindRepeating(&TantalumHandler::HandleImport,
++                                            base::Unretained(this)));
++}
++
++void TantalumHandler::OnJavascriptDisallowed() {
++  weak_factory_.InvalidateWeakPtrs();
++  if (importer_host_) {
++    importer_host_->set_observer(nullptr);
++    importer_host_ = nullptr;
++  }
++  import_callback_id_.clear();
++}
++
++void TantalumHandler::HandleGetSettings(const base::ListValue& args) {
++  AllowJavascript();
++  base::ThreadPool::PostTaskAndReplyWithResult(
++      FROM_HERE, kLauncherTaskTraits,
++      base::BindOnce(&RunLauncher,
++                     std::vector<std::string>{"--tantalum-settings=get"}),
++      base::BindOnce(&TantalumHandler::ResolveOrReject,
++                     weak_factory_.GetWeakPtr(), args[0].GetString()));
++}
++
++void TantalumHandler::HandleSetSettings(const base::ListValue& args) {
++  AllowJavascript();
++  const std::string& callback_id = args[0].GetString();
++  // Re-encode what the page sent, so only well-formed JSON reaches the
++  // launcher, which checks every name and value itself.
++  std::optional<base::Value> changes =
++      args.size() > 1 && args[1].is_string()
++          ? base::JSONReader::Read(args[1].GetString(), base::JSON_PARSE_RFC)
++          : std::nullopt;
++  std::optional<std::string> json =
++      changes && changes->is_dict() ? base::WriteJson(*changes) : std::nullopt;
++  if (!json) {
++    RejectJavascriptCallback(base::Value(callback_id), base::Value());
++    return;
++  }
++  base::ThreadPool::PostTaskAndReplyWithResult(
++      FROM_HERE, kLauncherTaskTraits,
++      base::BindOnce(&RunLauncher, std::vector<std::string>{
++                                       "--tantalum-settings=set", *json}),
++      base::BindOnce(&TantalumHandler::ResolveOrReject,
++                     weak_factory_.GetWeakPtr(), callback_id));
++}
++
++void TantalumHandler::ResolveOrReject(const std::string& callback_id,
++                                      LauncherResult result) {
++  if (result && result->is_dict()) {
++    ResolveJavascriptCallback(base::Value(callback_id), *result);
++  } else {
++    RejectJavascriptCallback(base::Value(callback_id), base::Value());
++  }
++}
++
++void TantalumHandler::HandleListBrowsers(const base::ListValue& args) {
++  AllowJavascript();
++  base::ThreadPool::PostTaskAndReplyWithResult(
++      FROM_HERE, kLauncherTaskTraits,
++      base::BindOnce(&RunLauncher,
++                     std::vector<std::string>{"--tantalum-import=list"}),
++      base::BindOnce(&TantalumHandler::OnBrowsersListed,
++                     weak_factory_.GetWeakPtr(), args[0].GetString()));
++}
++
++void TantalumHandler::OnBrowsersListed(const std::string& callback_id,
++                                       LauncherResult result) {
++  base::ListValue offers;
++  offered_.clear();
++  const base::ListValue* list =
++      result && result->is_dict() ? result->GetDict().FindList("offers")
++                                  : nullptr;
++  if (list) {
++    for (const base::Value& offer : *list) {
++      const std::string* id =
++          offer.is_dict() ? offer.GetDict().FindString("id") : nullptr;
++      const std::string* label =
++          offer.is_dict() ? offer.GetDict().FindString("label") : nullptr;
++      if (!id || !label || id->size() > kMaxOfferIdLength) {
++        continue;
++      }
++      offered_.insert(*id);
++      offers.Append(base::DictValue().Set("id", *id).Set("label", *label));
++    }
++  }
++  ResolveJavascriptCallback(base::Value(callback_id), offers);
++}
++
++void TantalumHandler::HandleImport(const base::ListValue& args) {
++  AllowJavascript();
++  const std::string& callback_id = args[0].GetString();
++  const std::string* id =
++      args.size() > 1 && args[1].is_string() ? &args[1].GetString() : nullptr;
++  // One import at a time, and only of a browser the page was offered.
++  if (!id || !offered_.contains(*id) || !import_callback_id_.empty()) {
++    RejectJavascriptCallback(base::Value(callback_id), base::Value());
++    return;
++  }
++  import_callback_id_ = callback_id;
++  base::ThreadPool::PostTaskAndReplyWithResult(
++      FROM_HERE, kLauncherTaskTraits,
++      base::BindOnce(&TantalumHandler::ExportBookmarks,
++                     Profile::FromWebUI(web_ui())->GetPath(), *id),
++      base::BindOnce(&TantalumHandler::OnExported,
++                     weak_factory_.GetWeakPtr()));
++}
++
++void TantalumHandler::OnExported(Exported exported) {
++  import_file_ = exported.file;
++  if (exported.file.empty() || !exported.counts ||
++      !exported.counts->is_dict()) {
++    FinishImport(false);
++    return;
++  }
++  const base::FilePath& file = exported.file;
++  import_counts_ = exported.counts->GetDict().Clone();
++  import_did_succeed_ = false;
++
++  user_data_importer::SourceProfile source;
++  source.importer_type = user_data_importer::TYPE_BOOKMARKS_FILE;
++  source.source_path = file;
++  Profile* profile = Profile::FromWebUI(web_ui());
++  importer_host_ = new ExternalProcessImporterHost();
++  importer_host_->set_observer(this);
++  importer_host_->StartImportSettings(source, profile,
++                                      user_data_importer::FAVORITES,
++                                      new ProfileWriter(profile));
++}
++
++void TantalumHandler::ImportItemEnded(user_data_importer::ImportItem item) {
++  import_did_succeed_ = true;
++}
++
++void TantalumHandler::ImportEnded() {
++  importer_host_->set_observer(nullptr);
++  importer_host_ = nullptr;
++  FinishImport(import_did_succeed_);
++}
++
++void TantalumHandler::FinishImport(bool ok) {
++  // The bookmarks file lists the other browser's bookmarks and tabs; it
++  // has done its job, so it goes now.
++  if (!import_file_.empty()) {
++    base::ThreadPool::PostTask(
++        FROM_HERE, kLauncherTaskTraits,
++        base::GetDeletePathRecursivelyCallback(import_file_.DirName()));
++    import_file_.clear();
++  }
++  std::string callback_id = std::exchange(import_callback_id_, std::string());
++  if (callback_id.empty()) {
++    return;
++  }
++  ResolveJavascriptCallback(
++      base::Value(callback_id),
++      base::DictValue()
++          .Set("ok", ok)
++          .Set("links", import_counts_.FindInt("links").value_or(0))
++          .Set("folders", import_counts_.FindInt("folders").value_or(0)));
++}
++
++}  // namespace settings

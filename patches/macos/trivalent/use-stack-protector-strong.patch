@@ -1,0 +1,51 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+
+Use the strong stack protector in release builds on macOS.
+
+Upstream compiles Apple release builds with plain -fstack-protector, which
+puts a canary only in functions with character arrays of 8 bytes or more,
+and keeps -fstack-protector-strong for debug builds because it makes the
+binary larger. The strong variant also guards functions with any local
+array and functions that take the address of a local, so more stack
+buffer overflows hit a canary before they reach a return address.
+
+Vanadium makes the same change (0010-switch-to-fstack-protector-strong),
+but its patch edits the Linux and Android branch, which macOS never takes.
+
+Cost: a larger binary and a little speed, unmeasured until the first build.
+
+macOS build only: patches/macos/ is applied by tantalum-build and never by
+the Linux RPM.
+---
+diff --git a/build/config/compiler/BUILD.gn b/build/config/compiler/BUILD.gn
+index 8c3aaebd9c..cfd6bc5a56 100644
+--- a/build/config/compiler/BUILD.gn
++++ b/build/config/compiler/BUILD.gn
+@@ -459,13 +459,10 @@ config("compiler") {
+       ldflags += scs_parameters
+     } else {
+       if (is_apple) {
+-        # The strong variant of the stack protector significantly increases
+-        # binary size, so only enable it in debug mode.
+-        if (is_debug) {
+-          cflags += [ "-fstack-protector-strong" ]
+-        } else {
+-          cflags += [ "-fstack-protector" ]
+-        }
++        # Tantalum: the strong variant in every build. Upstream keeps it to
++        # debug builds because it grows the binary; it also guards functions
++        # with local arrays of any size or whose address is taken.
++        cflags += [ "-fstack-protector-strong" ]
+       } else if (is_chromeos) {
+         cflags += [ "-fstack-protector-strong" ]
+       } else if (is_posix || is_fuchsia) {

@@ -1,0 +1,497 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+
+More commands, each in a Mac menu and so in the command bar:
+
+- Tab > Tidy Pinned Tabs closes pinned tabs showing the same page as
+  another pinned tab (the active copy stays; copies playing sound, being
+  captured or in picture-in-picture stay too) and moves pinned tabs from one
+  site next to each other. tantalum_tab_tidy.h decides.
+- History > Clear Recently Closed empties the Recently Closed list.
+- Tab > Go to Other Side of Split and Swap Sides of Split, for the split
+  view the active tab is in.
+- File > Capture Area turns on Chromium's own region screenshot
+  (DesktopScreenshots); File > Copy Visible Page as Image copies what the
+  page shows. Both stay on the Mac.
+- Help > Report a Problem opens a new issue on Tantalum's project page with
+  the browser and macOS versions filled in, and Help > Copy Diagnostics
+  copies the same two lines. Nothing is sent until the user submits the
+  issue.
+
+macOS build only: patches/macos/ is applied by tantalum-build and never by
+the Linux RPM.
+---
+diff --git a/chrome/app/chrome_command_ids.h b/chrome/app/chrome_command_ids.h
+--- a/chrome/app/chrome_command_ids.h
++++ b/chrome/app/chrome_command_ids.h
+@@ -78,6 +78,17 @@
+ #define IDC_TANTALUM_SLEEP_TABS         34090
+ // Tantalum: open a little window: one page, no tab strip (File menu).
+ #define IDC_TANTALUM_NEW_LITTLE_WINDOW  34068
++// Tantalum: more commands: tidy the pinned tabs (Tab menu), clear
++// Recently Closed (History menu), the two sides of a split view (Tab menu),
++// copy the visible page as an image (File menu), and copy diagnostics or
++// report a problem (Help menu).
++#define IDC_TANTALUM_TIDY_PINS          34091
++#define IDC_TANTALUM_CLEAR_RECENTLY_CLOSED 34092
++#define IDC_TANTALUM_FOCUS_OTHER_SPLIT_PANE 34093
++#define IDC_TANTALUM_SWAP_SPLIT_PANES   34094
++#define IDC_TANTALUM_CAPTURE_VISIBLE_PAGE 34095
++#define IDC_TANTALUM_COPY_DIAGNOSTICS   34096
++#define IDC_TANTALUM_REPORT_PROBLEM     34097
+ #define IDC_SEARCH                      34035
+ #define IDC_MINIMIZE_WINDOW             34046
+ #define IDC_MAXIMIZE_WINDOW             34047
+diff --git a/chrome/app/generated_resources.grd b/chrome/app/generated_resources.grd
+--- a/chrome/app/generated_resources.grd
++++ b/chrome/app/generated_resources.grd
+@@ -15079,6 +15079,30 @@
+         <message name="IDS_TANTALUM_SLEEP_TABS_MAC" desc="In Title Case: The Mac Tab menu item that puts the selected tabs to sleep, unloading them to free memory until they are shown again.">
+           Sleep Tab
+         </message>
++        <message name="IDS_TANTALUM_TIDY_PINS_MAC" desc="In Title Case: The Mac Tab menu item that closes pinned tabs showing the same page as another pinned tab and puts pinned tabs from one site next to each other.">
++          Tidy Pinned Tabs
++        </message>
++        <message name="IDS_TANTALUM_CLEAR_RECENTLY_CLOSED_MAC" desc="In Title Case: The Mac History menu item that empties the list of recently closed tabs and windows.">
++          Clear Recently Closed
++        </message>
++        <message name="IDS_TANTALUM_FOCUS_OTHER_SPLIT_PANE_MAC" desc="In Title Case: The Mac Tab menu item that moves to the other page of the split view the current tab is in.">
++          Go to Other Side of Split
++        </message>
++        <message name="IDS_TANTALUM_SWAP_SPLIT_PANES_MAC" desc="In Title Case: The Mac Tab menu item that swaps the left and right pages of the split view the current tab is in.">
++          Swap Sides of Split
++        </message>
++        <message name="IDS_TANTALUM_CAPTURE_AREA_MAC" desc="In Title Case: The Mac File menu item that lets the user drag out part of the page and copy it as an image.">
++          Capture Area...
++        </message>
++        <message name="IDS_TANTALUM_CAPTURE_VISIBLE_PAGE_MAC" desc="In Title Case: The Mac File menu item that copies the visible part of the page to the clipboard as an image.">
++          Copy Visible Page as Image
++        </message>
++        <message name="IDS_TANTALUM_COPY_DIAGNOSTICS_MAC" desc="In Title Case: The Mac Help menu item that copies the browser's version and the system's version to the clipboard, for a bug report.">
++          Copy Diagnostics
++        </message>
++        <message name="IDS_TANTALUM_REPORT_PROBLEM_MAC" desc="In Title Case: The Mac Help menu item that opens a new bug report on the browser's project page, with the browser and system versions filled in.">
++          Report a Problem...
++        </message>
+         <message name="IDS_TANTALUM_KEEP_WINDOW_ON_TOP_MAC" desc="In Title Case: The Mac Window menu item, with a check mark, that keeps this window above the windows of other apps.">
+           Keep Window on Top
+         </message>
+diff --git a/chrome/browser/autocomplete/chrome_autocomplete_provider_client.cc b/chrome/browser/autocomplete/chrome_autocomplete_provider_client.cc
+--- a/chrome/browser/autocomplete/chrome_autocomplete_provider_client.cc
++++ b/chrome/browser/autocomplete/chrome_autocomplete_provider_client.cc
+@@ -984,6 +984,15 @@
+     {IDC_TANTALUM_SORT_TABS_BY_TITLE, IDS_TANTALUM_SORT_TABS_BY_TITLE_MAC},
+     {IDC_TANTALUM_GROUP_TABS_BY_SITE, IDS_TANTALUM_GROUP_TABS_BY_SITE_MAC},
+     {IDC_TANTALUM_SLEEP_TABS, IDS_TANTALUM_SLEEP_TABS_MAC},
++    {IDC_TANTALUM_TIDY_PINS, IDS_TANTALUM_TIDY_PINS_MAC},
++    {IDC_TANTALUM_CLEAR_RECENTLY_CLOSED, IDS_TANTALUM_CLEAR_RECENTLY_CLOSED_MAC},
++    {IDC_TANTALUM_FOCUS_OTHER_SPLIT_PANE,
++     IDS_TANTALUM_FOCUS_OTHER_SPLIT_PANE_MAC},
++    {IDC_TANTALUM_SWAP_SPLIT_PANES, IDS_TANTALUM_SWAP_SPLIT_PANES_MAC},
++    {IDC_SHARING_HUB_SCREENSHOT, IDS_TANTALUM_CAPTURE_AREA_MAC},
++    {IDC_TANTALUM_CAPTURE_VISIBLE_PAGE, IDS_TANTALUM_CAPTURE_VISIBLE_PAGE_MAC},
++    {IDC_TANTALUM_COPY_DIAGNOSTICS, IDS_TANTALUM_COPY_DIAGNOSTICS_MAC},
++    {IDC_TANTALUM_REPORT_PROBLEM, IDS_TANTALUM_REPORT_PROBLEM_MAC},
+     {IDC_TANTALUM_COPY_TAB_ADDRESSES, IDS_TANTALUM_COPY_TAB_ADDRESSES_MAC},
+     {IDC_TANTALUM_COPY_TAB_ADDRESSES_AS_MARKDOWN,
+      IDS_TANTALUM_COPY_TAB_ADDRESSES_AS_MARKDOWN_MAC},
+diff --git a/chrome/browser/sharing_hub/sharing_hub_features.cc b/chrome/browser/sharing_hub/sharing_hub_features.cc
+--- a/chrome/browser/sharing_hub/sharing_hub_features.cc
++++ b/chrome/browser/sharing_hub/sharing_hub_features.cc
+@@ -66,7 +66,9 @@
+ #endif
+ }
+ 
+-BASE_FEATURE(kDesktopScreenshots, base::FEATURE_DISABLED_BY_DEFAULT);
++// Tantalum: on, so File > Capture Area works; the capture stays on the Mac
++// (copied, or saved where the user chooses).
++BASE_FEATURE(kDesktopScreenshots, base::FEATURE_ENABLED_BY_DEFAULT);
+ 
+ #if !BUILDFLAG(IS_ANDROID) && !BUILDFLAG(IS_CHROMEOS)
+ void RegisterProfilePrefs(PrefRegistrySimple* registry) {
+diff --git a/chrome/browser/ui/actions/chrome_action_id.h b/chrome/browser/ui/actions/chrome_action_id.h
+--- a/chrome/browser/ui/actions/chrome_action_id.h
++++ b/chrome/browser/ui/actions/chrome_action_id.h
+@@ -385,6 +385,13 @@
+   E(kActionTantalumKeepWindowOnTop, IDC_TANTALUM_KEEP_WINDOW_ON_TOP) \
+   E(kActionTantalumSleepTabs, IDC_TANTALUM_SLEEP_TABS) \
+   E(kActionTantalumNewLittleWindow, IDC_TANTALUM_NEW_LITTLE_WINDOW) \
++  E(kActionTantalumTidyPins, IDC_TANTALUM_TIDY_PINS) \
++  E(kActionTantalumClearRecentlyClosed, IDC_TANTALUM_CLEAR_RECENTLY_CLOSED) \
++  E(kActionTantalumFocusOtherSplitPane, IDC_TANTALUM_FOCUS_OTHER_SPLIT_PANE) \
++  E(kActionTantalumSwapSplitPanes, IDC_TANTALUM_SWAP_SPLIT_PANES) \
++  E(kActionTantalumCaptureVisiblePage, IDC_TANTALUM_CAPTURE_VISIBLE_PAGE) \
++  E(kActionTantalumCopyDiagnostics, IDC_TANTALUM_COPY_DIAGNOSTICS) \
++  E(kActionTantalumReportProblem, IDC_TANTALUM_REPORT_PROBLEM) \
+   E(kActionShowTranslate, IDC_SHOW_TRANSLATE) \
+   E(kActionSendTabToSelf, IDC_SEND_TAB_TO_SELF) \
+   E(kActionQrCodeGenerator, IDC_QRCODE_GENERATOR) \
+diff --git a/chrome/browser/ui/browser_actions.cc b/chrome/browser/ui/browser_actions.cc
+--- a/chrome/browser/ui/browser_actions.cc
++++ b/chrome/browser/ui/browser_actions.cc
+@@ -466,6 +466,13 @@
+            {kActionTantalumKeepWindowOnTop, IDC_TANTALUM_KEEP_WINDOW_ON_TOP},
+            {kActionTantalumSleepTabs, IDC_TANTALUM_SLEEP_TABS},
+            {kActionTantalumNewLittleWindow, IDC_TANTALUM_NEW_LITTLE_WINDOW},
++           {kActionTantalumTidyPins, IDC_TANTALUM_TIDY_PINS},
++           {kActionTantalumClearRecentlyClosed, IDC_TANTALUM_CLEAR_RECENTLY_CLOSED},
++           {kActionTantalumFocusOtherSplitPane, IDC_TANTALUM_FOCUS_OTHER_SPLIT_PANE},
++           {kActionTantalumSwapSplitPanes, IDC_TANTALUM_SWAP_SPLIT_PANES},
++           {kActionTantalumCaptureVisiblePage, IDC_TANTALUM_CAPTURE_VISIBLE_PAGE},
++           {kActionTantalumCopyDiagnostics, IDC_TANTALUM_COPY_DIAGNOSTICS},
++           {kActionTantalumReportProblem, IDC_TANTALUM_REPORT_PROBLEM},
+   };
+   for (const auto& [action_id, command_id] : kCommands) {
+     root_action_item_->AddChild(
+diff --git a/chrome/browser/ui/browser_command_controller.cc b/chrome/browser/ui/browser_command_controller.cc
+--- a/chrome/browser/ui/browser_command_controller.cc
++++ b/chrome/browser/ui/browser_command_controller.cc
+@@ -923,6 +923,27 @@
+     case IDC_TANTALUM_SLEEP_TABS:
+       SleepSelectedTabs(browser_);
+       break;
++    case IDC_TANTALUM_TIDY_PINS:
++      TidyPinnedTabs(browser_);
++      break;
++    case IDC_TANTALUM_CLEAR_RECENTLY_CLOSED:
++      ClearRecentlyClosed(browser_);
++      break;
++    case IDC_TANTALUM_FOCUS_OTHER_SPLIT_PANE:
++      FocusOtherSplitPane(browser_);
++      break;
++    case IDC_TANTALUM_SWAP_SPLIT_PANES:
++      SwapSplitPanes(browser_);
++      break;
++    case IDC_TANTALUM_CAPTURE_VISIBLE_PAGE:
++      CaptureVisiblePage(browser_);
++      break;
++    case IDC_TANTALUM_COPY_DIAGNOSTICS:
++      CopyDiagnostics();
++      break;
++    case IDC_TANTALUM_REPORT_PROBLEM:
++      ReportProblem(browser_);
++      break;
+     case IDC_RESTORE_TAB:
+       RestoreTab(browser_);
+       break;
+@@ -2152,6 +2173,18 @@
+                                          supports_tabs);
+   command_updater_->UpdateCommandEnabled(IDC_TANTALUM_SLEEP_TABS,
+                                          supports_tabs);
++  command_updater_->UpdateCommandEnabled(IDC_TANTALUM_TIDY_PINS,
++                                         supports_tabs);
++  command_updater_->UpdateCommandEnabled(IDC_TANTALUM_CLEAR_RECENTLY_CLOSED,
++                                         supports_tabs);
++  command_updater_->UpdateCommandEnabled(IDC_TANTALUM_FOCUS_OTHER_SPLIT_PANE,
++                                         supports_tabs);
++  command_updater_->UpdateCommandEnabled(IDC_TANTALUM_SWAP_SPLIT_PANES,
++                                         supports_tabs);
++  command_updater_->UpdateCommandEnabled(IDC_TANTALUM_CAPTURE_VISIBLE_PAGE,
++                                         true);
++  command_updater_->UpdateCommandEnabled(IDC_TANTALUM_COPY_DIAGNOSTICS, true);
++  command_updater_->UpdateCommandEnabled(IDC_TANTALUM_REPORT_PROBLEM, true);
+   command_updater_->UpdateCommandEnabled(IDC_TAB_SCROLL_BUTTONS_TOGGLE_PIN,
+                                          supports_tabs);
+ 
+diff --git a/chrome/browser/ui/browser_commands.cc b/chrome/browser/ui/browser_commands.cc
+--- a/chrome/browser/ui/browser_commands.cc
++++ b/chrome/browser/ui/browser_commands.cc
+@@ -29,6 +29,8 @@
+ #include "base/metrics/histogram_macros.h"
+ #include "base/metrics/user_metrics.h"
+ #include "base/strings/escape.h"
++#include "base/system/sys_info.h"
++#include "base/version_info/version_info.h"
+ #include "base/strings/utf_string_conversions.h"
+ #include "base/time/time.h"
+ #include "base/trace_event/trace_event.h"
+@@ -213,6 +215,8 @@
+ #include "content/public/browser/page_navigator.h"
+ #include "content/public/browser/render_view_host.h"
+ #include "content/public/browser/render_widget_host_view.h"
++#include "components/viz/common/frame_sinks/copy_output_result.h"
++#include "content/public/browser/browser_thread.h"
+ #include "content/public/browser/web_contents.h"
+ #include "content/public/common/content_switches.h"
+ #include "content/public/common/url_constants.h"
+@@ -2024,6 +2028,118 @@
+   }
+ }
+ 
++void TidyPinnedTabs(BrowserWindowInterface* browser) {
++  TabStripModel* model = browser->GetTabStripModel();
++  TantalumCloseTabs(model,
++                    TantalumTabsAt(model, tantalum::tidy::PinnedDuplicatesToClose(
++                                              TantalumDescribeTabs(
++                                                  model, TantalumTidyKey::kPage))));
++  const std::vector<content::WebContents*> order =
++      TantalumTabsAt(model, tantalum::tidy::PinnedSiteOrder(TantalumDescribeTabs(
++                                model, TantalumTidyKey::kSite)));
++  // Every pinned tab before `position` is in place, so the one that belongs
++  // there is at or after it, still among the pinned tabs.
++  for (size_t position = 0; position < order.size(); ++position) {
++    const int from = model->GetIndexOfWebContents(order[position]);
++    if (from != TabStripModel::kNoTab && from != static_cast<int>(position)) {
++      model->MoveWebContentsAt(from, static_cast<int>(position),
++                               /*select_after_move=*/false);
++    }
++  }
++}
++
++void ClearRecentlyClosed(BrowserWindowInterface* browser) {
++  if (sessions::TabRestoreService* service =
++          TabRestoreServiceFactory::GetForProfile(browser->GetProfile())) {
++    service->ClearEntries();
++  }
++}
++
++namespace {
++
++// Tantalum: the split view the active tab is in, if any.
++std::optional<split_tabs::SplitTabId> TantalumActiveSplit(
++    TabStripModel* model) {
++  const int active = model->active_index();
++  if (active == TabStripModel::kNoTab) {
++    return std::nullopt;
++  }
++  return model->GetSplitForTab(active);
++}
++
++}  // namespace
++
++void FocusOtherSplitPane(BrowserWindowInterface* browser) {
++  TabStripModel* model = browser->GetTabStripModel();
++  const std::optional<split_tabs::SplitTabId> split =
++      TantalumActiveSplit(model);
++  if (!split) {
++    return;
++  }
++  const tabs::TabInterface* active = model->GetActiveTab();
++  for (tabs::TabInterface* tab : model->GetSplitData(*split)->ListTabs()) {
++    if (tab != active) {
++      model->ActivateTabAt(model->GetIndexOfTab(tab));
++      return;
++    }
++  }
++}
++
++void SwapSplitPanes(BrowserWindowInterface* browser) {
++  TabStripModel* model = browser->GetTabStripModel();
++  if (const std::optional<split_tabs::SplitTabId> split =
++          TantalumActiveSplit(model)) {
++    model->ReverseTabsInSplit(*split);
++  }
++}
++
++void CaptureVisiblePage(BrowserWindowInterface* browser) {
++  content::WebContents* contents =
++      browser->GetTabStripModel()->GetActiveWebContents();
++  content::RenderWidgetHostView* view =
++      contents ? contents->GetRenderWidgetHostView() : nullptr;
++  if (!view || !view->IsSurfaceAvailableForCopy()) {
++    return;
++  }
++  // The callback may run on another sequence; the clipboard is written on
++  // the UI thread.
++  view->CopyFromSurface(
++      gfx::Rect(), gfx::Size(), base::Seconds(5),
++      base::BindOnce([](const content::CopyFromSurfaceResult& result) {
++        if (!result.has_value() || result->bitmap.drawsNothing()) {
++          return;
++        }
++        content::GetUIThreadTaskRunner({})->PostTask(
++            FROM_HERE, base::BindOnce(
++                           [](const SkBitmap& bitmap) {
++                             ui::ScopedClipboardWriter(
++                                 ui::ClipboardBuffer::kCopyPaste)
++                                 .WriteImage(bitmap);
++                           },
++                           result->bitmap));
++      }));
++}
++
++std::string TantalumDiagnostics() {
++  return base::StrCat({"Tantalum ", version_info::GetVersionNumber(), "\n",
++                       "macOS ", base::SysInfo::OperatingSystemVersion(), " (",
++                       base::SysInfo::OperatingSystemArchitecture(), ")\n"});
++}
++
++void CopyDiagnostics() {
++  ui::ScopedClipboardWriter(ui::ClipboardBuffer::kCopyPaste)
++      .WriteText(base::UTF8ToUTF16(TantalumDiagnostics()));
++}
++
++void ReportProblem(BrowserWindowInterface* browser) {
++  browser->OpenGURL(
++      GURL(base::StrCat({chrome::kChromeHelpViaMenuURL, "/new?body=",
++                         base::EscapeQueryParamValue(
++                             "\n\n---\n" + TantalumDiagnostics(),
++                             /*use_plus=*/false)})),
++      ui::mojom::WindowOpenDisposition::kNewForegroundTab);
++}
++
+ namespace {
+ 
+ // Runs Clean Up Tabs or Group Tabs by Site over every ordinary window: not
+diff --git a/chrome/browser/ui/browser_commands.h b/chrome/browser/ui/browser_commands.h
+--- a/chrome/browser/ui/browser_commands.h
++++ b/chrome/browser/ui/browser_commands.h
+@@ -231,6 +231,28 @@
+ void SleepTabs(BrowserWindowInterface* browser, const std::vector<int>& indices);
+ // Tantalum: SleepTabs() for the selected tabs.
+ void SleepSelectedTabs(BrowserWindowInterface* browser);
++// Tantalum: closes pinned tabs showing the same page as another pinned tab
++// (tantalum_tab_tidy.h decides which), then moves pinned tabs from one site
++// next to each other. Closed tabs go to Recently Closed.
++void TidyPinnedTabs(BrowserWindowInterface* browser);
++// Tantalum: empties the profile's Recently Closed list.
++void ClearRecentlyClosed(BrowserWindowInterface* browser);
++// Tantalum: when the active tab is in a split view, shows the split's other
++// tab; otherwise does nothing.
++void FocusOtherSplitPane(BrowserWindowInterface* browser);
++// Tantalum: when the active tab is in a split view, swaps its two sides.
++void SwapSplitPanes(BrowserWindowInterface* browser);
++// Tantalum: copies the visible part of the active page to the clipboard as
++// an image. Nothing is saved or sent.
++void CaptureVisiblePage(BrowserWindowInterface* browser);
++// Tantalum: the browser's and the system's versions, one per line, for a
++// bug report. Nothing about pages or the profile.
++std::string TantalumDiagnostics();
++// Tantalum: copies TantalumDiagnostics() to the clipboard.
++void CopyDiagnostics();
++// Tantalum: opens a new issue on Tantalum's project page in a new tab, with
++// TantalumDiagnostics() filled in. Nothing is sent until the user submits it.
++void ReportProblem(BrowserWindowInterface* browser);
+ // Tantalum: reopens the tabs at `indices` in the profile at `profile_path`
+ // (its last window, or a new one) and then closes them here, so they land
+ // in Recently Closed. Pages reload in the other profile with its cookies
+diff --git a/chrome/browser/ui/cocoa/main_menu_builder.mm b/chrome/browser/ui/cocoa/main_menu_builder.mm
+--- a/chrome/browser/ui/cocoa/main_menu_builder.mm
++++ b/chrome/browser/ui/cocoa/main_menu_builder.mm
+@@ -157,6 +157,11 @@
+                   .remove_if(is_pwa),
+               Item(IDS_SAVE_PAGE_MAC)
+                   .command_id(IDC_SAVE_PAGE),
++              Item(IDS_TANTALUM_CAPTURE_AREA_MAC)
++                  .command_id(IDC_SHARING_HUB_SCREENSHOT)
++                  .remove_if(is_pwa),
++              Item(IDS_TANTALUM_CAPTURE_VISIBLE_PAGE_MAC)
++                  .command_id(IDC_TANTALUM_CAPTURE_VISIBLE_PAGE),
+               Item().is_separator()
+                   .remove_if(is_pwa),
+               Item(IDS_SHARE_MAC)
+@@ -390,6 +395,9 @@
+                   .command_id(IDC_BACK),
+               Item(IDS_HISTORY_FORWARD_MAC)
+                   .command_id(IDC_FORWARD),
++              Item(IDS_TANTALUM_CLEAR_RECENTLY_CLOSED_MAC)
++                  .command_id(IDC_TANTALUM_CLEAR_RECENTLY_CLOSED)
++                  .remove_if(is_pwa),
+               Item().is_separator()
+                   .tag(HistoryMenuBridge::kRecentlyClosedSeparator)
+                   .remove_if(is_pwa),
+@@ -556,6 +564,8 @@
+                   .command_id(IDC_TANTALUM_SORT_TABS_BY_TITLE),
+               Item(IDS_TANTALUM_GROUP_TABS_BY_SITE_MAC)
+                   .command_id(IDC_TANTALUM_GROUP_TABS_BY_SITE),
++              Item(IDS_TANTALUM_TIDY_PINS_MAC)
++                  .command_id(IDC_TANTALUM_TIDY_PINS),
+               Item(IDS_TANTALUM_SLEEP_TABS_MAC)
+                   .command_id(IDC_TANTALUM_SLEEP_TABS),
+               Item(IDS_TANTALUM_COPY_TAB_ADDRESSES_MAC)
+@@ -598,6 +608,10 @@
+                   .command_id(IDC_MOVE_TAB_TO_NEW_WINDOW),
+               Item(IDS_TAB_CXMENU_ADD_TAB_TO_NEW_SPLIT)
+                   .command_id(IDC_NEW_SPLIT_TAB),
++              Item(IDS_TANTALUM_FOCUS_OTHER_SPLIT_PANE_MAC)
++                  .command_id(IDC_TANTALUM_FOCUS_OTHER_SPLIT_PANE),
++              Item(IDS_TANTALUM_SWAP_SPLIT_PANES_MAC)
++                  .command_id(IDC_TANTALUM_SWAP_SPLIT_PANES),
+               Item(IDS_SEARCH_TABS)
+                   .command_id(IDC_TAB_SEARCH),
+               Item().is_separator(),
+@@ -633,6 +647,10 @@
+   items.push_back(Item(IDS_HELP_MAC)
+                       .string_format_1(product_name)
+                       .command_id(IDC_HELP_PAGE_VIA_MENU));
++  items.push_back(Item(IDS_TANTALUM_REPORT_PROBLEM_MAC)
++                      .command_id(IDC_TANTALUM_REPORT_PROBLEM));
++  items.push_back(Item(IDS_TANTALUM_COPY_DIAGNOSTICS_MAC)
++                      .command_id(IDC_TANTALUM_COPY_DIAGNOSTICS));
+   NSMenuItem* item =
+       Item(IDS_HELP_MENU_MAC)
+           .submenu(items)
+diff --git a/chrome/browser/ui/tantalum_tab_tidy.h b/chrome/browser/ui/tantalum_tab_tidy.h
+--- a/chrome/browser/ui/tantalum_tab_tidy.h
++++ b/chrome/browser/ui/tantalum_tab_tidy.h
+@@ -156,6 +156,61 @@
+   return close;
+ }
+ 
++// Tidy Pinned Tabs: pinned tabs that repeat another pinned tab's key (the
++// page address without its fragment), in ascending order. Of each set of
++// copies the active tab stays, else the first; copies that are busy never
++// close. Unpinned tabs are not looked at.
++inline std::vector<size_t> PinnedDuplicatesToClose(const std::vector<Tab>& tabs) {
++  std::map<std::string, size_t> kept;
++  for (size_t i = 0; i < tabs.size(); ++i) {
++    const Tab& tab = tabs[i];
++    if (!tab.pinned || tab.key.empty()) {
++      continue;
++    }
++    const auto found = kept.find(tab.key);
++    if (found == kept.end()) {
++      kept.emplace(tab.key, i);
++    } else if (tab.active) {
++      found->second = i;
++    }
++  }
++  std::vector<size_t> close;
++  for (size_t i = 0; i < tabs.size(); ++i) {
++    const Tab& tab = tabs[i];
++    if (tab.pinned && !tab.key.empty() && !tab.busy && kept.at(tab.key) != i) {
++      close.push_back(i);
++    }
++  }
++  return close;
++}
++
++// The order Tidy Pinned Tabs leaves the pinned tabs in: entry p is the index
++// of the pinned tab that ends at position p (pinned tabs come first in the
++// strip; the result covers only them). Each tab moves up to follow the first
++// pinned tab of its site; sites keep the order of their first tab, and a tab
++// without a site keeps its own place in that order.
++inline std::vector<size_t> PinnedSiteOrder(const std::vector<Tab>& tabs) {
++  std::vector<std::vector<size_t>> runs;
++  std::map<std::string, size_t> run_of_site;
++  for (size_t i = 0; i < tabs.size() && tabs[i].pinned; ++i) {
++    const std::string& site = tabs[i].key;
++    if (site.empty()) {
++      runs.push_back({i});
++      continue;
++    }
++    const auto [found, added] = run_of_site.emplace(site, runs.size());
++    if (added) {
++      runs.emplace_back();
++    }
++    runs[found->second].push_back(i);
++  }
++  std::vector<size_t> order;
++  for (const std::vector<size_t>& run : runs) {
++    order.insert(order.end(), run.begin(), run.end());
++  }
++  return order;
++}
++
+ }  // namespace tantalum::tidy
+ 
+ #endif  // CHROME_BROWSER_UI_TANTALUM_TAB_TIDY_H_

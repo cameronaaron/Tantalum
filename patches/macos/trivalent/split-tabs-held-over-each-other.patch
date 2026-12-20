@@ -1,0 +1,139 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+
+Offer split view as the action for holding a tab over another.
+
+Holding one sidebar tab over another can either group them or open the
+two side by side. Tantalum groups them (the
+drop-to-group patch). With this switch on, the same drop opens a split
+instead, and the half of the row under the pointer is the side the
+dragged tab takes; the split is shown. The same tabs qualify as for
+grouping: lone tabs, not pinned, grouped or already split. Off by
+default; Settings > Tantalum, or --enable-features=TantalumSplitTabsOnContact.
+
+macOS build only: patches/macos/ is applied by tantalum-build and never by
+the Linux RPM.
+---
+diff --git a/chrome/browser/ui/views/tabs/common/dragged_tabs_container.cc b/chrome/browser/ui/views/tabs/common/dragged_tabs_container.cc
+--- a/chrome/browser/ui/views/tabs/common/dragged_tabs_container.cc
++++ b/chrome/browser/ui/views/tabs/common/dragged_tabs_container.cc
+@@ -20,6 +20,7 @@
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #include "chrome/browser/ui/layout_constants.h"
+ #include "chrome/browser/ui/tabs/tab_group_model.h"
++#include "chrome/browser/ui/tabs/split_tab_metrics.h"
+ #include "chrome/browser/ui/tabs/tab_strip_model.h"
+ #include "chrome/browser/ui/tabs/tab_style.h"
+ #include "chrome/browser/ui/tabs/vertical_tab_strip_state_controller.h"
+@@ -32,6 +33,7 @@
+ #include "chrome/browser/ui/views/tabs/common/tantalum_tab_contact.h"
+ #include "chrome/browser/ui/views/tabs/dragging/drag_session_data.h"
+ #include "chrome/browser/ui/views/tabs/dragging/tab_drag_target.h"
++#include "components/split_tabs/split_tab_visual_data.h"
+ #include "components/tab_groups/tab_group_visual_data.h"
+ #include "components/tabs/public/tab_group.h"
+ #include "components/tabs/public/tab_interface.h"
+@@ -53,6 +55,11 @@
+ // the vertical tab strip.
+ BASE_FEATURE(kTantalumGroupTabsOnContact, base::FEATURE_ENABLED_BY_DEFAULT);
+ 
++// Tantalum: holding a tab over another opens the two in split view instead
++// of grouping them. The half of the tab
++// under the pointer is the side the dragged tab takes.
++BASE_FEATURE(kTantalumSplitTabsOnContact, base::FEATURE_DISABLED_BY_DEFAULT);
++
+ // Returns whether `tab` can join a new group: a lone tab, not pinned, not in a
+ // group and not in a split.
+ bool CanGroupOnContact(const tabs::TabInterface* tab) {
+@@ -111,6 +118,43 @@
+   }
+ }
+ 
++// Opens `dragged` and `target` side by side in a new split, `dragged` on the
++// right if `dragged_on_right`, and shows it.
++void SplitTabsOnContact(tabs::TabHandle dragged,
++                        tabs::TabHandle target,
++                        bool dragged_on_right) {
++  tabs::TabInterface* dragged_tab = dragged.Get();
++  tabs::TabInterface* target_tab = target.Get();
++  if (!CanGroupOnContact(dragged_tab) || !CanGroupOnContact(target_tab) ||
++      dragged_tab == target_tab) {
++    return;
++  }
++  BrowserWindowInterface* window = dragged_tab->GetBrowserWindowInterface();
++  if (!window || window != target_tab->GetBrowserWindowInterface()) {
++    return;
++  }
++  TabStripModel* model = window->GetTabStripModel();
++  if (!model) {
++    return;
++  }
++  const int dragged_index = model->GetIndexOfTab(dragged_tab);
++  const int target_index = model->GetIndexOfTab(target_tab);
++  if (dragged_index == TabStripModel::kNoTab ||
++      target_index == TabStripModel::kNoTab) {
++    return;
++  }
++  const split_tabs::SplitTabId split = model->AddToNewSplit(
++      {target_index, dragged_index}, split_tabs::SplitTabVisualData(),
++      split_tabs::SplitTabCreatedSource::kDragAndDropTab);
++  // The left pane is the tab with the lower index.
++  const bool dragged_is_right =
++      model->GetIndexOfTab(dragged_tab) > model->GetIndexOfTab(target_tab);
++  if (dragged_is_right != dragged_on_right) {
++    model->ReverseTabsInSplit(split);
++  }
++  model->ActivateTabAt(model->GetIndexOfTab(dragged_tab));
++}
++
+ // Calculates the offset of the source dragged view (i.e. the main view being
+ // dragged) from the mouse.
+ gfx::Vector2d GetSourceViewOffsetFromMouse(
+@@ -287,8 +331,15 @@
+   if (!dragged_tab || !target_tab || !*target_tab) {
+     return;
+   }
+-  // The drag finishes tearing down after this returns; group the tabs once
+-  // the tab strip is settled.
++  // The drag finishes tearing down after this returns; group or split the
++  // tabs once the tab strip is settled.
++  if (base::FeatureList::IsEnabled(kTantalumSplitTabsOnContact)) {
++    base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
++        FROM_HERE,
++        base::BindOnce(&SplitTabsOnContact, dragged_tab->GetHandle(),
++                       (*target_tab)->GetHandle(), contact_on_right_));
++    return;
++  }
+   base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+       FROM_HERE, base::BindOnce(&GroupTabsOnContact, dragged_tab->GetHandle(),
+                                 (*target_tab)->GetHandle()));
+@@ -366,6 +417,7 @@
+         break;
+       }
+       target = views::AsViewClass<TabView>(child_layout.child_view.get());
++      contact_on_right_ = point_in_container.x() >= bounds.CenterPoint().x();
+       break;
+     }
+   }
+diff --git a/chrome/browser/ui/views/tabs/common/dragged_tabs_container.h b/chrome/browser/ui/views/tabs/common/dragged_tabs_container.h
+--- a/chrome/browser/ui/views/tabs/common/dragged_tabs_container.h
++++ b/chrome/browser/ui/views/tabs/common/dragged_tabs_container.h
+@@ -310,6 +310,9 @@
+   // would be grouped with if dropped now.
+   bool group_on_contact_eligible_ = false;
+   views::ViewTracker group_on_contact_target_;
++  // Tantalum: whether the pointer is over the right half of that tab, which
++  // puts the dragged tab on the right when the drop opens a split instead.
++  bool contact_on_right_ = false;
+ };
+ 
+ #endif  // CHROME_BROWSER_UI_VIEWS_TABS_COMMON_DRAGGED_TABS_CONTAINER_H_

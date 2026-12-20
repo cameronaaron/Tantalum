@@ -1,0 +1,764 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+Paint the sidebar and window frame as a gradient of the profile's colour.
+
+A gradient tells profiles apart at a glance. Settings > Appearance > Gradient theme (off by
+default) paints the sidebar and the window frame of every window of that
+profile as a diagonal gradient through three stops, mixed in OKLab. The
+stops keep the lightness of the frame colour, so text drawn for the frame
+stays as readable, and take their colour from the profile's colour, picked
+in Customize Chrome as before: the middle stop has its hue, the outer
+stops turn it 35 degrees either way. (The frame colour alone is a dark,
+nearly grey tone in dark mode; a first build that used it painted a
+gradient too faint to see.) "Add grain to the gradient" (on) tiles a
+faint fixed noise over it.
+"Gradient colours" chooses how far the outer stops turn: close together
+(35 degrees, the default), contrasting (90) or three-way (120, evenly
+around the wheel). "Gradient intensity" (subtle, medium or vivid, the
+default) scales the colour after it is fitted into sRGB, so a vivid colour
+that sRGB clips still loses colour when turned down.
+
+The gradient is drawn where ThemedBackground and BrowserFrameViewMac fell
+back to a flat frame colour, laid out in BrowserView coordinates so the
+sidebar and the frame line up. A theme image still wins. macOS glass draws
+the frame natively, so, as upstream does for extension themes, glass is
+turned off for windows of a profile with a gradient theme. ThemeService
+repaints windows when either setting changes.
+
+The colour maths is standard-library-only C++ in
+tantalum_gradient_colors.h; crates/patchset/tests/gradient_colors.rs builds
+macos/tests/gradient_colors_test.cc against the header as this patch
+creates it.
+
+macOS build only: patches/macos/ is applied by tantalum-build and never by the Linux RPM.
+---
+diff --git a/chrome/app/settings_strings.grdp b/chrome/app/settings_strings.grdp
+--- a/chrome/app/settings_strings.grdp
++++ b/chrome/app/settings_strings.grdp
+@@ -315,6 +315,39 @@
+     <message name="IDS_SETTINGS_CTRL_TAB_MRU" desc="Label for the checkbox which enables or disables switching between the two most recently used tabs with Ctrl+Tab.">
+       Switch between two most recently used tabs with Ctrl+Tab
+     </message>
++    <message name="IDS_SETTINGS_TANTALUM_GRADIENT_THEME" desc="Tantalum: label for the toggle that paints the window as a gradient.">
++      Gradient theme
++    </message>
++    <message name="IDS_SETTINGS_TANTALUM_GRADIENT_THEME_DESCRIPTION" desc="Tantalum: description of the gradient theme toggle.">
++      Paints the sidebar and window frame with a gradient made from this profile's colour, in place of the glass effect
++    </message>
++    <message name="IDS_SETTINGS_TANTALUM_GRADIENT_GRAIN" desc="Tantalum: label for the toggle that adds grain to the gradient theme.">
++      Add grain to the gradient
++    </message>
++    <message name="IDS_SETTINGS_TANTALUM_GRADIENT_SPREAD" desc="Tantalum: label for the dropdown that chooses how far apart the gradient's three colours are.">
++      Gradient colours
++    </message>
++    <message name="IDS_SETTINGS_TANTALUM_GRADIENT_SPREAD_NEIGHBOURING" desc="Tantalum: gradient colours option: three close hues around the profile's colour.">
++      Close together
++    </message>
++    <message name="IDS_SETTINGS_TANTALUM_GRADIENT_SPREAD_CONTRASTING" desc="Tantalum: gradient colours option: hues a quarter turn either side of the profile's colour.">
++      Contrasting
++    </message>
++    <message name="IDS_SETTINGS_TANTALUM_GRADIENT_SPREAD_THREE_WAY" desc="Tantalum: gradient colours option: three hues evenly spaced around the colour wheel.">
++      Three-way
++    </message>
++    <message name="IDS_SETTINGS_TANTALUM_GRADIENT_INTENSITY" desc="Tantalum: label for the dropdown that chooses how strong the gradient's colours are.">
++      Gradient intensity
++    </message>
++    <message name="IDS_SETTINGS_TANTALUM_GRADIENT_INTENSITY_SUBTLE" desc="Tantalum: gradient intensity option: faint colour.">
++      Subtle
++    </message>
++    <message name="IDS_SETTINGS_TANTALUM_GRADIENT_INTENSITY_MEDIUM" desc="Tantalum: gradient intensity option: moderate colour.">
++      Medium
++    </message>
++    <message name="IDS_SETTINGS_TANTALUM_GRADIENT_INTENSITY_VIVID" desc="Tantalum: gradient intensity option: full colour.">
++      Vivid
++    </message>
+     <message name="IDS_SETTINGS_TAB_STYLING" desc="Label for the dropdown menu for choosing browser frame styling.">
+       Tab styling
+     </message>
+diff --git a/chrome/browser/extensions/api/settings_private/prefs_util.cc b/chrome/browser/extensions/api/settings_private/prefs_util.cc
+--- a/chrome/browser/extensions/api/settings_private/prefs_util.cc
++++ b/chrome/browser/extensions/api/settings_private/prefs_util.cc
+@@ -325,6 +325,14 @@
+       settings_api::PrefType::kBoolean;
+ #endif
+   (*s_allowlist)[::prefs::kShowHomeButton] = settings_api::PrefType::kBoolean;
++  (*s_allowlist)[::prefs::kTantalumGradientTheme] =
++      settings_api::PrefType::kBoolean;
++  (*s_allowlist)[::prefs::kTantalumGradientGrain] =
++      settings_api::PrefType::kBoolean;
++  (*s_allowlist)[::prefs::kTantalumGradientSpread] =
++      settings_api::PrefType::kNumber;
++  (*s_allowlist)[::prefs::kTantalumGradientIntensity] =
++      settings_api::PrefType::kNumber;
+   (*s_allowlist)[contextual_search::kDriveConsentState] =
+       settings_api::PrefType::kNumber;
+   (*s_allowlist)[::prefs::kShowForwardButton] =
+diff --git a/chrome/browser/resources/settings/appearance_page/appearance_page.html.ts b/chrome/browser/resources/settings/appearance_page/appearance_page.html.ts
+--- a/chrome/browser/resources/settings/appearance_page/appearance_page.html.ts
++++ b/chrome/browser/resources/settings/appearance_page/appearance_page.html.ts
+@@ -149,6 +149,37 @@
+     ` : ''}
+ 
+ <if expr="is_macosx">
++    <settings-toggle-button class="hr" id="tantalumGradientTheme"
++        pref-key="tantalum.theme.gradient_enabled"
++        label="$i18n{tantalumGradientTheme}"
++        sub-label="$i18n{tantalumGradientThemeDescription}">
++    </settings-toggle-button>
++    ${this.tantalumGradientPref_?.value ? html`
++      <settings-toggle-button id="tantalumGradientGrain"
++          pref-key="tantalum.theme.gradient_grain"
++          label="$i18n{tantalumGradientGrain}">
++      </settings-toggle-button>
++      <div class="cr-row">
++        <div class="flex cr-padded-text" aria-hidden="true">
++          $i18n{tantalumGradientSpread}
++        </div>
++        <settings-dropdown-menu id="tantalumGradientSpread"
++            label="$i18n{tantalumGradientSpread}"
++            pref-key="tantalum.theme.gradient_spread"
++            .menuOptions="${this.tantalumGradientSpreadOptions_}">
++        </settings-dropdown-menu>
++      </div>
++      <div class="cr-row">
++        <div class="flex cr-padded-text" aria-hidden="true">
++          $i18n{tantalumGradientIntensity}
++        </div>
++        <settings-dropdown-menu id="tantalumGradientIntensity"
++            label="$i18n{tantalumGradientIntensity}"
++            pref-key="tantalum.theme.gradient_intensity"
++            .menuOptions="${this.tantalumGradientIntensityOptions_}">
++        </settings-dropdown-menu>
++      </div>
++    ` : ''}
+     ${this.showGlassEffectEnabled_ ? html`
+       <div class="cr-row hr">
+         <div class="flex cr-padded-text" aria-hidden="true">
+diff --git a/chrome/browser/resources/settings/appearance_page/appearance_page.ts b/chrome/browser/resources/settings/appearance_page/appearance_page.ts
+--- a/chrome/browser/resources/settings/appearance_page/appearance_page.ts
++++ b/chrome/browser/resources/settings/appearance_page/appearance_page.ts
+@@ -147,6 +147,7 @@
+       pinSplitTabButtonPref_: {type: Object},
+       showForwardButtonPref_: {type: Object},
+       showHomeButtonPref_: {type: Object},
++      tantalumGradientPref_: {type: Object},
+       sidePanelAlignmentOverridesPref_: {type: Object},
+       sidePanelIsRightAlignedPref_: {type: Object},
+       themeIdPref_: {type: Object},
+@@ -173,6 +174,8 @@
+       showManagedThemeDialog_: {type: Boolean},
+       // <if expr="is_macosx">
+       glassEffectOptions_: {type: Array},
++      tantalumGradientSpreadOptions_: {type: Array},
++      tantalumGradientIntensityOptions_: {type: Array},
+       showGlassEffectEnabled_: {type: Boolean},
+       // </if>
+       tabStripOptions_: {type: Array},
+@@ -211,6 +214,9 @@
+       undefined;
+   protected accessor showHomeButtonPref_: PrefObject<boolean>|undefined =
+       undefined;
++  // Tantalum: the gradient theme switch, which the grain switch depends on.
++  protected accessor tantalumGradientPref_: PrefObject<boolean>|undefined =
++      undefined;
+   private accessor sidePanelAlignmentOverridesPref_:
+       PrefObject<Record<string, boolean>>|undefined = undefined;
+   private accessor sidePanelIsRightAlignedPref_: PrefObject<boolean>|undefined =
+@@ -266,6 +272,35 @@
+     {value: 'false', name: loadTimeData.getString('glassEffectClassic')},
+     {value: 'true', name: loadTimeData.getString('glassEffectModern')},
+   ];
++
++  // Tantalum: the values are the hue spread in degrees and the intensity in
++  // percent that ThemeService reads (tantalum.theme.gradient_*).
++  protected accessor tantalumGradientSpreadOptions_: DropdownMenuOptionList = [
++    {
++      value: 35,
++      name: loadTimeData.getString('tantalumGradientSpreadNeighbouring'),
++    },
++    {
++      value: 90,
++      name: loadTimeData.getString('tantalumGradientSpreadContrasting'),
++    },
++    {value: 120, name: loadTimeData.getString('tantalumGradientSpreadThreeWay')},
++  ];
++  protected accessor tantalumGradientIntensityOptions_: DropdownMenuOptionList =
++      [
++        {
++          value: 40,
++          name: loadTimeData.getString('tantalumGradientIntensitySubtle'),
++        },
++        {
++          value: 70,
++          name: loadTimeData.getString('tantalumGradientIntensityMedium'),
++        },
++        {
++          value: 100,
++          name: loadTimeData.getString('tantalumGradientIntensityVivid'),
++        },
++      ];
+   // </if>
+ 
+   protected accessor tabStripOptions_: DropdownMenuOptionList = [
+@@ -345,6 +380,7 @@
+       'browser.pin_split_tab_button': 'pinSplitTabButtonPref_',
+       'browser.show_forward_button': 'showForwardButtonPref_',
+       'browser.show_home_button': 'showHomeButtonPref_',
++      'tantalum.theme.gradient_enabled': 'tantalumGradientPref_',
+       'extensions.theme.id': 'themeIdPref_',
+       // <if expr="is_linux">
+       'extensions.theme.system_theme': 'themeSystemThemePref_',
+diff --git a/chrome/browser/themes/theme_service.cc b/chrome/browser/themes/theme_service.cc
+--- a/chrome/browser/themes/theme_service.cc
++++ b/chrome/browser/themes/theme_service.cc
+@@ -333,6 +333,10 @@
+       prefs::kBrowserColorVariant,
+       static_cast<int>(ui::mojom::BrowserColorVariant::kSystem));
+   registry->RegisterBooleanPref(prefs::kGrayscaleThemeEnabled, false);
++  registry->RegisterBooleanPref(prefs::kTantalumGradientTheme, false);
++  registry->RegisterBooleanPref(prefs::kTantalumGradientGrain, true);
++  registry->RegisterIntegerPref(prefs::kTantalumGradientSpread, 35);
++  registry->RegisterIntegerPref(prefs::kTantalumGradientIntensity, 100);
+   registry->RegisterBooleanPref(prefs::kBrowserFollowsSystemThemeColors,
+                                 BUILDFLAG(IS_CHROMEOS));
+   registry->RegisterStringPref(prefs::kSavedLocalTheme, "");
+@@ -406,6 +410,15 @@
+ 
+   InitFromPrefs();
+ 
++  tantalum_gradient_registrar_.Init(profile_->GetPrefs());
++  for (const char* pref :
++       {prefs::kTantalumGradientTheme, prefs::kTantalumGradientGrain,
++        prefs::kTantalumGradientSpread, prefs::kTantalumGradientIntensity}) {
++    tantalum_gradient_registrar_.Add(
++        pref, base::BindRepeating(&ThemeService::NotifyThemeChanged,
++                                  base::Unretained(this)));
++  }
++
+   // ThemeObserver should be constructed before calling
+   // OnExtensionServiceReady. Otherwise, the ThemeObserver won't be
+   // constructed in time to observe the corresponding events.
+@@ -618,6 +631,27 @@
+   return ThemeHelper::IsExtensionTheme(GetThemeSupplier());
+ }
+ 
++bool ThemeService::UsingTantalumGradient() const {
++  return profile_->GetPrefs()->GetBoolean(prefs::kTantalumGradientTheme);
++}
++
++bool ThemeService::UsingTantalumGradientGrain() const {
++  return UsingTantalumGradient() &&
++         profile_->GetPrefs()->GetBoolean(prefs::kTantalumGradientGrain);
++}
++
++int ThemeService::TantalumGradientSpreadDegrees() const {
++  return std::clamp(
++      profile_->GetPrefs()->GetInteger(prefs::kTantalumGradientSpread), 0,
++      180);
++}
++
++int ThemeService::TantalumGradientIntensityPercent() const {
++  return std::clamp(
++      profile_->GetPrefs()->GetInteger(prefs::kTantalumGradientIntensity), 0,
++      100);
++}
++
+ bool ThemeService::UsingAutogeneratedTheme() const {
+   return ThemeHelper::IsAutogeneratedTheme(GetThemeSupplier());
+ }
+diff --git a/chrome/browser/themes/theme_service.h b/chrome/browser/themes/theme_service.h
+--- a/chrome/browser/themes/theme_service.h
++++ b/chrome/browser/themes/theme_service.h
+@@ -151,6 +151,15 @@
+   void OnNtpCustomBackgroundServiceShuttingDown() override;
+   bool UsingExtensionTheme() const override;
+ 
++  // Tantalum: whether this profile paints its window as a gradient, and
++  // with grain.
++  bool UsingTantalumGradient() const;
++  bool UsingTantalumGradientGrain() const;
++  // Tantalum: the gradient's hue spread in degrees (0-180) and its colour
++  // strength in percent (0-100), from Settings > Appearance.
++  int TantalumGradientSpreadDegrees() const;
++  int TantalumGradientIntensityPercent() const;
++
+   // Forwards to ThemeProviderBase::IsAutogeneratedTheme().
+   // Virtual for testing.
+   virtual bool UsingAutogeneratedTheme() const;
+@@ -444,6 +453,9 @@
+ 
+   raw_ptr<Profile> profile_;
+   PrefChangeRegistrar pref_change_registrar_;
++  // Tantalum: repaints windows when the gradient settings change, whether
++  // or not kCacheThemePrefs is on.
++  PrefChangeRegistrar tantalum_gradient_registrar_;
+ 
+   // Cached values of hot theme preferences to avoid repeated PrefService
+   // lookups on UI color and theme queries. Only populated when
+diff --git a/chrome/browser/ui/views/frame/BUILD.gn b/chrome/browser/ui/views/frame/BUILD.gn
+--- a/chrome/browser/ui/views/frame/BUILD.gn
++++ b/chrome/browser/ui/views/frame/BUILD.gn
+@@ -1224,17 +1224,23 @@
+     "//base",
+     "//chrome/browser/ui/color:color_headers",
+     "//skia",
++    "//ui/gfx/geometry",
+     "//ui/views",
+   ]
+ }
+ 
+ source_set("themed_background_impl") {
+-  sources = [ "themed_background.cc" ]
++  sources = [
++    "tantalum_gradient_colors.h",
++    "themed_background.cc",
++  ]
+   public_deps = [ ":themed_background" ]
+   deps = [
+     ":top_container_view",
+     "//base",
++    "//cc/paint",
+     "//chrome/app/theme:theme_resources",
++    "//chrome/browser/profiles:profile",
+     "//chrome/browser/themes",
+     "//chrome/browser/ui/color:color_headers",
+     "//chrome/browser/ui/views/frame:browser_view_header",
+@@ -1922,6 +1928,7 @@
+     public = [ "browser_frame_view_mac.h" ]
+     sources = [ "browser_frame_view_mac.mm" ]
+     public_deps = [
++      ":themed_background",
+       ":browser_frame_view",
+       "//base",
+       "//chrome/browser/web_applications",
+diff --git a/chrome/browser/ui/views/frame/browser_frame_view_mac.mm b/chrome/browser/ui/views/frame/browser_frame_view_mac.mm
+--- a/chrome/browser/ui/views/frame/browser_frame_view_mac.mm
++++ b/chrome/browser/ui/views/frame/browser_frame_view_mac.mm
+@@ -38,6 +38,7 @@
+ #include "chrome/browser/ui/views/frame/browser_widget.h"
+ #include "chrome/browser/ui/views/frame/caption_button_placeholder_container.h"
+ #include "chrome/browser/ui/views/frame/glass_frame_service.h"
++#include "chrome/browser/ui/views/frame/themed_background.h"
+ #include "chrome/browser/ui/views/frame/tab_strip_region_view.h"
+ #include "chrome/browser/ui/views/tabs/tab_strip.h"
+ #include "chrome/browser/ui/views/toolbar/toolbar_view.h"
+@@ -517,11 +518,15 @@
+ 
+   const SkColor frame_color =
+       GetFrameColor(BrowserFrameActiveState::kUseCurrent);
+-  canvas->DrawColor(frame_color);
++  if (!ThemedBackground::PaintTantalumGradient(
++          canvas, this, GetBrowserView(), GetLocalBounds(), frame_color)) {
++    canvas->DrawColor(frame_color);
++  }
+ 
+   auto* theme_service = ThemeServiceFactory::GetForProfile(
+       GetBrowserView()->browser()->GetProfile());
+-  if (!theme_service->UsingSystemTheme()) {
++  if (!theme_service->UsingSystemTheme() &&
++      !theme_service->UsingTantalumGradient()) {
+     PaintThemedFrame(canvas);
+   }
+ }
+diff --git a/chrome/browser/ui/views/frame/glass_frame_service.cc b/chrome/browser/ui/views/frame/glass_frame_service.cc
+--- a/chrome/browser/ui/views/frame/glass_frame_service.cc
++++ b/chrome/browser/ui/views/frame/glass_frame_service.cc
+@@ -283,6 +283,13 @@
+           .value_or(false)) {
+     return false;
+   }
++  // Tantalum: skip windows whose profile paints a gradient theme; the
++  // gradient replaces the glass.
++  if (SafeInvoke(ThemeServiceFactory::GetForProfile(browser->GetProfile()))
++          .Then(&ThemeService::UsingTantalumGradient)
++          .value_or(false)) {
++    return false;
++  }
+   // Skip windows using an extension theme, which disables glass.
+   if (SafeInvoke(ThemeServiceFactory::GetForProfile(browser->GetProfile()))
+           .Then(&ThemeService::UsingExtensionTheme)
+diff --git a/chrome/browser/ui/views/frame/tantalum_gradient_colors.h b/chrome/browser/ui/views/frame/tantalum_gradient_colors.h
+new file mode 100644
+--- /dev/null
++++ b/chrome/browser/ui/views/frame/tantalum_gradient_colors.h
+@@ -0,0 +1,149 @@
++// Copyright 2026 The Tantalum Authors
++// Licensed under the Apache License, Version 2.0; see
++// http://www.apache.org/licenses/LICENSE-2.0
++
++#ifndef CHROME_BROWSER_UI_VIEWS_FRAME_TANTALUM_GRADIENT_COLORS_H_
++#define CHROME_BROWSER_UI_VIEWS_FRAME_TANTALUM_GRADIENT_COLORS_H_
++
++// The three colours of a profile's gradient theme. Standard library only,
++// so macos/tests/gradient_colors_test.cc can test this exact file.
++//
++// Every stop keeps the lightness of the window's frame colour, so text
++// drawn for the frame stays as readable across the whole gradient. The
++// colour comes from the profile's own colour (the one picked in Customize
++// Chrome): the frame colour Chromium derives from it is a dark, nearly grey
++// tone in dark mode, too muted to show a gradient. The middle stop has the
++// profile colour's hue and chroma, as much chroma as sRGB allows at that
++// lightness; the outer stops turn the hue 35 degrees either way. A grey
++// profile colour has no hue to turn, so its stops only step the lightness
++// slightly around the frame colour.
++
++#include <algorithm>
++#include <array>
++#include <cmath>
++#include <cstdint>
++
++namespace tantalum::gradient {
++
++struct Oklab {
++  double l, a, b;
++};
++
++inline double ToLinear(double c) {
++  return c <= 0.04045 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4);
++}
++
++inline double FromLinear(double c) {
++  return c <= 0.0031308 ? c * 12.92 : 1.055 * std::pow(c, 1 / 2.4) - 0.055;
++}
++
++// sRGB components in [0, 1] to OKLab (Björn Ottosson's matrices).
++inline Oklab FromSrgb(double r, double g, double b) {
++  r = ToLinear(r);
++  g = ToLinear(g);
++  b = ToLinear(b);
++  const double l = std::cbrt(0.4122214708 * r + 0.5363325363 * g +
++                             0.0514459929 * b);
++  const double m = std::cbrt(0.2119034982 * r + 0.6806995451 * g +
++                             0.1073969566 * b);
++  const double s = std::cbrt(0.0883024619 * r + 0.2817188376 * g +
++                             0.6299787005 * b);
++  return {0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
++          1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
++          0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s};
++}
++
++// OKLab to linear sRGB; components may fall outside [0, 1].
++inline std::array<double, 3> ToLinearSrgb(const Oklab& c) {
++  const double l = std::pow(c.l + 0.3963377774 * c.a + 0.2158037573 * c.b, 3);
++  const double m = std::pow(c.l - 0.1055613458 * c.a - 0.0638541728 * c.b, 3);
++  const double s = std::pow(c.l - 0.0894841775 * c.a - 1.2914855480 * c.b, 3);
++  return {4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
++          -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
++          -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s};
++}
++
++inline bool InGamut(const Oklab& c) {
++  for (const double v : ToLinearSrgb(c)) {
++    if (v < -1e-6 || v > 1 + 1e-6) {
++      return false;
++    }
++  }
++  return true;
++}
++
++// The colour with its chroma reduced at the same lightness and hue until
++// it fits in sRGB.
++inline Oklab Fit(Oklab c) {
++  if (InGamut(c)) {
++    return c;
++  }
++  double lo = 0, hi = 1;
++  for (int i = 0; i < 40; ++i) {
++    const double mid = (lo + hi) / 2;
++    (InGamut({c.l, c.a * mid, c.b * mid}) ? lo : hi) = mid;
++  }
++  return {c.l, c.a * lo, c.b * lo};
++}
++
++// 0xFFRRGGBB for an OKLab colour, fitted into sRGB first.
++inline uint32_t ToArgb(Oklab c) {
++  c = Fit(c);
++  uint32_t argb = 0xFF000000u;
++  const std::array<double, 3> rgb = ToLinearSrgb(c);
++  for (int i = 0; i < 3; ++i) {
++    const double v = std::clamp(FromLinear(std::clamp(rgb[i], 0.0, 1.0)),
++                                0.0, 1.0);
++    argb |= static_cast<uint32_t>(std::lround(v * 255)) << (16 - 8 * i);
++  }
++  return argb;
++}
++
++inline constexpr double kHueTurnDegrees = 35;
++inline constexpr double kChromaLift = 1.25;
++inline constexpr double kMinimumChroma = 0.05;
++inline constexpr double kGreyChroma = 0.01;
++inline constexpr double kGreyLightnessStep = 0.03;
++
++inline Oklab FromArgb(uint32_t argb) {
++  return FromSrgb(((argb >> 16) & 0xFF) / 255.0, ((argb >> 8) & 0xFF) / 255.0,
++                  (argb & 0xFF) / 255.0);
++}
++
++// The gradient's stops, first to last, for a window whose frame is
++// `frame_argb` and whose profile colour is `profile_argb` (alpha ignored in
++// both). The outer stops turn the hue `spread_degrees` either way (clamped
++// to 0-180), and `intensity` (clamped to 0-1) scales the chroma: 0 paints
++// the frame colour's lightness in grey.
++inline std::array<uint32_t, 3> StopsFor(uint32_t frame_argb,
++                                        uint32_t profile_argb,
++                                        double spread_degrees = kHueTurnDegrees,
++                                        double intensity = 1) {
++  spread_degrees = std::clamp(spread_degrees, 0.0, 180.0);
++  intensity = std::clamp(intensity, 0.0, 1.0);
++  const Oklab frame = FromArgb(frame_argb);
++  const Oklab profile = FromArgb(profile_argb);
++  const double chroma = std::hypot(profile.a, profile.b);
++  if (chroma < kGreyChroma) {
++    const auto at = [&](double l) {
++      return ToArgb({std::clamp(l, 0.0, 1.0), frame.a, frame.b});
++    };
++    return {at(frame.l + kGreyLightnessStep), at(frame.l),
++            at(frame.l - kGreyLightnessStep)};
++  }
++  const double hue = std::atan2(profile.b, profile.a);
++  const double lifted = std::max(chroma * kChromaLift, kMinimumChroma);
++  const double turn = spread_degrees * 3.14159265358979323846 / 180;
++  // Intensity scales the colour after it is fitted into sRGB, so a vivid
++  // colour that sRGB clips still loses colour at lower intensities.
++  const auto at = [&](double h) {
++    const Oklab fitted =
++        Fit({frame.l, lifted * std::cos(h), lifted * std::sin(h)});
++    return ToArgb({fitted.l, fitted.a * intensity, fitted.b * intensity});
++  };
++  return {at(hue - turn), at(hue), at(hue + turn)};
++}
++
++}  // namespace tantalum::gradient
++
++#endif  // CHROME_BROWSER_UI_VIEWS_FRAME_TANTALUM_GRADIENT_COLORS_H_
+diff --git a/chrome/browser/ui/views/frame/themed_background.cc b/chrome/browser/ui/views/frame/themed_background.cc
+--- a/chrome/browser/ui/views/frame/themed_background.cc
++++ b/chrome/browser/ui/views/frame/themed_background.cc
+@@ -6,7 +6,11 @@
+ 
+ #include <optional>
+ 
++#include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/themes/theme_properties.h"
++#include "chrome/browser/themes/theme_service.h"
++#include "chrome/browser/themes/theme_service_factory.h"
++#include "chrome/browser/ui/views/frame/tantalum_gradient_colors.h"
+ #include "chrome/browser/ui/color/chrome_color_id.h"
+ #include "chrome/browser/ui/views/frame/browser_view.h"
+ #include "chrome/browser/ui/views/frame/top_container_view.h"
+@@ -15,7 +19,13 @@
+ #include "ui/base/theme_provider.h"
+ #include "ui/color/color_id.h"
+ #include "ui/color/color_provider.h"
++#include "base/no_destructor.h"
++#include "cc/paint/paint_flags.h"
++#include "cc/paint/paint_shader.h"
++#include "third_party/skia/include/core/SkBitmap.h"
++#include "third_party/skia/include/effects/SkGradient.h"
+ #include "ui/gfx/canvas.h"
++#include "ui/gfx/image/image_skia.h"
+ 
+ namespace {
+ 
+@@ -45,6 +55,33 @@
+   }
+ }
+ 
++// A tile of faint film grain: each pixel is black or white at a low,
++// random alpha. Made once, from a fixed seed, so every window's grain is
++// the same.
++const gfx::ImageSkia& GrainTile() {
++  static base::NoDestructor<gfx::ImageSkia> tile([] {
++    constexpr int kSize = 128;
++    constexpr uint32_t kMaxAlpha = 14;
++    SkBitmap bitmap;
++    bitmap.allocN32Pixels(kSize, kSize);
++    uint32_t state = 0x7A47A1u;
++    for (int y = 0; y < kSize; ++y) {
++      for (int x = 0; x < kSize; ++x) {
++        state ^= state << 13;
++        state ^= state >> 17;
++        state ^= state << 5;
++        const uint32_t alpha = (state >> 8) % (kMaxAlpha + 1);
++        const bool light = (state >> 24) & 1;
++        *bitmap.getAddr32(x, y) = SkPreMultiplyARGB(
++            alpha, light ? 255 : 0, light ? 255 : 0, light ? 255 : 0);
++      }
++    }
++    bitmap.setImmutable();
++    return gfx::ImageSkia::CreateFrom1xBitmap(bitmap);
++  }());
++  return *tile;
++}
++
+ }  // namespace
+ 
+ ThemedBackground::ThemedBackground(BrowserView* browser_view,
+@@ -110,9 +147,71 @@
+   bool painted =
+       PaintThemeCustomImage(canvas, view, browser_view, theme_choice);
+   if (!painted) {
+-    canvas->DrawColor(view->GetColorProvider()->GetColor(
+-        GetThemeChoiceInfo(theme_choice, view).second));
++    const SkColor color = view->GetColorProvider()->GetColor(
++        GetThemeChoiceInfo(theme_choice, view).second);
++    if (theme_choice != kFrameTheme ||
++        !PaintTantalumGradient(canvas, view, browser_view,
++                               view->GetLocalBounds(), color)) {
++      canvas->DrawColor(color);
++    }
++  }
++}
++
++bool ThemedBackground::PaintTantalumGradient(gfx::Canvas* canvas,
++                                             const views::View* view,
++                                             const BrowserView* browser_view,
++                                             const gfx::Rect& bounds,
++                                             SkColor frame_color) {
++  if (!browser_view || !browser_view->GetProfile()) {
++    return false;
++  }
++  const ThemeService* const theme_service =
++      ThemeServiceFactory::GetForProfile(browser_view->GetProfile());
++  if (!theme_service || !theme_service->UsingTantalumGradient()) {
++    return false;
+   }
++  // The gradient is laid out in BrowserView coordinates, from its top-left
++  // corner to its bottom-right, so every view that paints it lines up.
++  gfx::Point origin;
++  views::View::ConvertPointToTarget(browser_view, view, &origin);
++  const SkPoint points[] = {
++      SkPoint::Make(origin.x(), origin.y()),
++      SkPoint::Make(origin.x() + browser_view->width(),
++                    origin.y() + browser_view->height())};
++  // The stops take their lightness from the active frame colour, so an
++  // inactive window keeps its gradient and is only dimmed, and their colour
++  // from the profile's colour; a grey theme stays grey.
++  const SkColor active =
++      view->GetColorProvider()->GetColor(ui::kColorFrameActive);
++  const std::optional<SkColor> profile_color =
++      theme_service->GetIsGrayscale() ? std::nullopt
++                                      : theme_service->GetUserColor();
++  const std::array<uint32_t, 3> stops = tantalum::gradient::StopsFor(
++      static_cast<uint32_t>(active),
++      static_cast<uint32_t>(profile_color.value_or(active)),
++      theme_service->TantalumGradientSpreadDegrees(),
++      theme_service->TantalumGradientIntensityPercent() / 100.0);
++  const SkColor4f colors[] = {SkColor4f::FromColor(stops[0]),
++                              SkColor4f::FromColor(stops[1]),
++                              SkColor4f::FromColor(stops[2])};
++  SkGradient::Interpolation interpolation;
++  interpolation.fColorSpace = SkGradient::Interpolation::ColorSpace::kOKLab;
++  cc::PaintFlags flags;
++  flags.setShader(cc::PaintShader::MakeLinearGradient(
++      points, colors, nullptr, 3, SkTileMode::kClamp, interpolation));
++  canvas->DrawRect(bounds, flags);
++  if (frame_color != active) {
++    cc::PaintFlags dim;
++    dim.setColor(SkColorSetA(frame_color, 0x66));
++    canvas->DrawRect(bounds, dim);
++  }
++  if (theme_service->UsingTantalumGradientGrain()) {
++    const gfx::ImageSkia& grain = GrainTile();
++    canvas->TileImageInt(grain, -origin.x(), -origin.y(), bounds.x(),
++                         bounds.y(), bounds.width(), bounds.height(), 1.0f,
++                         SkTileMode::kRepeat, SkTileMode::kRepeat);
++  }
++  return true;
+ }
+ 
+ std::optional<SkColor> ThemedBackground::GetBackgroundColor(
+diff --git a/chrome/browser/ui/views/frame/themed_background.h b/chrome/browser/ui/views/frame/themed_background.h
+--- a/chrome/browser/ui/views/frame/themed_background.h
++++ b/chrome/browser/ui/views/frame/themed_background.h
+@@ -10,6 +10,7 @@
+ #include "base/memory/raw_ptr.h"
+ #include "chrome/browser/ui/color/chrome_color_id.h"
+ #include "third_party/skia/include/core/SkColor.h"
++#include "ui/gfx/geometry/rect.h"
+ #include "ui/views/background.h"
+ 
+ class BrowserView;
+@@ -75,6 +76,17 @@
+                               const BrowserView* browser_view,
+                               ThemeChoice theme_choice = kToolbarTheme);
+ 
++  // Tantalum: if the browser's profile uses a gradient theme, paints it
++  // (with grain, if on) over `bounds` of `view` and returns true. The
++  // gradient spans the whole BrowserView, so neighbouring views line up.
++  // `frame_color` is the flat colour the gradient replaces; an inactive
++  // window's gradient is dimmed towards it.
++  static bool PaintTantalumGradient(gfx::Canvas* canvas,
++                                    const views::View* view,
++                                    const BrowserView* browser_view,
++                                    const gfx::Rect& bounds,
++                                    SkColor frame_color);
++
+   // Returns the theme-aware solid background color painted when
+   // IDR_THEME_TOOLBAR does not exist; otherwise returns a nullptr.
+   static std::optional<SkColor> GetBackgroundColor(
+diff --git a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
+--- a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
++++ b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
+@@ -567,6 +567,24 @@
+       {"appearancePageTitle", IDS_SETTINGS_APPEARANCE},
+       {"ctrlTabMru", IDS_SETTINGS_CTRL_TAB_MRU},
+       {"glassEffect", IDS_SETTINGS_TAB_STYLING},
++      {"tantalumGradientTheme", IDS_SETTINGS_TANTALUM_GRADIENT_THEME},
++      {"tantalumGradientThemeDescription",
++       IDS_SETTINGS_TANTALUM_GRADIENT_THEME_DESCRIPTION},
++      {"tantalumGradientGrain", IDS_SETTINGS_TANTALUM_GRADIENT_GRAIN},
++      {"tantalumGradientSpread", IDS_SETTINGS_TANTALUM_GRADIENT_SPREAD},
++      {"tantalumGradientSpreadNeighbouring",
++       IDS_SETTINGS_TANTALUM_GRADIENT_SPREAD_NEIGHBOURING},
++      {"tantalumGradientSpreadContrasting",
++       IDS_SETTINGS_TANTALUM_GRADIENT_SPREAD_CONTRASTING},
++      {"tantalumGradientSpreadThreeWay",
++       IDS_SETTINGS_TANTALUM_GRADIENT_SPREAD_THREE_WAY},
++      {"tantalumGradientIntensity", IDS_SETTINGS_TANTALUM_GRADIENT_INTENSITY},
++      {"tantalumGradientIntensitySubtle",
++       IDS_SETTINGS_TANTALUM_GRADIENT_INTENSITY_SUBTLE},
++      {"tantalumGradientIntensityMedium",
++       IDS_SETTINGS_TANTALUM_GRADIENT_INTENSITY_MEDIUM},
++      {"tantalumGradientIntensityVivid",
++       IDS_SETTINGS_TANTALUM_GRADIENT_INTENSITY_VIVID},
+       {"glassEffectClassic", IDS_SETTINGS_TAB_STYLING_CLASSIC},
+       {"glassEffectModern", IDS_SETTINGS_TAB_STYLING_MODERN_TRANSPARENT},
+       {"customWebAddress", IDS_SETTINGS_CUSTOM_WEB_ADDRESS},
+diff --git a/chrome/common/pref_names.h b/chrome/common/pref_names.h
+--- a/chrome/common/pref_names.h
++++ b/chrome/common/pref_names.h
+@@ -601,6 +601,24 @@
+ // Boolean pref tracking whether the grayscale theme has been enabled.
+ inline constexpr char kGrayscaleThemeEnabled[] = "browser.theme.is_grayscale2";
+ 
++// Tantalum: whether the window's sidebar and frame are painted as a
++// gradient made from the profile's colour, in place of a flat colour or
++// macOS glass.
++inline constexpr char kTantalumGradientTheme[] =
++    "tantalum.theme.gradient_enabled";
++
++// Tantalum: whether a gradient theme also gets a faint film grain.
++inline constexpr char kTantalumGradientGrain[] = "tantalum.theme.gradient_grain";
++
++// Tantalum: how far the gradient's outer colours turn from the profile's
++// hue, in degrees (35 close together, 90 contrasting, 120 three-way).
++inline constexpr char kTantalumGradientSpread[] =
++    "tantalum.theme.gradient_spread";
++
++// Tantalum: the gradient's colour strength, in percent (40, 70 or 100).
++inline constexpr char kTantalumGradientIntensity[] =
++    "tantalum.theme.gradient_intensity";
++
+ // Boolean pref which persists whether the extensions_ui is in developer mode
+ // (showing developer packing tools and extensions details)
+ inline constexpr char kExtensionsUIDeveloperMode[] =

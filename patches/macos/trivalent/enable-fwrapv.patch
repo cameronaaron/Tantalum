@@ -1,0 +1,47 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+
+Compile C and C++ with -fwrapv on macOS.
+
+Signed integer overflow is undefined behaviour, so the compiler may assume
+it never happens. It can then fold away a check such as `if (a + b < a)`
+written to catch the overflow, and code meant to reject a bad length lets
+it through. -fwrapv defines overflow to wrap, so such checks stay in.
+UBSan builds leave it out so that they still report overflow.
+
+Vanadium carries the same flag (0011-enable-fwrapv-in-Clang-for-non-UBSan-
+builds), but adds it in its own vanadium/chromium_src/build/config, which
+Trivalent does not have, so this patch adds it to Chromium's compiler config.
+
+Cost: it can stop some loop optimisations; unmeasured until the first build.
+
+macOS build only: patches/macos/ is applied by tantalum-build and never by
+the Linux RPM.
+---
+diff --git a/build/config/compiler/BUILD.gn b/build/config/compiler/BUILD.gn
+index 8c3aaebd9c..8dda21f93e 100644
+--- a/build/config/compiler/BUILD.gn
++++ b/build/config/compiler/BUILD.gn
+@@ -440,6 +440,13 @@ config("compiler") {
+     # --------------------------------
+     cflags += [ "-fno-strict-aliasing" ]  # See http://crbug.com/32204
+ 
++    # Tantalum: define signed integer overflow to wrap, so the compiler cannot
++    # assume it never happens and delete the bounds or overflow checks that
++    # depend on it. UBSan builds leave it out so they still report overflow.
++    if (is_clang && !is_ubsan && !is_ubsan_security) {
++      cflags += [ "-fwrapv" ]
++    }
++
+     # Stack protection. ShadowCallStack and Stack protector address the same
+     # problems. Therefore, we only enable one or the other. Clang advertises SCS
+     # as a stronger alternative to StackProtector, so we give SCS precedence

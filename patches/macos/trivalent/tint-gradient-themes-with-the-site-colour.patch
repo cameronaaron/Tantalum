@@ -1,0 +1,240 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+
+Let gradient themes take the site's colour.
+
+Tinting the window with the colour of the site in view ties it to the page. With
+Settings > Appearance > Gradient theme on, "Tint with the site's colour"
+(off by default) makes the gradient use the active tab's theme colour
+(<meta name="theme-color">) in place of the profile's colour, when the site
+sets an opaque one. The gradient keeps the frame's lightness, so a site
+can change the window's hue but not make its text unreadable. BrowserView
+already observes the active tab, so it repaints the window's views when
+the active tab or its theme colour changes, only while the setting is on.
+
+macOS build only: patches/macos/ is applied by tantalum-build and never by
+the Linux RPM.
+---
+diff --git a/chrome/app/settings_strings.grdp b/chrome/app/settings_strings.grdp
+--- a/chrome/app/settings_strings.grdp
++++ b/chrome/app/settings_strings.grdp
+@@ -324,6 +324,12 @@
+     <message name="IDS_SETTINGS_TANTALUM_GRADIENT_GRAIN" desc="Tantalum: label for the toggle that adds grain to the gradient theme.">
+       Add grain to the gradient
+     </message>
++    <message name="IDS_SETTINGS_TANTALUM_GRADIENT_SITE_COLOUR" desc="Tantalum: label for the toggle that tints the gradient theme with the current site's colour.">
++      Tint with the site's colour
++    </message>
++    <message name="IDS_SETTINGS_TANTALUM_GRADIENT_SITE_COLOUR_DESCRIPTION" desc="Tantalum: description of the toggle that tints the gradient theme with the current site's colour.">
++      When a site sets a theme colour, the gradient uses it in place of this profile's colour
++    </message>
+     <message name="IDS_SETTINGS_TANTALUM_GRADIENT_SPREAD" desc="Tantalum: label for the dropdown that chooses how far apart the gradient's three colours are.">
+       Gradient colours
+     </message>
+diff --git a/chrome/browser/extensions/api/settings_private/prefs_util.cc b/chrome/browser/extensions/api/settings_private/prefs_util.cc
+--- a/chrome/browser/extensions/api/settings_private/prefs_util.cc
++++ b/chrome/browser/extensions/api/settings_private/prefs_util.cc
+@@ -329,6 +329,8 @@
+       settings_api::PrefType::kBoolean;
+   (*s_allowlist)[::prefs::kTantalumGradientGrain] =
+       settings_api::PrefType::kBoolean;
++  (*s_allowlist)[::prefs::kTantalumGradientSiteColour] =
++      settings_api::PrefType::kBoolean;
+   (*s_allowlist)[::prefs::kTantalumGradientSpread] =
+       settings_api::PrefType::kNumber;
+   (*s_allowlist)[::prefs::kTantalumGradientIntensity] =
+diff --git a/chrome/browser/resources/settings/appearance_page/appearance_page.html.ts b/chrome/browser/resources/settings/appearance_page/appearance_page.html.ts
+--- a/chrome/browser/resources/settings/appearance_page/appearance_page.html.ts
++++ b/chrome/browser/resources/settings/appearance_page/appearance_page.html.ts
+@@ -159,6 +159,11 @@
+           pref-key="tantalum.theme.gradient_grain"
+           label="$i18n{tantalumGradientGrain}">
+       </settings-toggle-button>
++      <settings-toggle-button id="tantalumGradientSiteColour"
++          pref-key="tantalum.theme.gradient_site_colour"
++          label="$i18n{tantalumGradientSiteColour}"
++          sub-label="$i18n{tantalumGradientSiteColourDescription}">
++      </settings-toggle-button>
+       <div class="cr-row">
+         <div class="flex cr-padded-text" aria-hidden="true">
+           $i18n{tantalumGradientSpread}
+diff --git a/chrome/browser/themes/theme_service.cc b/chrome/browser/themes/theme_service.cc
+--- a/chrome/browser/themes/theme_service.cc
++++ b/chrome/browser/themes/theme_service.cc
+@@ -335,6 +335,7 @@
+   registry->RegisterBooleanPref(prefs::kGrayscaleThemeEnabled, false);
+   registry->RegisterBooleanPref(prefs::kTantalumGradientTheme, false);
+   registry->RegisterBooleanPref(prefs::kTantalumGradientGrain, true);
++  registry->RegisterBooleanPref(prefs::kTantalumGradientSiteColour, false);
+   registry->RegisterIntegerPref(prefs::kTantalumGradientSpread, 35);
+   registry->RegisterIntegerPref(prefs::kTantalumGradientIntensity, 100);
+   registry->RegisterBooleanPref(prefs::kBrowserFollowsSystemThemeColors,
+@@ -413,7 +414,8 @@
+   tantalum_gradient_registrar_.Init(profile_->GetPrefs());
+   for (const char* pref :
+        {prefs::kTantalumGradientTheme, prefs::kTantalumGradientGrain,
+-        prefs::kTantalumGradientSpread, prefs::kTantalumGradientIntensity}) {
++        prefs::kTantalumGradientSiteColour, prefs::kTantalumGradientSpread,
++        prefs::kTantalumGradientIntensity}) {
+     tantalum_gradient_registrar_.Add(
+         pref, base::BindRepeating(&ThemeService::NotifyThemeChanged,
+                                   base::Unretained(this)));
+@@ -640,6 +642,11 @@
+          profile_->GetPrefs()->GetBoolean(prefs::kTantalumGradientGrain);
+ }
+ 
++bool ThemeService::UsingTantalumGradientSiteColour() const {
++  return UsingTantalumGradient() &&
++         profile_->GetPrefs()->GetBoolean(prefs::kTantalumGradientSiteColour);
++}
++
+ int ThemeService::TantalumGradientSpreadDegrees() const {
+   return std::clamp(
+       profile_->GetPrefs()->GetInteger(prefs::kTantalumGradientSpread), 0,
+diff --git a/chrome/browser/themes/theme_service.h b/chrome/browser/themes/theme_service.h
+--- a/chrome/browser/themes/theme_service.h
++++ b/chrome/browser/themes/theme_service.h
+@@ -155,6 +155,8 @@
+   // with grain.
+   bool UsingTantalumGradient() const;
+   bool UsingTantalumGradientGrain() const;
++  // Tantalum: whether the gradient takes the active site's theme colour.
++  bool UsingTantalumGradientSiteColour() const;
+   // Tantalum: the gradient's hue spread in degrees (0-180) and its colour
+   // strength in percent (0-100), from Settings > Appearance.
+   int TantalumGradientSpreadDegrees() const;
+diff --git a/chrome/browser/ui/views/frame/browser_view.cc b/chrome/browser/ui/views/frame/browser_view.cc
+--- a/chrome/browser/ui/views/frame/browser_view.cc
++++ b/chrome/browser/ui/views/frame/browser_view.cc
+@@ -2040,6 +2040,7 @@
+   }
+ 
+   WebContentsObserver::Observe(new_contents);
++  TantalumRepaintForSiteColor();
+ 
+   // If |contents_web_view| already has the correct WebContents, we can save
+   // some work.  This also prevents extra events from being reported by the
+@@ -3067,6 +3068,36 @@
+   UpdateAccessibleNameForRootView();
+ }
+ 
++std::optional<SkColor> BrowserView::GetTantalumSiteColor() const {
++  content::WebContents* const contents = web_contents();
++  return contents ? contents->GetThemeColor() : std::nullopt;
++}
++
++void BrowserView::DidChangeThemeColor() {
++  TantalumRepaintForSiteColor();
++}
++
++void BrowserView::TantalumRepaintForSiteColor() {
++  const ThemeService* const theme_service =
++      ThemeServiceFactory::GetForProfile(GetProfile());
++  if (!theme_service || !theme_service->UsingTantalumGradientSiteColour() ||
++      !GetWidget()) {
++    return;
++  }
++  // The gradient is painted by the frame, the sidebar and the toolbar, some
++  // on layers of their own, so invalidate every view. Page contents draw in
++  // their own compositor surface and are not repainted.
++  std::vector<views::View*> pending = {GetWidget()->GetRootView()};
++  while (!pending.empty()) {
++    views::View* const view = pending.back();
++    pending.pop_back();
++    view->SchedulePaint();
++    for (views::View* child : view->children()) {
++      pending.push_back(child);
++    }
++  }
++}
++
+ void BrowserView::DidFinishNavigation(
+     content::NavigationHandle* navigation_handle) {
+   if (!navigation_handle->IsInPrimaryMainFrame() ||
+diff --git a/chrome/browser/ui/views/frame/browser_view.h b/chrome/browser/ui/views/frame/browser_view.h
+--- a/chrome/browser/ui/views/frame/browser_view.h
++++ b/chrome/browser/ui/views/frame/browser_view.h
+@@ -717,8 +717,13 @@
+   void OnWidgetWindowModalVisibilityChanged(views::Widget* widget,
+                                             bool visible) override;
+ 
++  // Tantalum: the active tab's theme colour, for gradient themes that take
++  // the site's colour.
++  std::optional<SkColor> GetTantalumSiteColor() const;
++
+   // content::WebContentsObserver:
+   void TitleWasSet(content::NavigationEntry* entry) override;
++  void DidChangeThemeColor() override;
+   void DidFinishNavigation(
+       content::NavigationHandle* navigation_handle) override;
+ 
+@@ -842,6 +847,10 @@
+   void DeleteBrowserWindow() final;
+ 
+  private:
++  // Tantalum: repaints the gradient when the active site's theme colour
++  // may have changed and the gradient takes the site's colour.
++  void TantalumRepaintForSiteColor();
++
+   // Do not friend BrowserViewLayout. Use the BrowserViewLayoutDelegate
+   // interface to keep these two classes decoupled and testable.
+   friend class BrowserViewLayoutDelegateImpl;
+diff --git a/chrome/browser/ui/views/frame/themed_background.cc b/chrome/browser/ui/views/frame/themed_background.cc
+--- a/chrome/browser/ui/views/frame/themed_background.cc
++++ b/chrome/browser/ui/views/frame/themed_background.cc
+@@ -183,9 +183,16 @@
+   // from the profile's colour; a grey theme stays grey.
+   const SkColor active =
+       view->GetColorProvider()->GetColor(ui::kColorFrameActive);
+-  const std::optional<SkColor> profile_color =
++  std::optional<SkColor> profile_color =
+       theme_service->GetIsGrayscale() ? std::nullopt
+                                       : theme_service->GetUserColor();
++  // An opaque theme colour from the active site replaces it, if asked for.
++  if (theme_service->UsingTantalumGradientSiteColour()) {
++    const std::optional<SkColor> site = browser_view->GetTantalumSiteColor();
++    if (site && SkColorGetA(*site) == SK_AlphaOPAQUE) {
++      profile_color = site;
++    }
++  }
+   const std::array<uint32_t, 3> stops = tantalum::gradient::StopsFor(
+       static_cast<uint32_t>(active),
+       static_cast<uint32_t>(profile_color.value_or(active)),
+diff --git a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
+--- a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
++++ b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
+@@ -571,6 +571,10 @@
+       {"tantalumGradientThemeDescription",
+        IDS_SETTINGS_TANTALUM_GRADIENT_THEME_DESCRIPTION},
+       {"tantalumGradientGrain", IDS_SETTINGS_TANTALUM_GRADIENT_GRAIN},
++      {"tantalumGradientSiteColour",
++       IDS_SETTINGS_TANTALUM_GRADIENT_SITE_COLOUR},
++      {"tantalumGradientSiteColourDescription",
++       IDS_SETTINGS_TANTALUM_GRADIENT_SITE_COLOUR_DESCRIPTION},
+       {"tantalumGradientSpread", IDS_SETTINGS_TANTALUM_GRADIENT_SPREAD},
+       {"tantalumGradientSpreadNeighbouring",
+        IDS_SETTINGS_TANTALUM_GRADIENT_SPREAD_NEIGHBOURING},
+diff --git a/chrome/common/pref_names.h b/chrome/common/pref_names.h
+--- a/chrome/common/pref_names.h
++++ b/chrome/common/pref_names.h
+@@ -610,6 +610,11 @@
+ // Tantalum: whether a gradient theme also gets a faint film grain.
+ inline constexpr char kTantalumGradientGrain[] = "tantalum.theme.gradient_grain";
+ 
++// Tantalum: whether the gradient takes its colour from the active tab's
++// site when the site sets a theme colour.
++inline constexpr char kTantalumGradientSiteColour[] =
++    "tantalum.theme.gradient_site_colour";
++
+ // Tantalum: how far the gradient's outer colours turn from the profile's
+ // hue, in degrees (35 close together, 90 contrasting, 120 three-way).
+ inline constexpr char kTantalumGradientSpread[] =

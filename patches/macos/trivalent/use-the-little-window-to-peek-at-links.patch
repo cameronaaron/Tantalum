@@ -1,0 +1,179 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+
+Peek at a link in a little window.
+
+A peek opens a link in a floating preview without leaving the page.
+Add "Open Link in Little Window" to the link context menu in normal
+windows: it opens the little window (show-pages-in-a-little-window.patch)
+in the same profile, so incognito stays incognito, and loads the link in
+it the way "Open link in new window" does, with the same referrer,
+initiator and safety checks. The new tab's blank entry is replaced, so
+Back doesn't land on it. Window > Show as Tab keeps the page.
+
+macOS build only: patches/macos/ is applied by tantalum-build and never by
+the Linux RPM.
+---
+diff --git a/chrome/app/chrome_command_ids.h b/chrome/app/chrome_command_ids.h
+--- a/chrome/app/chrome_command_ids.h
++++ b/chrome/app/chrome_command_ids.h
+@@ -328,6 +328,8 @@
+ #define IDC_CONTENT_CONTEXT_OPENLINKSPLITVIEW 50111
+ #define IDC_CONTENT_CONTEXT_ADD_LINK_TO_READING_LIST 50112
+ #define IDC_CONTENT_CONTEXT_OPENLINK_ISOLATED 50113
++// Tantalum: peek at a link in a little window.
++#define IDC_TANTALUM_CONTENT_CONTEXT_OPENLINKLITTLEWINDOW 50114
+ // Image items.
+ #define IDC_CONTENT_CONTEXT_SAVEIMAGEAS 50120
+ #define IDC_CONTENT_CONTEXT_COPYIMAGELOCATION 50121
+diff --git a/chrome/app/generated_resources.grd b/chrome/app/generated_resources.grd
+--- a/chrome/app/generated_resources.grd
++++ b/chrome/app/generated_resources.grd
+@@ -14787,6 +14787,9 @@
+         <message name="IDS_TANTALUM_NEW_LITTLE_WINDOW_MAC" desc="In Title Case: The Mac menu item that opens a small window for a quick look at one page, without a tab strip.">
+           New Little Window
+         </message>
++        <message name="IDS_TANTALUM_CONTENT_CONTEXT_OPENLINKLITTLEWINDOW" desc="In Title Case: The context menu item that opens a link in a little window, a small window for a quick look at one page.">
++          Open Link in Little Window
++        </message>
+         <message name="IDS_NEW_INCOGNITO_WINDOW_MAC" desc="In Title Case: The Mac menu item for opening a new Incognito window in the file menu.">
+           New Incognito Window
+         </message>
+diff --git a/chrome/browser/renderer_context_menu/render_view_context_menu.cc b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
+--- a/chrome/browser/renderer_context_menu/render_view_context_menu.cc
++++ b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
+@@ -810,6 +810,11 @@
+     return IDC_OPEN_LINK_IN_PROFILE_FIRST;
+   }
+ 
++  // Tantalum: counted as opening a link in a new window.
++  if (id == IDC_TANTALUM_CONTENT_CONTEXT_OPENLINKLITTLEWINDOW) {
++    return IDC_CONTENT_CONTEXT_OPENLINKNEWWINDOW;
++  }
++
+   return id;
+ }
+ 
+@@ -834,6 +839,7 @@
+          id == IDC_CONTENT_CONTEXT_OPENLINKOFFTHERECORD ||
+          id == IDC_CONTENT_CONTEXT_OPENLINK_ISOLATED ||
+          id == IDC_CONTENT_CONTEXT_OPENLINKSPLITVIEW ||
++         id == IDC_TANTALUM_CONTENT_CONTEXT_OPENLINKLITTLEWINDOW ||
+          (id >= IDC_OPEN_LINK_IN_PROFILE_FIRST &&
+           id <= IDC_OPEN_LINK_IN_PROFILE_LAST);
+ }
+@@ -2072,6 +2078,14 @@
+                               features::IsRoundedIconsEnabled()
+                                   ? kOpenInNewIcon
+                                   : kOpenInNewOldIcon);
++#if BUILDFLAG(IS_MAC)
++      // Tantalum: peek at the link in a little window.
++      if (IsNormalBrowser()) {
++        menu_model_.AddItemWithStringId(
++            IDC_TANTALUM_CONTENT_CONTEXT_OPENLINKLITTLEWINDOW,
++            IDS_TANTALUM_CONTENT_CONTEXT_OPENLINKLITTLEWINDOW);
++      }
++#endif
+     }
+ 
+ #if !BUILDFLAG(IS_ANDROID)
+@@ -3698,6 +3712,11 @@
+              params_.link_url.IsStandard() &&
+              IsOpenLinkAllowedByDlp(params_.link_url);
+ 
++    case IDC_TANTALUM_CONTENT_CONTEXT_OPENLINKLITTLEWINDOW:
++      return navigation_allowed && params_.link_url.is_valid() &&
++             params_.link_url.IsStandard() &&
++             IsOpenLinkAllowedByDlp(params_.link_url);
++
+     case IDC_CONTENT_CONTEXT_COPYLINKLOCATION:
+       return params_.unfiltered_link_url.is_valid();
+ 
+@@ -4068,6 +4087,29 @@
+               chrome_navigation_initiator::kContextMenuOpenLink));
+       break;
+ 
++#if BUILDFLAG(IS_MAC)
++    case IDC_TANTALUM_CONTENT_CONTEXT_OPENLINKLITTLEWINDOW: {
++      // Tantalum: open the little window in this profile (incognito stays
++      // incognito), then load the link in its tab the way "Open link in new
++      // window" would, with the same referrer and initiator.
++      BrowserWindowInterface* little = chrome::OpenLittleWindow(GetProfile());
++      content::WebContents* contents =
++          little ? little->GetTabStripModel()->GetActiveWebContents()
++                 : nullptr;
++      if (!contents) {
++        break;
++      }
++      content::OpenURLParams open_params = GetOpenURLParamsWithExtraHeaders(
++          params_.link_url, params_.frame_url, params_.frame_origin,
++          ui::mojom::WindowOpenDisposition::kCurrentTab,
++          ui::PAGE_TRANSITION_LINK, /*extra_headers=*/std::string(),
++          /*started_from_context_menu=*/true);
++      open_params.should_replace_current_entry = true;
++      contents->OpenURL(open_params, /*navigation_handle_callback=*/{});
++      break;
++    }
++#endif
++
+     case IDC_CONTENT_CONTEXT_OPENLINK_ISOLATED:
+     case IDC_CONTENT_CONTEXT_OPENLINKOFFTHERECORD:
+       // Pass along the |referring_url| so we can show it in browser UI. Note
+diff --git a/chrome/browser/ui/browser_commands.cc b/chrome/browser/ui/browser_commands.cc
+--- a/chrome/browser/ui/browser_commands.cc
++++ b/chrome/browser/ui/browser_commands.cc
+@@ -1341,10 +1341,17 @@
+ }
+ 
+ void NewLittleWindow(Profile* profile) {
++  BrowserWindowInterface* browser = OpenLittleWindow(profile);
++  if (browser) {
++    FocusLocationBar(browser);
++  }
++}
++
++BrowserWindowInterface* OpenLittleWindow(Profile* profile) {
+   if (GetBrowserWindowCreationStatusForProfile(*profile) !=
+           BrowserWindowInterface::CreationStatus::kOk ||
+       profile->ShutdownStarted()) {
+-    return;
++    return nullptr;
+   }
+   // Tantalum: the little window's size, centred on the display new windows
+   // open on.
+@@ -1370,11 +1377,11 @@
+       BrowserWindowCreateParams::ValueSpecified::kSpecified;
+   BrowserWindowInterface* browser = CreateBrowserWindow(std::move(params));
+   if (!browser) {
+-    return;
++    return nullptr;
+   }
+   AddTabAt(browser, GURL(), -1, true);
+   browser->GetWindow()->Show();
+-  FocusLocationBar(browser);
++  return browser;
+ }
+ 
+ void MoveLittleWindowTabToMainWindow(BrowserWindowInterface* browser) {
+diff --git a/chrome/browser/ui/browser_commands.h b/chrome/browser/ui/browser_commands.h
+--- a/chrome/browser/ui/browser_commands.h
++++ b/chrome/browser/ui/browser_commands.h
+@@ -141,6 +141,9 @@
+ // window with no tab strip, left out of session restore, with the omnibox
+ // focused. Links that open new tabs from it go to the main window.
+ void NewLittleWindow(Profile* profile);
++// Tantalum: opens and shows a little window with one new tab; returns null
++// if no window can be opened for |profile|.
++BrowserWindowInterface* OpenLittleWindow(Profile* profile);
+ // Tantalum: moves a little window's page into the profile's main window (or
+ // a new one), which closes the little window.
+ void MoveLittleWindowTabToMainWindow(BrowserWindowInterface* browser);

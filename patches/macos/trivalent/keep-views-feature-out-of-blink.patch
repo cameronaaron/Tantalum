@@ -1,0 +1,60 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+
+Keep the views middle-click feature out of Blink on macOS.
+
+add-feature-to-toggle-middlemouse-copypaste.patch makes Blink's
+SelectionController check views::features::kMiddleClickCopyPaste. Blink
+does not depend on //ui/views, and on macOS two build tools link Blink
+without it (v8_context_snapshot_generator, code_cache_generator), so
+their links fail: undefined symbol kMiddleClickCopyPaste.
+
+macOS has no selection clipboard to paste from (Blink's Mac editing
+behaviour does not support a global selection), so the check has no
+effect there. Leave it, and the include, out of the Mac build.
+
+macOS build only: patches/macos/ is applied by tantalum-build and never by
+the Linux RPM.
+---
+diff --git a/third_party/blink/renderer/core/editing/selection_controller.cc b/third_party/blink/renderer/core/editing/selection_controller.cc
+index de74b3b..672422f 100644
+--- a/third_party/blink/renderer/core/editing/selection_controller.cc
++++ b/third_party/blink/renderer/core/editing/selection_controller.cc
+@@ -68,7 +68,11 @@
+ #include "ui/base/mojom/menu_source_type.mojom-blink.h"
+ #include "ui/gfx/geometry/point_conversions.h"
+ 
++#include "build/build_config.h"
++
++#if !BUILDFLAG(IS_MAC)
+ #include "ui/views/views_features.h"
++#endif
+ 
+ namespace blink {
+ 
+@@ -1402,10 +1406,15 @@ bool SelectionController::HandlePasteGlobalSelection(
+     return false;
+   }
+ 
+-  // Disable middle click paste if features disable it
++  // Disable middle click paste if features disable it. Not on macOS: it has
++  // no selection clipboard to paste from, and the tools that link Blink
++  // there without //ui/views (v8_context_snapshot_generator,
++  // code_cache_generator) cannot resolve the views feature.
++#if !BUILDFLAG(IS_MAC)
+   if (RuntimeEnabledFeatures::MiddleClickAutoscrollEnabled() ||
+       !base::FeatureList::IsEnabled(views::features::kMiddleClickCopyPaste))
+     return false;
++#endif
+ 
+   Frame* focus_frame =
+       frame_->GetPage()->GetFocusController().FocusedOrMainFrame();

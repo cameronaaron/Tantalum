@@ -1,0 +1,744 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+
+Draw Tantalum's mark, not Chrome's or Chromium's logo, as the product icon.
+
+Chromium draws its own logo, or Chrome's, wherever the UI shows "the
+browser": the native product icons (session-restore and default-browser
+infobars, notification headers, the autofill popup, address-bar action
+suggestions) and WebUI's cr:chrome-product (Settings' "About Tantalum" row,
+the certificate manager, the context hub). All of them now draw a rounded
+tile with a T, after Tantalum's app icon, so no part of the browser shows
+another product's logo.
+
+macOS build only: patches/macos/ is applied by tantalum-build and never by
+the Linux RPM.
+---
+diff --git a/chrome/app/vector_icons/chrome_product.icon b/chrome/app/vector_icons/chrome_product.icon
+index 31cb949..c323b59 100644
+--- a/chrome/app/vector_icons/chrome_product.icon
++++ b/chrome/app/vector_icons/chrome_product.icon
+@@ -1,47 +1,32 @@
+-// Copyright 2026 The Chromium Authors
+-// Use of this source code is governed by a BSD-style license that can be
+-// found in the LICENSE file.
++// Tantalum's mark, a rounded tile with a T, after its app icon: drawn in
++// place of Chromium's and Chrome's logos. Original artwork, Apache-2.0.
+ 
+-CANVAS_DIMENSIONS, 16,
+-FILL_RULE_NONZERO,
+-MOVE_TO, 6.23f, 9.79f,
+-R_ARC_TO, 2.41f, 2.41f, 0, 0, 0, 1.77f, 0.73f,
+-R_CUBIC_TO, 0.7f, 0, 1.29f, -0.24f, 1.77f, -0.73f,
+-R_ARC_TO, 2.41f, 2.41f, 0, 0, 0, 0.73f, -1.77f,
+-R_CUBIC_TO, 0, -0.69f, -0.24f, -1.28f, -0.73f, -1.77f,
+-ARC_TO, 2.41f, 2.41f, 0, 0, 0, 8, 5.52f,
+-R_CUBIC_TO, -0.69f, 0, -1.28f, 0.24f, -1.77f, 0.73f,
+-R_ARC_TO, 2.41f, 2.41f, 0, 0, 0, -0.73f, 1.77f,
+-R_CUBIC_TO, 0, 0.7f, 0.24f, 1.29f, 0.73f, 1.77f,
++CANVAS_DIMENSIONS, 24,
++MOVE_TO, 6, 3,
++R_H_LINE_TO, 12,
++R_ARC_TO, 3, 3, 0, 0, 1, 3, 3,
++R_V_LINE_TO, 12,
++R_ARC_TO, 3, 3, 0, 0, 1, -3, 3,
++H_LINE_TO, 6,
++R_ARC_TO, 3, 3, 0, 0, 1, -3, -3,
++V_LINE_TO, 6,
++R_ARC_TO, 3, 3, 0, 0, 1, 3, -3,
+ CLOSE,
+-MOVE_TO, 8, 11.77f,
+-R_CUBIC_TO, 0.13f, 0, 0.25f, 0, 0.39f, -0.01f,
+-R_CUBIC_TO, 0.14f, -0.01f, 0.26f, -0.03f, 0.39f, -0.06f,
+-LINE_TO, 7.09f, 14.59f,
+-R_CUBIC_TO, -1.66f, -0.18f, -3.03f, -0.9f, -4.11f, -2.16f,
+-R_CUBIC_TO, -1.08f, -1.26f, -1.62f, -2.73f, -1.62f, -4.42f,
+-R_ARC_TO, 6.54f, 6.54f, 0, 0, 1, 0.66f, -2.86f,
+-R_LINE_TO, 2.77f, 4.73f,
+-R_CUBIC_TO, 0.33f, 0.59f, 0.77f, 1.05f, 1.35f, 1.38f,
+-R_CUBIC_TO, 0.58f, 0.33f, 1.2f, 0.5f, 1.87f, 0.5f,
++MOVE_TO, 6.3f, 4.8f,
++R_ARC_TO, 1.5f, 1.5f, 0, 0, 0, -1.5f, 1.5f,
++R_V_LINE_TO, 11.4f,
++R_ARC_TO, 1.5f, 1.5f, 0, 0, 0, 1.5f, 1.5f,
++R_H_LINE_TO, 11.4f,
++R_ARC_TO, 1.5f, 1.5f, 0, 0, 0, 1.5f, -1.5f,
++V_LINE_TO, 6.3f,
++R_ARC_TO, 1.5f, 1.5f, 0, 0, 0, -1.5f, -1.5f,
+ CLOSE,
+-MOVE_TO, 8, 4.27f,
+-R_ARC_TO, 3.56f, 3.56f, 0, 0, 0, -2.2f, 0.73f,
+-R_ARC_TO, 3.81f, 3.81f, 0, 0, 0, -1.34f, 1.88f,
+-R_LINE_TO, -1.69f, -2.93f,
+-R_ARC_TO, 6.2f, 6.2f, 0, 0, 1, 2.29f, -1.9f,
+-ARC_TO, 6.65f, 6.65f, 0, 0, 1, 8, 1.38f,
+-R_CUBIC_TO, 1.09f, 0, 2.13f, 0.26f, 3.09f, 0.77f,
+-R_ARC_TO, 6.72f, 6.72f, 0, 0, 1, 2.38f, 2.12f,
+-CLOSE,
+-R_MOVE_TO, 6.16f, 1.25f,
+-R_CUBIC_TO, 0.17f, 0.41f, 0.3f, 0.82f, 0.37f, 1.23f,
+-R_ARC_TO, 6.8f, 6.8f, 0, 0, 1, 0.12f, 1.26f,
+-R_CUBIC_TO, 0, 1.79f, -0.58f, 3.29f, -1.73f, 4.5f,
+-R_CUBIC_TO, -1.15f, 1.22f, -2.62f, 1.93f, -4.41f, 2.12f,
+-R_LINE_TO, 2.71f, -4.75f,
+-R_CUBIC_TO, 0.16f, -0.29f, 0.29f, -0.59f, 0.38f, -0.9f,
+-R_ARC_TO, 3.32f, 3.32f, 0, 0, 0, 0.14f, -0.97f,
+-R_CUBIC_TO, 0, -0.46f, -0.09f, -0.91f, -0.26f, -1.34f,
+-R_ARC_TO, 4.21f, 4.21f, 0, 0, 0, -0.71f, -1.16f,
++MOVE_TO, 7.5f, 7.5f,
++R_H_LINE_TO, 9,
++R_V_LINE_TO, 1.8f,
++R_H_LINE_TO, -3.6f,
++R_V_LINE_TO, 7.2f,
++R_H_LINE_TO, -1.8f,
++V_LINE_TO, 9.3f,
++H_LINE_TO, 7.5f,
+ CLOSE
+diff --git a/components/omnibox/browser/vector_icons/chrome_product.icon b/components/omnibox/browser/vector_icons/chrome_product.icon
+index bf04813..c323b59 100644
+--- a/components/omnibox/browser/vector_icons/chrome_product.icon
++++ b/components/omnibox/browser/vector_icons/chrome_product.icon
+@@ -1,48 +1,32 @@
+-// Copyright 2026 The Chromium Authors
+-// Use of this source code is governed by a BSD-style license that can be
+-// found in the LICENSE file.
++// Tantalum's mark, a rounded tile with a T, after its app icon: drawn in
++// place of Chromium's and Chrome's logos. Original artwork, Apache-2.0.
+ 
+ CANVAS_DIMENSIONS, 24,
+-FILL_RULE_NONZERO,
+-MOVE_TO, 9.18f, 14.9f,
+-R_CUBIC_TO, 0.78f, 0.79f, 1.72f, 1.18f, 2.82f, 1.18f,
+-R_CUBIC_TO, 1.1f, 0, 2.04f, -0.39f, 2.82f, -1.18f,
+-R_CUBIC_TO, 0.79f, -0.78f, 1.18f, -1.72f, 1.18f, -2.82f,
+-R_CUBIC_TO, 0, -1.1f, -0.39f, -2.04f, -1.18f, -2.82f,
+-R_CUBIC_TO, -0.78f, -0.78f, -1.72f, -1.18f, -2.82f, -1.18f,
+-R_CUBIC_TO, -1.1f, 0, -2.04f, 0.39f, -2.82f, 1.18f,
+-CUBIC_TO, 8.39f, 10.04f, 8, 10.98f, 8, 12.07f,
+-R_CUBIC_TO, 0, 1.1f, 0.39f, 2.04f, 1.18f, 2.82f,
++MOVE_TO, 6, 3,
++R_H_LINE_TO, 12,
++R_ARC_TO, 3, 3, 0, 0, 1, 3, 3,
++R_V_LINE_TO, 12,
++R_ARC_TO, 3, 3, 0, 0, 1, -3, 3,
++H_LINE_TO, 6,
++R_ARC_TO, 3, 3, 0, 0, 1, -3, -3,
++V_LINE_TO, 6,
++R_ARC_TO, 3, 3, 0, 0, 1, 3, -3,
+ CLOSE,
+-MOVE_TO, 12, 18.07f,
+-R_CUBIC_TO, 0.22f, 0, 0.43f, -0.01f, 0.63f, -0.02f,
+-R_CUBIC_TO, 0.2f, -0.02f, 0.4f, -0.05f, 0.6f, -0.1f,
+-LINE_TO, 10.88f, 22,
+-R_CUBIC_TO, -2.52f, -0.28f, -4.62f, -1.36f, -6.32f, -3.24f,
+-CUBIC_TO, 2.85f, 16.89f, 2, 14.66f, 2, 12.07f,
+-R_CUBIC_TO, 0, -0.7f, 0.07f, -1.38f, 0.2f, -2.03f,
+-R_CUBIC_TO, 0.13f, -0.66f, 0.34f, -1.29f, 0.6f, -1.89f,
+-R_LINE_TO, 4, 6.93f,
+-R_ARC_TO, 5.97f, 5.97f, 0, 0, 0, 2.15f, 2.18f,
+-R_CUBIC_TO, 0.92f, 0.55f, 1.93f, 0.82f, 3.05f, 0.82f,
++MOVE_TO, 6.3f, 4.8f,
++R_ARC_TO, 1.5f, 1.5f, 0, 0, 0, -1.5f, 1.5f,
++R_V_LINE_TO, 11.4f,
++R_ARC_TO, 1.5f, 1.5f, 0, 0, 0, 1.5f, 1.5f,
++R_H_LINE_TO, 11.4f,
++R_ARC_TO, 1.5f, 1.5f, 0, 0, 0, 1.5f, -1.5f,
++V_LINE_TO, 6.3f,
++R_ARC_TO, 1.5f, 1.5f, 0, 0, 0, -1.5f, -1.5f,
+ CLOSE,
+-R_MOVE_TO, 0, -12,
+-R_CUBIC_TO, -1.33f, 0, -2.52f, 0.39f, -3.55f, 1.16f,
+-CUBIC_TO, 7.42f, 8.01f, 6.7f, 9, 6.3f, 10.2f,
+-LINE_TO, 3.95f, 6.15f,
+-R_ARC_TO, 10.3f, 10.3f, 0, 0, 1, 3.46f, -2.96f,
+-R_CUBIC_TO, 1.39f, -0.74f, 2.92f, -1.11f, 4.59f, -1.11f,
+-R_CUBIC_TO, 1.65f, 0, 3.17f, 0.36f, 4.55f, 1.09f,
+-ARC_TO, 10.17f, 10.17f, 0, 0, 1, 20, 6.07f,
+-CLOSE,
+-R_MOVE_TO, 9.15f, 2,
+-R_CUBIC_TO, 0.29f, 0.62f, 0.5f, 1.26f, 0.64f, 1.93f,
+-R_CUBIC_TO, 0.14f, 0.67f, 0.21f, 1.36f, 0.21f, 2.07f,
+-R_CUBIC_TO, 0, 2.59f, -0.85f, 4.81f, -2.54f, 6.68f,
+-R_CUBIC_TO, -1.69f, 1.87f, -3.78f, 2.95f, -6.26f, 3.25f,
+-R_LINE_TO, 4, -6.93f,
+-R_CUBIC_TO, 0.25f, -0.43f, 0.45f, -0.9f, 0.59f, -1.41f,
+-R_CUBIC_TO, 0.14f, -0.51f, 0.21f, -1.04f, 0.21f, -1.59f,
+-R_CUBIC_TO, 0, -0.78f, -0.14f, -1.51f, -0.41f, -2.19f,
+-R_ARC_TO, 6.07f, 6.07f, 0, 0, 0, -1.14f, -1.81f,
++MOVE_TO, 7.5f, 7.5f,
++R_H_LINE_TO, 9,
++R_V_LINE_TO, 1.8f,
++R_H_LINE_TO, -3.6f,
++R_V_LINE_TO, 7.2f,
++R_H_LINE_TO, -1.8f,
++V_LINE_TO, 9.3f,
++H_LINE_TO, 7.5f,
+ CLOSE
+diff --git a/components/omnibox/browser/vector_icons/product_chrome_refresh_old.icon b/components/omnibox/browser/vector_icons/product_chrome_refresh_old.icon
+index 5c35bda..c323b59 100644
+--- a/components/omnibox/browser/vector_icons/product_chrome_refresh_old.icon
++++ b/components/omnibox/browser/vector_icons/product_chrome_refresh_old.icon
+@@ -1,51 +1,32 @@
+-// Copyright 2023 The Chromium Authors
+-// Use of this source code is governed by a BSD-style license that can be
+-// found in the LICENSE file.
++// Tantalum's mark, a rounded tile with a T, after its app icon: drawn in
++// place of Chromium's and Chrome's logos. Original artwork, Apache-2.0.
+ 
+-CANVAS_DIMENSIONS, 15,
+-MOVE_TO, 4.92, 7.5,
+-R_CUBIC_TO, 0, 0.71, 0.25, 1.31, 0.76, 1.82,
+-R_CUBIC_TO, 0.51, 0.51, 1.12, 0.76, 1.82, 0.76,
+-R_CUBIC_TO, 0.7, 0, 1.31, -0.25, 1.82, -0.76,
+-R_CUBIC_TO, 0.51, -0.51, 0.76, -1.12, 0.76, -1.82,
+-R_CUBIC_TO, 0, -0.7, -0.25, -1.31, -0.76, -1.82,
+-R_ARC_TO, 2.49, 2.49, 0, 0, 0, -1.82, -0.76,
+-R_CUBIC_TO, -0.7, 0, -1.31, 0.25, -1.82, 0.76,
+-R_ARC_TO, 2.49, 2.49, 0, 0, 0, -0.76, 1.82,
++CANVAS_DIMENSIONS, 24,
++MOVE_TO, 6, 3,
++R_H_LINE_TO, 12,
++R_ARC_TO, 3, 3, 0, 0, 1, 3, 3,
++R_V_LINE_TO, 12,
++R_ARC_TO, 3, 3, 0, 0, 1, -3, 3,
++H_LINE_TO, 6,
++R_ARC_TO, 3, 3, 0, 0, 1, -3, -3,
++V_LINE_TO, 6,
++R_ARC_TO, 3, 3, 0, 0, 1, 3, -3,
+ CLOSE,
+-MOVE_TO, 7.5, 11.48,
+-R_CUBIC_TO, 0.14, 0, 0.28, 0, 0.41, -0.02,
+-R_CUBIC_TO, 0.13, -0.01, 0.26, -0.04, 0.39, -0.07,
+-LINE_TO, 6.77, 14.06,
+-R_CUBIC_TO, -1.65, -0.19, -3.04, -0.89, -4.15, -2.12,
+-CUBIC_TO, 1.5, 10.71, 0.94, 9.24, 0.94, 7.55,
+-R_CUBIC_TO, 0, -0.46, 0.05, -0.9, 0.13, -1.33,
+-R_CUBIC_TO, 0.08, -0.44, 0.22, -0.85, 0.39, -1.25,
+-R_LINE_TO, 2.63, 4.55,
+-R_CUBIC_TO, 0.34, 0.59, 0.81, 1.07, 1.41, 1.43,
+-R_CUBIC_TO, 0.6, 0.36, 1.26, 0.54, 2.01, 0.54,
++MOVE_TO, 6.3f, 4.8f,
++R_ARC_TO, 1.5f, 1.5f, 0, 0, 0, -1.5f, 1.5f,
++R_V_LINE_TO, 11.4f,
++R_ARC_TO, 1.5f, 1.5f, 0, 0, 0, 1.5f, 1.5f,
++R_H_LINE_TO, 11.4f,
++R_ARC_TO, 1.5f, 1.5f, 0, 0, 0, 1.5f, -1.5f,
++V_LINE_TO, 6.3f,
++R_ARC_TO, 1.5f, 1.5f, 0, 0, 0, -1.5f, -1.5f,
+ CLOSE,
+-R_MOVE_TO, 0, -7.87,
+-R_CUBIC_TO, -0.87, 0, -1.65, 0.25, -2.33, 0.77,
+-R_ARC_TO, 3.95, 3.95, 0, 0, 0, -1.42, 1.94,
+-LINE_TO, 2.21, 3.66,
+-R_ARC_TO, 6.79, 6.79, 0, 0, 1, 2.27, -1.94,
+-CUBIC_TO, 5.4, 1.22, 6.4, 0.98, 7.5, 0.98,
+-R_CUBIC_TO, 1.1, 0, 2.08, 0.24, 2.99, 0.72,
+-ARC_TO, 6.66, 6.66, 0, 0, 1, 12.76, 3.6,
+-H_LINE_TO, 7.51,
+-R_LINE_TO, -0.01, 0.01,
+-CLOSE,
+-R_MOVE_TO, 6.01, 1.31,
+-R_CUBIC_TO, 0.19, 0.4, 0.32, 0.83, 0.41, 1.27,
+-R_CUBIC_TO, 0.09, 0.44, 0.15, 0.89, 0.15, 1.36,
+-R_CUBIC_TO, 0, 1.7, -0.55, 3.16, -1.68, 4.38,
+-R_CUBIC_TO, -1.11, 1.23, -2.47, 1.93, -4.1, 2.13,
+-R_LINE_TO, 2.63, -4.55,
+-R_CUBIC_TO, 0.17, -0.28, 0.29, -0.59, 0.38, -0.92,
+-R_CUBIC_TO, 0.09, -0.34, 0.15, -0.69, 0.15, -1.05,
+-R_CUBIC_TO, 0, -0.52, -0.09, -0.99, -0.28, -1.42,
+-R_ARC_TO, 3.96, 3.96, 0, 0, 0, -0.74, -1.2,
+-R_H_LINE_TO, 3.08,
+-R_V_LINE_TO, 0.01,
++MOVE_TO, 7.5f, 7.5f,
++R_H_LINE_TO, 9,
++R_V_LINE_TO, 1.8f,
++R_H_LINE_TO, -3.6f,
++R_V_LINE_TO, 7.2f,
++R_H_LINE_TO, -1.8f,
++V_LINE_TO, 9.3f,
++H_LINE_TO, 7.5f,
+ CLOSE
+diff --git a/components/omnibox/browser/vector_icons/product_old.icon b/components/omnibox/browser/vector_icons/product_old.icon
+index 89336fe..c323b59 100644
+--- a/components/omnibox/browser/vector_icons/product_old.icon
++++ b/components/omnibox/browser/vector_icons/product_old.icon
+@@ -1,91 +1,32 @@
+-// Copyright 2017 The Chromium Authors
+-// Use of this source code is governed by a BSD-style license that can be
+-// found in the LICENSE file.
++// Tantalum's mark, a rounded tile with a T, after its app icon: drawn in
++// place of Chromium's and Chrome's logos. Original artwork, Apache-2.0.
+ 
+-CANVAS_DIMENSIONS, 32,
+-MOVE_TO, 8.82, 14.1,
+-CUBIC_TO, 9.25, 12.52, 10.18, 11.12, 11.48, 10.13,
+-CUBIC_TO, 12.77, 9.13, 14.36, 8.59, 16, 8.59,
+-H_LINE_TO, 27.85,
+-CUBIC_TO, 26.65, 6.68, 25.02, 5.09, 23.08, 3.95,
+-CUBIC_TO, 21.14, 2.81, 18.96, 2.16, 16.71, 2.04,
+-CUBIC_TO, 14.47, 1.93, 12.23, 2.36, 10.18, 3.3,
+-CUBIC_TO, 8.14, 4.23, 6.35, 5.65, 4.97, 7.43,
+-LINE_TO, 8.82, 14.1,
++CANVAS_DIMENSIONS, 24,
++MOVE_TO, 6, 3,
++R_H_LINE_TO, 12,
++R_ARC_TO, 3, 3, 0, 0, 1, 3, 3,
++R_V_LINE_TO, 12,
++R_ARC_TO, 3, 3, 0, 0, 1, -3, 3,
++H_LINE_TO, 6,
++R_ARC_TO, 3, 3, 0, 0, 1, -3, -3,
++V_LINE_TO, 6,
++R_ARC_TO, 3, 3, 0, 0, 1, 3, -3,
+ CLOSE,
+-NEW_PATH,
+-MOVE_TO, 17.92, 23.2,
+-CUBIC_TO, 16.34, 23.63, 14.66, 23.53, 13.15, 22.9,
+-CUBIC_TO, 11.64, 22.28, 10.38, 21.16, 9.56, 19.74,
+-LINE_TO, 9.56, 19.75,
+-LINE_TO, 3.63, 9.48,
+-CUBIC_TO, 2.58, 11.47, 2.02, 13.68, 2, 15.93,
+-CUBIC_TO, 1.98, 18.18, 2.51, 20.4, 3.54, 22.4,
+-CUBIC_TO, 4.56, 24.4, 6.05, 26.13, 7.89, 27.43,
+-CUBIC_TO, 9.72, 28.73, 11.84, 29.57, 14.07, 29.88,
+-LINE_TO, 17.92, 23.2,
++MOVE_TO, 6.3f, 4.8f,
++R_ARC_TO, 1.5f, 1.5f, 0, 0, 0, -1.5f, 1.5f,
++R_V_LINE_TO, 11.4f,
++R_ARC_TO, 1.5f, 1.5f, 0, 0, 0, 1.5f, 1.5f,
++R_H_LINE_TO, 11.4f,
++R_ARC_TO, 1.5f, 1.5f, 0, 0, 0, 1.5f, -1.5f,
++V_LINE_TO, 6.3f,
++R_ARC_TO, 1.5f, 1.5f, 0, 0, 0, -1.5f, -1.5f,
+ CLOSE,
+-NEW_PATH,
+-MOVE_TO, 21.27, 10.78,
+-CUBIC_TO, 22.42, 11.93, 23.16, 13.44, 23.38, 15.06,
+-CUBIC_TO, 23.59, 16.68, 23.26, 18.33, 22.44, 19.74,
+-LINE_TO, 22.44, 19.75,
+-LINE_TO, 16.52, 30,
+-CUBIC_TO, 18.77, 29.92, 20.97, 29.3, 22.92, 28.19,
+-CUBIC_TO, 24.88, 27.08, 26.53, 25.52, 27.76, 23.63,
+-CUBIC_TO, 28.98, 21.74, 29.73, 19.59, 29.94, 17.35,
+-CUBIC_TO, 30.15, 15.11, 29.82, 12.86, 28.97, 10.78,
+-H_LINE_TO, 21.27,
+-CLOSE,
+-NEW_PATH,
+-MOVE_TO, 16, 21.28,
+-CUBIC_TO, 18.9, 21.28, 21.25, 18.93, 21.25, 16.03,
+-CUBIC_TO, 21.25, 13.13, 18.9, 10.78, 16, 10.78,
+-CUBIC_TO, 13.1, 10.78, 10.75, 13.13, 10.75, 16.03,
+-CUBIC_TO, 10.75, 18.93, 13.1, 21.28, 16, 21.28,
+-CLOSE,
+-NEW_PATH
+-
+-CANVAS_DIMENSIONS, 16,
+-MOVE_TO, 10.93, 5.38,
+-CUBIC_TO, 11.49, 5.99, 11.83, 6.77, 11.92, 7.59,
+-CUBIC_TO, 12, 8.42, 11.82, 9.25, 11.41, 9.97,
+-H_LINE_TO, 11.41,
+-LINE_TO, 8.52, 14.98,
+-CUBIC_TO, 9.62, 14.9, 10.68, 14.56, 11.62, 13.99,
+-CUBIC_TO, 12.57, 13.42, 13.36, 12.63, 13.94, 11.7,
+-CUBIC_TO, 14.53, 10.76, 14.88, 9.7, 14.97, 8.6,
+-CUBIC_TO, 15.07, 7.5, 14.9, 6.4, 14.49, 5.38,
+-H_LINE_TO, 10.93,
+-CLOSE,
+-NEW_PATH,
+-MOVE_TO, 4.26, 6.77,
+-CUBIC_TO, 4.52, 5.98, 5.02, 5.3, 5.69, 4.81,
+-CUBIC_TO, 6.36, 4.32, 7.17, 4.06, 8, 4.06,
+-H_LINE_TO, 13.79,
+-CUBIC_TO, 13.17, 3.15, 12.34, 2.4, 11.37, 1.87,
+-CUBIC_TO, 10.41, 1.34, 9.33, 1.04, 8.23, 1,
+-CUBIC_TO, 7.13, 0.97, 6.03, 1.19, 5.03, 1.66,
+-CUBIC_TO, 4.04, 2.13, 3.16, 2.82, 2.48, 3.69,
+-LINE_TO, 4.26, 6.77,
+-CLOSE,
+-NEW_PATH,
+-MOVE_TO, 8.81, 11.85,
+-CUBIC_TO, 7.99, 12.02, 7.15, 11.93, 6.39, 11.59,
+-CUBIC_TO, 5.64, 11.26, 5.01, 10.69, 4.59, 9.97,
+-V_LINE_TO, 9.97,
+-LINE_TO, 1.7, 4.96,
+-CUBIC_TO, 1.22, 5.95, 0.98, 7.04, 1, 8.14,
+-CUBIC_TO, 1.02, 9.25, 1.31, 10.33, 1.83, 11.3,
+-CUBIC_TO, 2.35, 12.27, 3.09, 13.11, 3.99, 13.74,
+-CUBIC_TO, 4.9, 14.37, 5.94, 14.78, 7.03, 14.93,
+-LINE_TO, 8.81, 11.85,
+-CLOSE,
+-NEW_PATH,
+-MOVE_TO, 8, 10.63,
+-CUBIC_TO, 9.45, 10.63, 10.63, 9.45, 10.63, 8,
+-CUBIC_TO, 10.63, 6.55, 9.45, 5.38, 8, 5.38,
+-CUBIC_TO, 6.55, 5.38, 5.38, 6.55, 5.38, 8,
+-CUBIC_TO, 5.38, 9.45, 6.55, 10.63, 8, 10.63,
+-CLOSE,
+-NEW_PATH
++MOVE_TO, 7.5f, 7.5f,
++R_H_LINE_TO, 9,
++R_V_LINE_TO, 1.8f,
++R_H_LINE_TO, -3.6f,
++R_V_LINE_TO, 7.2f,
++R_H_LINE_TO, -1.8f,
++V_LINE_TO, 9.3f,
++H_LINE_TO, 7.5f,
++CLOSE
+diff --git a/components/vector_icons/chromium/product.icon b/components/vector_icons/chromium/product.icon
+index 072c907..c323b59 100644
+--- a/components/vector_icons/chromium/product.icon
++++ b/components/vector_icons/chromium/product.icon
+@@ -1,30 +1,32 @@
+-// Copyright 2015 The Chromium Authors
+-// Use of this source code is governed by a BSD-style license that can be
+-// found in the LICENSE file.
++// Tantalum's mark, a rounded tile with a T, after its app icon: drawn in
++// place of Chromium's and Chrome's logos. Original artwork, Apache-2.0.
+ 
+ CANVAS_DIMENSIONS, 24,
+-MOVE_TO, 12, 7.5,
+-R_H_LINE_TO, 8.9,
+-CUBIC_TO, 19.3, 4.2, 15.9, 2, 12, 2,
+-CUBIC_TO, 8.9, 2, 6.1, 3.4, 4.3, 5.6,
+-R_LINE_TO, 3.3, 5.7,
+-R_CUBIC_TO, 0.3, -2.1, 2.2, -3.8, 4.4, -3.8,
++MOVE_TO, 6, 3,
++R_H_LINE_TO, 12,
++R_ARC_TO, 3, 3, 0, 0, 1, 3, 3,
++R_V_LINE_TO, 12,
++R_ARC_TO, 3, 3, 0, 0, 1, -3, 3,
++H_LINE_TO, 6,
++R_ARC_TO, 3, 3, 0, 0, 1, -3, -3,
++V_LINE_TO, 6,
++R_ARC_TO, 3, 3, 0, 0, 1, 3, -3,
+ CLOSE,
+-R_MOVE_TO, 0, 9,
+-R_CUBIC_TO, -1.7, 0, -3.1, -0.9, -3.9, -2.3,
+-LINE_TO, 3.6, 6.5,
+-CUBIC_TO, 2.6, 8.1, 2, 10, 2, 12,
+-R_CUBIC_TO, 0, 5, 3.6, 9.1, 8.4, 9.9,
+-R_LINE_TO, 3.3, -5.7,
+-R_CUBIC_TO, -0.6, 0.2, -1.1, 0.3, -1.7, 0.3,
++MOVE_TO, 6.3f, 4.8f,
++R_ARC_TO, 1.5f, 1.5f, 0, 0, 0, -1.5f, 1.5f,
++R_V_LINE_TO, 11.4f,
++R_ARC_TO, 1.5f, 1.5f, 0, 0, 0, 1.5f, 1.5f,
++R_H_LINE_TO, 11.4f,
++R_ARC_TO, 1.5f, 1.5f, 0, 0, 0, 1.5f, -1.5f,
++V_LINE_TO, 6.3f,
++R_ARC_TO, 1.5f, 1.5f, 0, 0, 0, -1.5f, -1.5f,
+ CLOSE,
+-R_MOVE_TO, 4.5, -4.5,
+-R_CUBIC_TO, 0, 0.8, -0.2, 1.6, -0.6, 2.2,
+-LINE_TO, 11.4, 22,
+-R_H_LINE_TO, 0.6,
+-R_CUBIC_TO, 5.5, 0, 10, -4.5, 10, -10,
+-R_CUBIC_TO, 0, -1.2, -0.2, -2.4, -0.6, -3.5,
+-R_H_LINE_TO, -6.6,
+-R_CUBIC_TO, 1, 0.8, 1.7, 2.1, 1.7, 3.5,
+-CLOSE,
+-CIRCLE, 12, 12, 3.5
++MOVE_TO, 7.5f, 7.5f,
++R_H_LINE_TO, 9,
++R_V_LINE_TO, 1.8f,
++R_H_LINE_TO, -3.6f,
++R_V_LINE_TO, 7.2f,
++R_H_LINE_TO, -1.8f,
++V_LINE_TO, 9.3f,
++H_LINE_TO, 7.5f,
++CLOSE
+diff --git a/components/vector_icons/chromium/product_refresh.icon b/components/vector_icons/chromium/product_refresh.icon
+index 9551dab..c323b59 100644
+--- a/components/vector_icons/chromium/product_refresh.icon
++++ b/components/vector_icons/chromium/product_refresh.icon
+@@ -1,79 +1,32 @@
+-// Copyright 2024 The Chromium Authors
+-// Use of this source code is governed by a BSD-style license that can be
+-// found in the LICENSE file.
++// Tantalum's mark, a rounded tile with a T, after its app icon: drawn in
++// place of Chromium's and Chrome's logos. Original artwork, Apache-2.0.
+ 
+ CANVAS_DIMENSIONS, 24,
+-FILL_RULE_NONZERO,
+-// Transparent
+-PATH_COLOR_ARGB, 0xFF, 0xFF, 0xFF, 0xFF,
+-MOVE_TO, 12, 17.99,
+-CUBIC_TO, 15.31, 17.99, 18, 15.31, 18, 11.99,
+-CUBIC_TO, 18, 8.68, 15.31, 5.99, 12, 5.99,
+-CUBIC_TO, 8.69, 5.99, 6, 8.68, 6, 11.99,
+-CUBIC_TO, 6, 15.31, 8.69, 17.99, 12, 17.99,
+-CLOSE,
+-NEW_PATH,
+-FILL_RULE_NONZERO,
+-// Right color
+-PATH_COLOR_ARGB, 0xFF, 0xAE, 0xCB, 0xFA,
+-MOVE_TO, 17.2, 15,
+-LINE_TO, 12.01, 23.99,
+-CUBIC_TO, 14.11, 23.99, 16.18, 23.44, 18, 22.39,
+-CUBIC_TO, 19.83, 21.33, 21.34, 19.82, 22.4, 18,
+-CUBIC_TO, 23.45, 16.17, 24, 14.1, 24, 12,
+-CUBIC_TO, 24, 9.89, 23.44, 7.82, 22.38, 6,
+-LINE_TO, 12, 6,
+-LINE_TO, 11.99, 6.01,
+-CUBIC_TO, 13.05, 6, 14.08, 6.28, 15, 6.8,
+-CUBIC_TO, 15.91, 7.33, 16.67, 8.08, 17.2, 9,
+-CUBIC_TO, 17.73, 9.91, 18, 10.94, 18, 12,
+-CUBIC_TO, 18, 13.05, 17.72, 14.09, 17.2, 15,
+-V_LINE_TO, 15,
+-CLOSE,
+-NEW_PATH,
+-FILL_RULE_NONZERO,
+-// Left color
+-PATH_COLOR_ARGB, 0xFF, 0x66, 0x9D, 0xF6,
+-MOVE_TO, 6.8, 15,
+-LINE_TO, 1.61, 6.01,
+-CUBIC_TO, 0.56, 7.83, 0, 9.9, 0, 12.01,
+-CUBIC_TO, 0, 14.11, 0.56, 16.18, 1.61, 18.01,
+-CUBIC_TO, 2.66, 19.83, 4.18, 21.34, 6.01, 22.39,
+-CUBIC_TO, 7.83, 23.44, 9.9, 23.99, 12.01, 23.99,
+-LINE_TO, 17.2, 15,
+-V_LINE_TO, 14.99,
+-CUBIC_TO, 16.67, 15.9, 15.92, 16.66, 15, 17.19,
+-CUBIC_TO, 14.09, 17.72, 13.06, 18, 12, 18,
+-CUBIC_TO, 10.95, 18, 9.91, 17.73, 9, 17.2,
+-CUBIC_TO, 8.09, 16.67, 7.33, 15.91, 6.8, 15,
+-V_LINE_TO, 15,
+-CLOSE,
+-NEW_PATH,
+-FILL_RULE_NONZERO,
+-// Central color
+-PATH_COLOR_ARGB, 0xFF, 0x1A, 0x73, 0xE8,
+-MOVE_TO, 12, 16.75,
+-CUBIC_TO, 14.62, 16.75, 16.75, 14.62, 16.75, 12,
+-CUBIC_TO, 16.75, 9.38, 14.62, 7.25, 12, 7.25,
+-CUBIC_TO, 9.38, 7.25, 7.25, 9.38, 7.25, 12,
+-CUBIC_TO, 7.25, 14.62, 9.38, 16.75, 12, 16.75,
+-CLOSE,
+-NEW_PATH,
+-FILL_RULE_NONZERO,
+-// Upper color
+-PATH_COLOR_ARGB, 0xFF, 0x19, 0x67, 0xD2,
+-MOVE_TO, 12, 6,
+-H_LINE_TO, 22.38,
+-CUBIC_TO, 21.33, 4.18, 19.82, 2.66, 17.99, 1.61,
+-CUBIC_TO, 16.17, 0.55, 14.1, 0, 11.99, 0,
+-CUBIC_TO, 9.89, 0, 7.82, 0.56, 6, 1.61,
+-CUBIC_TO, 4.17, 2.67, 2.66, 4.18, 1.61, 6.01,
+-LINE_TO, 6.8, 15,
+-LINE_TO, 6.81, 15,
+-CUBIC_TO, 6.28, 14.09, 6, 13.06, 6, 12,
+-CUBIC_TO, 6, 10.95, 6.27, 9.91, 6.8, 9,
+-CUBIC_TO, 7.33, 8.09, 8.08, 7.33, 9, 6.8,
+-CUBIC_TO, 9.91, 6.28, 10.95, 6, 12, 6,
++MOVE_TO, 6, 3,
++R_H_LINE_TO, 12,
++R_ARC_TO, 3, 3, 0, 0, 1, 3, 3,
++R_V_LINE_TO, 12,
++R_ARC_TO, 3, 3, 0, 0, 1, -3, 3,
++H_LINE_TO, 6,
++R_ARC_TO, 3, 3, 0, 0, 1, -3, -3,
+ V_LINE_TO, 6,
++R_ARC_TO, 3, 3, 0, 0, 1, 3, -3,
+ CLOSE,
+-NEW_PATH
++MOVE_TO, 6.3f, 4.8f,
++R_ARC_TO, 1.5f, 1.5f, 0, 0, 0, -1.5f, 1.5f,
++R_V_LINE_TO, 11.4f,
++R_ARC_TO, 1.5f, 1.5f, 0, 0, 0, 1.5f, 1.5f,
++R_H_LINE_TO, 11.4f,
++R_ARC_TO, 1.5f, 1.5f, 0, 0, 0, 1.5f, -1.5f,
++V_LINE_TO, 6.3f,
++R_ARC_TO, 1.5f, 1.5f, 0, 0, 0, -1.5f, -1.5f,
++CLOSE,
++MOVE_TO, 7.5f, 7.5f,
++R_H_LINE_TO, 9,
++R_V_LINE_TO, 1.8f,
++R_H_LINE_TO, -3.6f,
++R_V_LINE_TO, 7.2f,
++R_H_LINE_TO, -1.8f,
++V_LINE_TO, 9.3f,
++H_LINE_TO, 7.5f,
++CLOSE
+diff --git a/ui/message_center/vector_icons/chrome_product.icon b/ui/message_center/vector_icons/chrome_product.icon
+index bf04813..c323b59 100644
+--- a/ui/message_center/vector_icons/chrome_product.icon
++++ b/ui/message_center/vector_icons/chrome_product.icon
+@@ -1,48 +1,32 @@
+-// Copyright 2026 The Chromium Authors
+-// Use of this source code is governed by a BSD-style license that can be
+-// found in the LICENSE file.
++// Tantalum's mark, a rounded tile with a T, after its app icon: drawn in
++// place of Chromium's and Chrome's logos. Original artwork, Apache-2.0.
+ 
+ CANVAS_DIMENSIONS, 24,
+-FILL_RULE_NONZERO,
+-MOVE_TO, 9.18f, 14.9f,
+-R_CUBIC_TO, 0.78f, 0.79f, 1.72f, 1.18f, 2.82f, 1.18f,
+-R_CUBIC_TO, 1.1f, 0, 2.04f, -0.39f, 2.82f, -1.18f,
+-R_CUBIC_TO, 0.79f, -0.78f, 1.18f, -1.72f, 1.18f, -2.82f,
+-R_CUBIC_TO, 0, -1.1f, -0.39f, -2.04f, -1.18f, -2.82f,
+-R_CUBIC_TO, -0.78f, -0.78f, -1.72f, -1.18f, -2.82f, -1.18f,
+-R_CUBIC_TO, -1.1f, 0, -2.04f, 0.39f, -2.82f, 1.18f,
+-CUBIC_TO, 8.39f, 10.04f, 8, 10.98f, 8, 12.07f,
+-R_CUBIC_TO, 0, 1.1f, 0.39f, 2.04f, 1.18f, 2.82f,
++MOVE_TO, 6, 3,
++R_H_LINE_TO, 12,
++R_ARC_TO, 3, 3, 0, 0, 1, 3, 3,
++R_V_LINE_TO, 12,
++R_ARC_TO, 3, 3, 0, 0, 1, -3, 3,
++H_LINE_TO, 6,
++R_ARC_TO, 3, 3, 0, 0, 1, -3, -3,
++V_LINE_TO, 6,
++R_ARC_TO, 3, 3, 0, 0, 1, 3, -3,
+ CLOSE,
+-MOVE_TO, 12, 18.07f,
+-R_CUBIC_TO, 0.22f, 0, 0.43f, -0.01f, 0.63f, -0.02f,
+-R_CUBIC_TO, 0.2f, -0.02f, 0.4f, -0.05f, 0.6f, -0.1f,
+-LINE_TO, 10.88f, 22,
+-R_CUBIC_TO, -2.52f, -0.28f, -4.62f, -1.36f, -6.32f, -3.24f,
+-CUBIC_TO, 2.85f, 16.89f, 2, 14.66f, 2, 12.07f,
+-R_CUBIC_TO, 0, -0.7f, 0.07f, -1.38f, 0.2f, -2.03f,
+-R_CUBIC_TO, 0.13f, -0.66f, 0.34f, -1.29f, 0.6f, -1.89f,
+-R_LINE_TO, 4, 6.93f,
+-R_ARC_TO, 5.97f, 5.97f, 0, 0, 0, 2.15f, 2.18f,
+-R_CUBIC_TO, 0.92f, 0.55f, 1.93f, 0.82f, 3.05f, 0.82f,
++MOVE_TO, 6.3f, 4.8f,
++R_ARC_TO, 1.5f, 1.5f, 0, 0, 0, -1.5f, 1.5f,
++R_V_LINE_TO, 11.4f,
++R_ARC_TO, 1.5f, 1.5f, 0, 0, 0, 1.5f, 1.5f,
++R_H_LINE_TO, 11.4f,
++R_ARC_TO, 1.5f, 1.5f, 0, 0, 0, 1.5f, -1.5f,
++V_LINE_TO, 6.3f,
++R_ARC_TO, 1.5f, 1.5f, 0, 0, 0, -1.5f, -1.5f,
+ CLOSE,
+-R_MOVE_TO, 0, -12,
+-R_CUBIC_TO, -1.33f, 0, -2.52f, 0.39f, -3.55f, 1.16f,
+-CUBIC_TO, 7.42f, 8.01f, 6.7f, 9, 6.3f, 10.2f,
+-LINE_TO, 3.95f, 6.15f,
+-R_ARC_TO, 10.3f, 10.3f, 0, 0, 1, 3.46f, -2.96f,
+-R_CUBIC_TO, 1.39f, -0.74f, 2.92f, -1.11f, 4.59f, -1.11f,
+-R_CUBIC_TO, 1.65f, 0, 3.17f, 0.36f, 4.55f, 1.09f,
+-ARC_TO, 10.17f, 10.17f, 0, 0, 1, 20, 6.07f,
+-CLOSE,
+-R_MOVE_TO, 9.15f, 2,
+-R_CUBIC_TO, 0.29f, 0.62f, 0.5f, 1.26f, 0.64f, 1.93f,
+-R_CUBIC_TO, 0.14f, 0.67f, 0.21f, 1.36f, 0.21f, 2.07f,
+-R_CUBIC_TO, 0, 2.59f, -0.85f, 4.81f, -2.54f, 6.68f,
+-R_CUBIC_TO, -1.69f, 1.87f, -3.78f, 2.95f, -6.26f, 3.25f,
+-R_LINE_TO, 4, -6.93f,
+-R_CUBIC_TO, 0.25f, -0.43f, 0.45f, -0.9f, 0.59f, -1.41f,
+-R_CUBIC_TO, 0.14f, -0.51f, 0.21f, -1.04f, 0.21f, -1.59f,
+-R_CUBIC_TO, 0, -0.78f, -0.14f, -1.51f, -0.41f, -2.19f,
+-R_ARC_TO, 6.07f, 6.07f, 0, 0, 0, -1.14f, -1.81f,
++MOVE_TO, 7.5f, 7.5f,
++R_H_LINE_TO, 9,
++R_V_LINE_TO, 1.8f,
++R_H_LINE_TO, -3.6f,
++R_V_LINE_TO, 7.2f,
++R_H_LINE_TO, -1.8f,
++V_LINE_TO, 9.3f,
++H_LINE_TO, 7.5f,
+ CLOSE
+diff --git a/ui/message_center/vector_icons/product_old.icon b/ui/message_center/vector_icons/product_old.icon
+index 7a9570e..c323b59 100644
+--- a/ui/message_center/vector_icons/product_old.icon
++++ b/ui/message_center/vector_icons/product_old.icon
+@@ -1,35 +1,32 @@
+-// Copyright 2017 The Chromium Authors
+-// Use of this source code is governed by a BSD-style license that can be
+-// found in the LICENSE file.
++// Tantalum's mark, a rounded tile with a T, after its app icon: drawn in
++// place of Chromium's and Chrome's logos. Original artwork, Apache-2.0.
+ 
+-CANVAS_DIMENSIONS, 96,
+-MOVE_TO, 84.25, 30.5,
+-CUBIC_TO, 77.85, 17.3, 63.6, 8, 48, 8,
+-R_CUBIC_TO, -12.4, 0, -23.6, 5.6, -30.8, 14.4,
+-R_LINE_TO, 13.2, 22.8,
+-R_CUBIC_TO, 1.2, -8.4, 8.8, -14.7, 17.6, -14.7,
+-R_H_LINE_TO, 36.25,
++CANVAS_DIMENSIONS, 24,
++MOVE_TO, 6, 3,
++R_H_LINE_TO, 12,
++R_ARC_TO, 3, 3, 0, 0, 1, 3, 3,
++R_V_LINE_TO, 12,
++R_ARC_TO, 3, 3, 0, 0, 1, -3, 3,
++H_LINE_TO, 6,
++R_ARC_TO, 3, 3, 0, 0, 1, -3, -3,
++V_LINE_TO, 6,
++R_ARC_TO, 3, 3, 0, 0, 1, 3, -3,
+ CLOSE,
+-MOVE_TO, 48, 66,
+-R_CUBIC_TO, -6.8, 0, -12.4, -3.6, -15.6, -9.2,
+-LINE_TO, 14.4, 26,
+-CUBIC_TO, 10.4, 32.4, 8, 40, 8, 48,
+-R_CUBIC_TO, 0, 20, 14.4, 36.4, 33.6, 39.6,
+-R_LINE_TO, 13.2, -22.8,
+-R_CUBIC_TO, -2.4, 0.8, -4.4, 1.2, -6.8, 1.2,
++MOVE_TO, 6.3f, 4.8f,
++R_ARC_TO, 1.5f, 1.5f, 0, 0, 0, -1.5f, 1.5f,
++R_V_LINE_TO, 11.4f,
++R_ARC_TO, 1.5f, 1.5f, 0, 0, 0, 1.5f, 1.5f,
++R_H_LINE_TO, 11.4f,
++R_ARC_TO, 1.5f, 1.5f, 0, 0, 0, 1.5f, -1.5f,
++V_LINE_TO, 6.3f,
++R_ARC_TO, 1.5f, 1.5f, 0, 0, 0, -1.5f, -1.5f,
+ CLOSE,
+-R_MOVE_TO, 18, -18,
+-R_CUBIC_TO, 0, -5.6, -4, -11.8, -8, -15,
+-R_H_LINE_TO, 27.5,
+-R_CUBIC_TO, 1.6, 4.4, 2.5, 10.2, 2.5, 15,
+-R_CUBIC_TO, 0, 22, -18, 40, -40, 40,
+-R_H_LINE_TO, -2.4,
+-R_LINE_TO, 18, -31.2,
+-R_CUBIC_TO, 1.6, -2.4, 2.4, -5.6, 2.4, -8.8,
+-CLOSE,
+-MOVE_TO, 48, 62,
+-R_CUBIC_TO, -7.73, 0, -14, -6.27, -14, -14,
+-R_CUBIC_TO, 0, -7.73, 6.27, -14, 14, -14,
+-R_CUBIC_TO, 7.73, 0, 14, 6.27, 14, 14,
+-R_CUBIC_TO, 0, 7.73, -6.27, 14, -14, 14,
++MOVE_TO, 7.5f, 7.5f,
++R_H_LINE_TO, 9,
++R_V_LINE_TO, 1.8f,
++R_H_LINE_TO, -3.6f,
++R_V_LINE_TO, 7.2f,
++R_H_LINE_TO, -1.8f,
++V_LINE_TO, 9.3f,
++H_LINE_TO, 7.5f,
+ CLOSE
+diff --git a/ui/webui/resources/cr_elements/icons.html.ts b/ui/webui/resources/cr_elements/icons.html.ts
+index e9d6865..8cf71ae 100644
+--- a/ui/webui/resources/cr_elements/icons.html.ts
++++ b/ui/webui/resources/cr_elements/icons.html.ts
+@@ -91,8 +91,8 @@ if (document.documentElement.hasAttribute('webui-rounded-icons')) {
+       <g id="chevron-right">
+         <path d="m13.05 12-4.1-4.102a.87.87 0 0 1-.274-.636.87.87 0 0 1 .273-.637.879.879 0 0 1 1.277 0l4.75 4.75a.84.84 0 0 1 .188.29c.04.105.063.218.063.335 0 .117-.024.23-.063.336a.84.84 0 0 1-.187.289l-4.75 4.75a.822.822 0 0 1-.625.262.902.902 0 0 1-.625-.285.883.883 0 0 1-.278-.641.88.88 0 0 1 .278-.637Zm0 0"></path>
+       </g>
+-      <g id="chrome-product">
+-        <path d="M9.45 14.574c.698.7 1.55 1.051 2.55 1.051 1 0 1.852-.352 2.55-1.05.7-.7 1.052-1.552 1.052-2.552s-.352-1.847-1.051-2.546C13.85 8.773 13 8.426 12 8.426c-1 0-1.852.347-2.55 1.05-.7.7-1.052 1.547-1.052 2.547 0 1 .352 1.852 1.051 2.551ZM12 17.426c.184 0 .371-.004.563-.012.19-.012.378-.039.562-.09l-2.45 4.2c-2.402-.266-4.378-1.31-5.937-3.126-1.558-1.816-2.34-3.941-2.34-6.375 0-.714.082-1.418.239-2.109.16-.691.398-1.371.715-2.039l4 6.852A4.988 4.988 0 0 0 9.3 16.71a5.346 5.346 0 0 0 2.699.715Zm0-10.801a5.114 5.114 0 0 0-3.164 1.05 5.499 5.499 0 0 0-1.938 2.7L4.45 6.125a8.93 8.93 0 0 1 3.313-2.738A9.61 9.61 0 0 1 12 2.426c1.582 0 3.074.375 4.477 1.125a9.739 9.739 0 0 1 3.449 3.074Zm8.898 1.8c.25.583.43 1.177.54 1.774.109.602.164 1.211.164 1.824 0 2.586-.836 4.754-2.5 6.516-1.668 1.758-3.793 2.777-6.375 3.063l3.921-6.875c.235-.418.418-.852.551-1.301a5.058 5.058 0 0 0-.176-3.324A5.943 5.943 0 0 0 16 8.426Zm0 0"></path>
++      <g id="chrome-product" viewBox="0 0 24 24">
++        <path d="M6 3h12a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3ZM6.3 4.8a1.5 1.5 0 0 0-1.5 1.5v11.4a1.5 1.5 0 0 0 1.5 1.5h11.4a1.5 1.5 0 0 0 1.5-1.5V6.3a1.5 1.5 0 0 0-1.5-1.5ZM7.5 7.5h9v1.8h-3.6v7.2h-1.8V9.3H7.5Z"></path>
+       </g>
+       <g id="close">
+         <path d="m12 13.273-4.102 4.102a.816.816 0 0 1-.625.262.91.91 0 0 1-.625-.285.879.879 0 0 1 0-1.278L10.727 12 6.625 7.898a.83.83 0 0 1-.262-.636.914.914 0 0 1 .285-.637.879.879 0 0 1 1.278 0L12 10.727l4.102-4.102a.87.87 0 0 1 .636-.273.87.87 0 0 1 .637.273.87.87 0 0 1 .273.637.87.87 0 0 1-.273.636L13.273 12l4.102 4.102c.184.183.273.39.273.625 0 .23-.09.441-.273.625a.87.87 0 0 1-.637.273.87.87 0 0 1-.636-.273Zm0 0"></path>
+@@ -309,9 +309,8 @@ if (document.documentElement.hasAttribute('webui-rounded-icons')) {
+       <g id="chevron-right">
+         <path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"></path>
+       </g>
+-      <g id="chrome-product" viewBox="0 -960 960 960">
+-        <path d="M336-479q0 60 42 102t102 42q60 0 102-42t42-102q0-60-42-102t-102-42q-60 0-102 42t-42 102Zm144 216q11 0 22.5-.5T525-267L427-99q-144-16-237.5-125T96-479q0-43 9.5-84.5T134-645l160 274q28 51 78 79.5T480-263Zm0-432q-71 0-126.5 42T276-545l-98-170q53-71 132.5-109.5T480-863q95 0 179 45t138 123H480Zm356 72q15 35 21.5 71t6.5 73q0 155-100 260.5T509-96l157-275q14-25 22-52t8-56q0-40-15-77t-41-67h196Z">
+-        </path>
++      <g id="chrome-product" viewBox="0 0 24 24">
++        <path d="M6 3h12a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3ZM6.3 4.8a1.5 1.5 0 0 0-1.5 1.5v11.4a1.5 1.5 0 0 0 1.5 1.5h11.4a1.5 1.5 0 0 0 1.5-1.5V6.3a1.5 1.5 0 0 0-1.5-1.5ZM7.5 7.5h9v1.8h-3.6v7.2h-1.8V9.3H7.5Z"></path>
+       </g>
+       <g id="close">
+         <path

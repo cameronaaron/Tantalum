@@ -1,0 +1,374 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+
+Answer sums in the address bar on the device.
+
+A command bar should answer arithmetic as it's typed. Chromium's
+CalculatorProvider only re-shows calculator answers that come back in the
+default search engine's suggestions: DuckDuckGo sends none, and getting one
+means sending the typed text off the device. With
+kTantalumLocalCalculator (on by default), the provider evaluates the input
+itself with components/omnibox/browser/tantalum_calculator.h and suggests
+"2+2 = 4". The suggestion is never the default match, so Enter still does
+what was typed; choosing it searches for the expression, as an upstream
+calculator answer does.
+
+The evaluator reads numbers, + - * / ^ (and × ÷), parentheses and spaces,
+caps the input at 200 characters and the nesting at 32 levels, and gives no
+answer for a bare number, a number with a leading zero (dates, phone
+numbers), anything incomplete or a result that isn't finite. It uses the
+standard library only, so crates/patchset/tests/calculator.rs builds
+macos/tests/calculator_test.cc against the header as this patch creates it.
+
+macOS build only: patches/macos/ is applied by tantalum-build and never by
+the Linux RPM.
+---
+diff --git a/components/omnibox/browser/BUILD.gn b/components/omnibox/browser/BUILD.gn
+index b5ed147..593a7c2 100644
+--- a/components/omnibox/browser/BUILD.gn
++++ b/components/omnibox/browser/BUILD.gn
+@@ -233,6 +233,7 @@ static_library("browser") {
+     "builtin_provider.h",
+     "calculator_provider.cc",
+     "calculator_provider.h",
++    "tantalum_calculator.h",
+     "clipboard_provider.cc",
+     "clipboard_provider.h",
+     "contextual_search_provider.cc",
+diff --git a/components/omnibox/browser/calculator_provider.cc b/components/omnibox/browser/calculator_provider.cc
+index 6661ad8..9ece321 100644
+--- a/components/omnibox/browser/calculator_provider.cc
++++ b/components/omnibox/browser/calculator_provider.cc
+@@ -6,10 +6,14 @@
+ 
+ #include <algorithm>
+ #include <limits>
++#include <optional>
++#include <string>
+ #include <vector>
+ 
+ #include "base/check.h"
++#include "base/feature_list.h"
+ #include "base/strings/string_util.h"
++#include "base/strings/utf_string_conversions.h"
+ #include "base/time/time.h"
+ #include "components/omnibox/browser/autocomplete_input.h"
+ #include "components/omnibox/browser/autocomplete_match.h"
+@@ -17,9 +21,77 @@
+ #include "components/omnibox/browser/autocomplete_provider.h"
+ #include "components/omnibox/browser/autocomplete_provider_client.h"
+ #include "components/omnibox/browser/autocomplete_provider_listener.h"
++#include "components/omnibox/browser/base_search_provider.h"
+ #include "components/omnibox/browser/provider_state_service.h"
+ #include "components/omnibox/browser/search_provider.h"
++#include "components/omnibox/browser/search_suggestion_parser.h"
++#include "components/omnibox/browser/tantalum_calculator.h"
+ #include "components/omnibox/common/omnibox_feature_configs.h"
++#include "components/search_engines/template_url.h"
++#include "components/search_engines/template_url_service.h"
++#include "components/strings/grit/components_strings.h"
++#include "ui/base/l10n/l10n_util.h"
++
++namespace {
++
++// Tantalum: answers the arithmetic the user types on the device. Upstream
++// only re-shows calculator answers that come back in the default search
++// engine's suggestions, which DuckDuckGo doesn't send and which need the
++// typed text to leave the device first.
++BASE_FEATURE(kTantalumLocalCalculator, base::FEATURE_ENABLED_BY_DEFAULT);
++
++// A "2+2 = 4" suggestion for `input`, or nothing if `input` isn't a sum.
++// Choosing it searches for the expression, like an upstream calculator
++// answer; it is never the default match, so Enter still does what the user
++// typed.
++std::optional<AutocompleteMatch> LocalCalculatorMatch(
++    AutocompleteProvider* provider,
++    AutocompleteProviderClient* client,
++    const AutocompleteInput& input) {
++  if (!base::FeatureList::IsEnabled(kTantalumLocalCalculator)) {
++    return std::nullopt;
++  }
++  const std::u16string expression =
++      base::CollapseWhitespace(input.text(), false);
++  const std::optional<std::string> answer =
++      tantalum::calculator::Evaluate(base::UTF16ToUTF8(expression));
++  TemplateURLService* service = client->GetTemplateURLService();
++  if (!answer || !service || !service->GetDefaultSearchProvider()) {
++    return std::nullopt;
++  }
++  // Built the way upstream builds a calculator answer that comes from the
++  // server: the answer is the suggestion and the typed expression is what
++  // choosing it searches for.
++  const std::u16string result = base::UTF8ToUTF16(*answer);
++  SearchSuggestionParser::SuggestResult suggestion(
++      result, omnibox::AutocompleteMatchType::kCalculator,
++      /*suggest_type=*/omnibox::TYPE_NATIVE_CHROME, /*subtypes=*/{},
++      /*from_keyword=*/false,
++      /*navigational_intent=*/omnibox::NAV_INTENT_NONE, /*relevance=*/0,
++      /*relevance_from_server=*/false, /*input_text=*/expression);
++  suggestion.set_received_after_last_keystroke(false);
++  AutocompleteMatch match = BaseSearchProvider::CreateSearchSuggestion(
++      provider, input, /*in_keyword_mode=*/false, suggestion,
++      service->GetDefaultSearchProvider(), service->search_terms_data(),
++      TemplateURLRef::NO_SUGGESTION_CHOSEN,
++      /*append_extra_query_params_from_command_line=*/false);
++  if (!match.destination_url.is_valid()) {
++    return std::nullopt;
++  }
++  match.provider = provider;
++  match.relevance = omnibox_feature_configs::CalcProvider::Get().score;
++  match.allowed_to_be_default_match = false;
++  match.deletable = false;
++  match.contents = l10n_util::GetStringFUTF16(
++      IDS_OMNIBOX_ONE_LINE_CALCULATOR_SUGGESTION_TEMPLATE, expression, result);
++  match.contents_class = {{0, ACMatchClassification::NONE}};
++  match.description.clear();
++  match.description_class.clear();
++  match.fill_into_edit = result;
++  return match;
++}
++
++}  // namespace
+ 
+ CalculatorProvider::CalculatorProvider(AutocompleteProviderClient* client,
+                                        AutocompleteProviderListener* listener,
+@@ -40,6 +112,12 @@ void CalculatorProvider::Start(const AutocompleteInput& input,
+     return;
+ 
+   matches_.clear();
++  if (std::optional<AutocompleteMatch> local =
++          LocalCalculatorMatch(this, client_, input)) {
++    matches_.push_back(std::move(*local));
++    done_ = true;
++    return;
++  }
+   done_ = input.omit_asynchronous_matches();
+   if (done_)
+     return;
+diff --git a/components/omnibox/browser/tantalum_calculator.h b/components/omnibox/browser/tantalum_calculator.h
+new file mode 100644
+index 0000000..cd5d152
+--- /dev/null
++++ b/components/omnibox/browser/tantalum_calculator.h
+@@ -0,0 +1,212 @@
++// Copyright 2026 The Tantalum Authors
++// Licensed under the Apache License, Version 2.0; see
++// http://www.apache.org/licenses/LICENSE-2.0
++
++#ifndef COMPONENTS_OMNIBOX_BROWSER_TANTALUM_CALCULATOR_H_
++#define COMPONENTS_OMNIBOX_BROWSER_TANTALUM_CALCULATOR_H_
++
++// Evaluates the arithmetic a user types into the omnibox, on the device, so
++// a sum gets an answer without a search engine. Standard library only, so
++// macos/tests/calculator_test.cc can test this exact file outside Chromium.
++//
++// It reads numbers, + - * / ^ (and the signs × ÷), parentheses and spaces.
++// Input is untrusted: it is capped in length and in nesting depth, and
++// anything else, an incomplete expression, or a result that is not finite
++// gives no answer. A bare number gives none either, nor does a number with
++// a leading zero ("2024-01-05" is a date, not a sum).
++
++#include <cmath>
++#include <cstddef>
++#include <iomanip>
++#include <locale>
++#include <optional>
++#include <sstream>
++#include <string>
++#include <string_view>
++
++namespace tantalum::calculator {
++
++inline constexpr std::size_t kMaxInputLength = 200;
++inline constexpr int kMaxDepth = 32;
++
++namespace internal {
++
++class Parser {
++ public:
++  explicit Parser(std::string_view text) : text_(text) {}
++
++  std::optional<double> Parse() {
++    std::optional<double> value = Sum();
++    SkipSpace();
++    if (!value || pos_ != text_.size() || binary_operators_ == 0) {
++      return std::nullopt;
++    }
++    return value;
++  }
++
++ private:
++  void SkipSpace() {
++    while (pos_ < text_.size() && text_[pos_] == ' ') {
++      ++pos_;
++    }
++  }
++
++  // Consumes `token` after any spaces, if it is next.
++  bool Take(std::string_view token) {
++    SkipSpace();
++    if (text_.substr(pos_, token.size()) == token) {
++      pos_ += token.size();
++      return true;
++    }
++    return false;
++  }
++
++  std::optional<double> Sum() {
++    std::optional<double> value = Product();
++    while (value) {
++      if (Take("+")) {
++        std::optional<double> rhs = Product();
++        value = rhs ? std::optional<double>(*value + *rhs) : std::nullopt;
++      } else if (Take("-")) {
++        std::optional<double> rhs = Product();
++        value = rhs ? std::optional<double>(*value - *rhs) : std::nullopt;
++      } else {
++        break;
++      }
++      ++binary_operators_;
++    }
++    return value;
++  }
++
++  std::optional<double> Product() {
++    std::optional<double> value = Unary();
++    while (value) {
++      if (Take("*") || Take("\xC3\x97")) {
++        std::optional<double> rhs = Unary();
++        value = rhs ? std::optional<double>(*value * *rhs) : std::nullopt;
++      } else if (Take("/") || Take("\xC3\xB7")) {
++        std::optional<double> rhs = Unary();
++        value = rhs ? std::optional<double>(*value / *rhs) : std::nullopt;
++      } else {
++        break;
++      }
++      ++binary_operators_;
++    }
++    return value;
++  }
++
++  // Unary signs bind looser than ^, so -2^2 is -4. Every recursion, through
++  // a sign or a parenthesis, passes here, so this bounds the stack.
++  std::optional<double> Unary() {
++    if (++depth_ > kMaxDepth) {
++      --depth_;
++      return std::nullopt;
++    }
++    std::optional<double> value;
++    if (Take("-")) {
++      value = Unary();
++      if (value) {
++        value = -*value;
++      }
++    } else if (Take("+")) {
++      value = Unary();
++    } else {
++      value = Power();
++    }
++    --depth_;
++    return value;
++  }
++
++  // ^ is right-associative: 2^3^2 is 2^9.
++  std::optional<double> Power() {
++    std::optional<double> base = Primary();
++    if (base && Take("^")) {
++      ++binary_operators_;
++      std::optional<double> exponent = Unary();
++      return exponent ? std::optional<double>(std::pow(*base, *exponent))
++                      : std::nullopt;
++    }
++    return base;
++  }
++
++  std::optional<double> Primary() {
++    if (Take("(")) {
++      // Unary() counts the depth: every way back into Sum() passes it.
++      std::optional<double> value = Sum();
++      return value && Take(")") ? value : std::nullopt;
++    }
++    SkipSpace();
++    return Number();
++  }
++
++  static bool IsDigit(char c) { return c >= '0' && c <= '9'; }
++
++  std::optional<double> Number() {
++    const std::size_t start = pos_;
++    while (pos_ < text_.size() && IsDigit(text_[pos_])) {
++      ++pos_;
++    }
++    const std::size_t int_digits = pos_ - start;
++    std::size_t frac_digits = 0;
++    if (pos_ < text_.size() && text_[pos_] == '.') {
++      ++pos_;
++      while (pos_ < text_.size() && IsDigit(text_[pos_])) {
++        ++pos_;
++        ++frac_digits;
++      }
++    }
++    if (int_digits + frac_digits == 0) {
++      return std::nullopt;
++    }
++    if (int_digits > 1 && text_[start] == '0') {
++      return std::nullopt;
++    }
++    double value = 0;
++    double scale = 1;
++    bool fraction = false;
++    for (std::size_t i = start; i < pos_; ++i) {
++      if (text_[i] == '.') {
++        fraction = true;
++        continue;
++      }
++      const int digit = text_[i] - '0';
++      if (fraction) {
++        scale /= 10;
++        value += digit * scale;
++      } else {
++        value = value * 10 + digit;
++      }
++    }
++    return value;
++  }
++
++  std::string_view text_;
++  std::size_t pos_ = 0;
++  int depth_ = 0;
++  int binary_operators_ = 0;
++};
++
++}  // namespace internal
++
++// The answer to `input` as text ("4", "0.333333333333", "1e+21"), or
++// nothing if `input` is not a sum this reads.
++inline std::optional<std::string> Evaluate(std::string_view input) {
++  if (input.empty() || input.size() > kMaxInputLength) {
++    return std::nullopt;
++  }
++  std::optional<double> value = internal::Parser(input).Parse();
++  if (!value || !std::isfinite(*value)) {
++    return std::nullopt;
++  }
++  if (*value == 0) {
++    value = 0.0;  // No "-0".
++  }
++  std::ostringstream out;
++  out.imbue(std::locale::classic());
++  out << std::setprecision(12) << *value;
++  return out.str();
++}
++
++}  // namespace tantalum::calculator
++
++#endif  // COMPONENTS_OMNIBOX_BROWSER_TANTALUM_CALCULATOR_H_

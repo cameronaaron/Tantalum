@@ -1,0 +1,302 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+
+Make DuckDuckGo the default search engine everywhere.
+
+Chromium picks the default for a new profile in
+GetPrepopulatedFallbackSearch: Google if the country's list has it, else
+the list's first engine. search-config-improvements.patch reorders the
+lists and rewrites Google's URLs but leaves that choice alone, so a fresh
+macOS profile searched with Google. Pick DuckDuckGo instead, and add it to
+the 11 lists that lacked it (CN, HK, KH, KR, LA, MN, MO, TW, UZ, VN and ZZ,
+the list for unknown countries), so the default is the same from the first
+launch in every country. The other engines stay available in Settings.
+
+macOS build only: patches/macos/ is applied by tantalum-build and never by
+the Linux RPM.
+---
+diff --git a/components/search_engines/template_url_prepopulate_data.cc b/components/search_engines/template_url_prepopulate_data.cc
+index a59731e..9ae929f 100644
+--- a/components/search_engines/template_url_prepopulate_data.cc
++++ b/components/search_engines/template_url_prepopulate_data.cc
+@@ -345,18 +345,20 @@ std::vector<raw_ptr<const PrepopulatedEngine>> GetAllPrepopulatedEngines(
+ void ClearPrepopulatedEnginesInPrefs(PrefService* prefs) {
+   if (!prefs)
+     return;
+ 
+   prefs->ClearPref(prefs::kSearchProviderOverrides);
+   prefs->ClearPref(prefs::kSearchProviderOverridesVersion);
+ }
+ 
+ std::unique_ptr<TemplateURLData> GetPrepopulatedFallbackSearch(
+     PrefService& prefs,
+     const std::vector<raw_ptr<const PrepopulatedEngine>>&
+         regional_prepopulated_engines) {
++  // Tantalum: DuckDuckGo is the default search engine, in every country
++  // (its regional lists all include it), from the first launch.
+   return FindPrepopulatedEngineInternal(prefs, regional_prepopulated_engines,
+-                                        google.id,
++                                        duckduckgo.id,
+                                         /*use_first_as_fallback=*/true);
+ }
+ 
+ }  // namespace TemplateURLPrepopulateData
+diff --git a/third_party/search_engines_data/resources/definitions/regional_settings.json b/third_party/search_engines_data/resources/definitions/regional_settings.json
+index abdf2f1..fc29bcf 100644
+--- a/third_party/search_engines_data/resources/definitions/regional_settings.json
++++ b/third_party/search_engines_data/resources/definitions/regional_settings.json
+@@ -410,24 +410,25 @@
+         "&google",
+         "&bing",
+         "&brave",
+         "&duckduckgo",
+         "&ecosia"
+       ]
+     },
+     "CN": {
+       "search_engines": [
+         "&startpage",
+         "&googleweb",
+         "&google",
++        "&duckduckgo",
+         "&baidu",
+         "&bing",
+         "&sogou",
+         "&so_360"
+       ]
+     },
+     "CO": {
+       "search_engines": [
+         "&startpage",
+         "&googleweb",
+         "&google",
+         "&brave",
+@@ -700,24 +701,25 @@
+         "&google",
+         "&brave",
+         "&bing",
+         "&duckduckgo",
+         "&ecosia"
+       ]
+     },
+     "HK": {
+       "search_engines": [
+         "&startpage",
+         "&googleweb",
+         "&google",
++        "&duckduckgo",
+         "&baidu",
+         "&brave",
+         "&bing",
+         "&naver"
+       ]
+     },
+     "HN": {
+       "search_engines": [
+         "&startpage",
+         "&googleweb",
+         "&google",
+         "&brave",
+@@ -891,57 +893,60 @@
+         "&google",
+         "&yandex_ru",
+         "&brave",
+         "&bing",
+         "&duckduckgo"
+       ]
+     },
+     "KH": {
+       "search_engines": [
+         "&startpage",
+         "&googleweb",
+         "&google",
++        "&duckduckgo",
+         "&brave",
+         "&bing",
+         "&naver",
+         "&baidu"
+       ]
+     },
+     "KR": {
+       "search_engines": [
+         "&startpage",
+         "&googleweb",
+         "&google",
++        "&duckduckgo",
+         "&naver",
+         "&daum",
+         "&brave",
+         "&bing"
+       ]
+     },
+     "KZ": {
+       "search_engines": [
+         "&startpage",
+         "&googleweb",
+         "&google",
+         "&yandex_kz",
+         "&brave",
+         "&bing",
+         "&duckduckgo"
+       ]
+     },
+     "LA": {
+       "search_engines": [
+         "&startpage",
+         "&googleweb",
+         "&google",
++        "&duckduckgo",
+         "&brave",
+         "&bing",
+         "&naver",
+         "&baidu"
+       ]
+     },
+     "LB": {
+       "search_engines": [
+         "&startpage",
+         "&googleweb",
+         "&google",
+         "&brave",
+@@ -1100,35 +1105,37 @@
+         "&google",
+         "&bing",
+         "&brave",
+         "&baidu",
+         "&duckduckgo"
+       ]
+     },
+     "MN": {
+       "search_engines": [
+         "&startpage",
+         "&googleweb",
+         "&google",
++        "&duckduckgo",
+         "&brave",
+         "&naver",
+         "&bing",
+         "&daum"
+       ]
+     },
+     "MO": {
+       "search_engines": [
+         "&startpage",
+         "&googleweb",
+         "&google",
++        "&duckduckgo",
+         "&baidu",
+         "&brave",
+         "&bing",
+         "&naver"
+       ]
+     },
+     "MT": {
+       "search_engines": [
+         "&startpage",
+         "&googleweb",
+         "&google",
+         "&brave",
+@@ -1534,24 +1541,25 @@
+         "&google",
+         "&yandex_tr",
+         "&brave",
+         "&bing",
+         "&duckduckgo"
+       ]
+     },
+     "TW": {
+       "search_engines": [
+         "&startpage",
+         "&googleweb",
+         "&google",
++        "&duckduckgo",
+         "&brave",
+         "&baidu",
+         "&bing",
+         "&yahoo_tw"
+       ]
+     },
+     "TZ": {
+       "search_engines": [
+         "&startpage",
+         "&googleweb",
+         "&google",
+         "&bing",
+@@ -1600,46 +1608,48 @@
+         "&google",
+         "&brave",
+         "&bing",
+         "&duckduckgo",
+         "&ecosia"
+       ]
+     },
+     "UZ": {
+       "search_engines": [
+         "&startpage",
+         "&googleweb",
+         "&google",
++        "&duckduckgo",
+         "&yandex_ru",
+         "&brave",
+         "&bing",
+         "&naver"
+       ]
+     },
+     "VE": {
+       "search_engines": [
+         "&startpage",
+         "&googleweb",
+         "&google",
+         "&bing",
+         "&brave",
+         "&you",
+         "&duckduckgo"
+       ]
+     },
+     "VN": {
+       "search_engines": [
+         "&startpage",
+         "&googleweb",
+         "&google",
++        "&duckduckgo",
+         "&coccoc",
+         "&brave",
+         "&bing",
+         "&naver"
+       ]
+     },
+     "XK": {
+       "search_engines": [
+         "&startpage",
+         "&googleweb",
+         "&google",
+         "&yep",
+@@ -1677,18 +1687,19 @@
+         "&google",
+         "&bing",
+         "&brave",
+         "&you",
+         "&duckduckgo"
+       ]
+     },
+     "ZZ": {
+       "search_engines": [
+         "&startpage",
+         "&googleweb",
+         "&google",
++        "&duckduckgo",
+         "&bing",
+         "&yahoo"
+       ]
+     }
+   }
+ }

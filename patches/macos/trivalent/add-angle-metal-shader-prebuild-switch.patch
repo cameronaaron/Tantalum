@@ -1,0 +1,49 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+
+
+Let ANGLE compile its internal Metal shaders at startup on macOS.
+
+ANGLE precompiles its internal Metal shaders at build time on macOS, with
+Apple's `metal` compiler, and decides that from the target OS alone. The
+Command Line Tools ship no Metal compiler; Apple distributes it only for
+Xcode. This adds `angle_metal_prebuild_internal_shaders`, true by default
+(upstream's behaviour). Set false, ANGLE builds the shaders from their
+bundled source at GPU process start through the Metal runtime, as it does
+by default on iOS; WebGL shaders already compile through that runtime.
+tantalum-build sets it false only for Command Line Tools builds.
+
+diff --git a/third_party/angle/src/libANGLE/renderer/metal/metal_backend.gni b/third_party/angle/src/libANGLE/renderer/metal/metal_backend.gni
+index d8ab289..963a827 100644
+--- a/third_party/angle/src/libANGLE/renderer/metal/metal_backend.gni
++++ b/third_party/angle/src/libANGLE/renderer/metal/metal_backend.gni
+@@ -92,6 +92,11 @@ declare_args() {
+   # Set to precompile internal shaders for iOS or cross-compilation.
+   # Leave empty for default behavior.
+   angle_metal_toolchain_dir = ""
++
++  # Compile the internal shaders into the library at build time. False
++  # compiles them from source at startup instead, as on iOS: for macOS builds
++  # with no Metal compiler, such as with only the Command Line Tools.
++  angle_metal_prebuild_internal_shaders = true
+ }
+ 
+ # We can build the ANGLE internal shaders at build-time if we have access to the
+@@ -102,7 +107,7 @@ declare_args() {
+ # precompiling the internal shaders anyway, which enables prebuilt internal
+ # shaders for iOS as well.
+ metal_internal_shader_compilation_supported =
+-    angle_has_build &&
++    angle_has_build && angle_metal_prebuild_internal_shaders &&
+     (angle_metal_toolchain_dir != "" || (!is_ios && target_os == host_os))
+ 
+ metal_internal_shaders_header =

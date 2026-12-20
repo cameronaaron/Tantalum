@@ -1,0 +1,64 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+
+Download components in the browser, not through nsurlsessiond.
+
+On macOS and Windows the component updater tries a background downloader
+first. On macOS it hands each download to the system's nsurlsessiond,
+which fetches outside Chromium's network stack: Chromium's proxy and
+DNS-over-HTTPS settings do not apply, the traffic is not in a NetLog, and
+downloads continue after the browser quits. In the first macOS build it
+also stalled: after the first run, no component downloaded again, CRLSet
+included, until --component-updater=disable-background-downloads was
+given, with which all eight downloaded at once.
+
+Use the browser's own downloader on macOS, as on Linux. The switch, now
+meaningless on macOS, is left to Windows.
+
+macOS build only: patches/macos/ is applied by tantalum-build and never by
+the Linux RPM.
+---
+diff --git a/components/component_updater/component_updater_command_line_config_policy.cc b/components/component_updater/component_updater_command_line_config_policy.cc
+index 4d598f6..c6a4ae1 100644
+--- a/components/component_updater/component_updater_command_line_config_policy.cc
++++ b/components/component_updater/component_updater_command_line_config_policy.cc
+@@ -39,11 +39,11 @@ constexpr char kSwitchDisableDeltaUpdates[] = "disable-delta-updates";
+ // value is in seconds.
+ constexpr char kInitialDelay[] = "initial-delay";
+ 
+-#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_WIN)
+ // Disables background downloads.
+ constexpr char kSwitchDisableBackgroundDownloads[] =
+     "disable-background-downloads";
+-#endif  // BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
++#endif  // BUILDFLAG(IS_WIN)
+ 
+ // If there is an element of |vec| of the form |test|=.*, returns the right-
+ // hand side of that assignment. Otherwise, returns an empty string.
+@@ -75,10 +75,15 @@ ComponentUpdaterCommandLineConfigPolicy::
+       cmdline->GetSwitchValueASCII(switches::kComponentUpdater), ",",
+       base::KEEP_WHITESPACE, base::SPLIT_WANT_NONEMPTY);
+ 
+-#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_WIN)
+   background_downloads_enabled_ =
+       !std::ranges::contains(switch_values, kSwitchDisableBackgroundDownloads);
+ #else
++  // Tantalum: on macOS the background downloader hands downloads to the
++  // system's nsurlsessiond, outside Chromium's network stack (its proxy and
++  // DNS-over-HTTPS settings, NetLog) and beyond the browser's lifetime. In
++  // the first macOS build it also stalled every download after the first
++  // run. Download in the browser, as on Linux.
+   background_downloads_enabled_ = false;
+ #endif
+ 

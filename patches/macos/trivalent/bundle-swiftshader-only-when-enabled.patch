@@ -1,0 +1,112 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+
+Bundle SwiftShader on macOS only when it is built.
+
+The macOS build leaves out SwiftShader, Chromium's software GPU
+(enable_swiftshader=false, as on Linux). On macOS, chrome/BUILD.gn and
+content/shell/BUILD.gn still copy its library into the app bundle
+unconditionally, so `gn gen` stops at an unresolved dependency on
+//ui/gl:swiftshader_vk_library_copy, which ui/gl only defines when
+SwiftShader is enabled.
+
+This also keeps the signing consistent: tantalum-build signs the GPU
+helper without com.apple.security.cs.allow-jit because SwiftShader, the
+GPU process's only JIT user, is not in the bundle.
+
+macOS build only: patches/macos/ is applied by tantalum-build and never by
+the Linux RPM.
+---
+diff --git a/chrome/BUILD.gn b/chrome/BUILD.gn
+index f36d478df1..acf2c46f19 100644
+--- a/chrome/BUILD.gn
++++ b/chrome/BUILD.gn
+@@ -1197,13 +1197,15 @@ if (is_win) {
+   }
+ 
+   # Add the SwiftShader .dylibs in the MODULE_DIR of Chromium.app
+-  bundle_data("swiftshader_binaries") {
+-    sources = [
+-      "$root_out_dir/vk_intermediates/libvk_swiftshader.dylib",
+-      "$root_out_dir/vk_intermediates/vk_swiftshader_icd.json",
+-    ]
+-    outputs = [ "{{bundle_contents_dir}}/Libraries/{{source_file_part}}" ]
+-    public_deps = [ "//ui/gl:swiftshader_vk_library_copy" ]
++  if (enable_swiftshader) {
++    bundle_data("swiftshader_binaries") {
++      sources = [
++        "$root_out_dir/vk_intermediates/libvk_swiftshader.dylib",
++        "$root_out_dir/vk_intermediates/vk_swiftshader_icd.json",
++      ]
++      outputs = [ "{{bundle_contents_dir}}/Libraries/{{source_file_part}}" ]
++      public_deps = [ "//ui/gl:swiftshader_vk_library_copy" ]
++    }
+   }
+ 
+   bundle_data("vulkan_loader_binaries") {
+@@ -1422,7 +1424,6 @@ if (is_win) {
+       ":chrome_framework_helpers",
+       ":chrome_framework_resources",
+       ":optimization_guide_library",
+-      ":swiftshader_binaries",
+       ":widevine_cdm_library",
+       "//chrome/browser/resources/media/mei_preload:component_bundle",
+       "//chrome/browser/web_applications/isolated_web_apps/key_distribution/preload:component_bundle",
+@@ -1431,6 +1432,9 @@ if (is_win) {
+     if (is_chrome_branded) {
+       bundle_deps += [ ":chromecompaneros_bundle_data" ]
+     }
++    if (enable_swiftshader) {
++      bundle_deps += [ ":swiftshader_binaries" ]
++    }
+     if (!use_static_angle) {
+       bundle_deps += [ ":angle_binaries" ]
+     }
+diff --git a/content/shell/BUILD.gn b/content/shell/BUILD.gn
+index 1afecb8edd..9ec11783e5 100644
+--- a/content/shell/BUILD.gn
++++ b/content/shell/BUILD.gn
+@@ -933,8 +933,10 @@ if (is_mac) {
+     bundle_deps = [
+       ":content_shell_framework_helpers",
+       ":content_shell_framework_resources",
+-      ":content_shell_swiftshader_binaries",
+     ]
++    if (enable_swiftshader) {
++      bundle_deps += [ ":content_shell_swiftshader_binaries" ]
++    }
+     bundle_deps += [ ":content_shell_vulkan_binaries" ]
+ 
+     if (!is_component_build) {
+@@ -1070,13 +1072,15 @@ if (is_mac) {
+   }
+ 
+   # Add the SwiftShader .dylibs in the Libraries directory of the Framework.
+-  bundle_data("content_shell_swiftshader_binaries") {
+-    sources = [
+-      "$root_out_dir/vk_intermediates/libvk_swiftshader.dylib",
+-      "$root_out_dir/vk_intermediates/vk_swiftshader_icd.json",
+-    ]
+-    outputs = [ "{{bundle_contents_dir}}/Libraries/{{source_file_part}}" ]
+-    public_deps = [ "//ui/gl:swiftshader_vk_library_copy" ]
++  if (enable_swiftshader) {
++    bundle_data("content_shell_swiftshader_binaries") {
++      sources = [
++        "$root_out_dir/vk_intermediates/libvk_swiftshader.dylib",
++        "$root_out_dir/vk_intermediates/vk_swiftshader_icd.json",
++      ]
++      outputs = [ "{{bundle_contents_dir}}/Libraries/{{source_file_part}}" ]
++      public_deps = [ "//ui/gl:swiftshader_vk_library_copy" ]
++    }
+   }
+ 
+   # Add the Vulkan loader .dylib in the Libraries directory of the Framework.

@@ -1,0 +1,106 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+
+Turn off Gemini in Chrome (Glic) by default on macOS.
+
+Upstream enables three Gemini features by default on macOS but not on
+Linux, so Trivalent's Linux patches never needed to touch them:
+
+  kGlic           Gemini in Chrome itself; upstream calls it Glic's main
+                  kill switch
+  kGlicWarming    loads Glic in the background before it is opened
+                  (macOS only upstream)
+  kSkillsEnabled  Gemini "skills", which sign in to Google's skills service
+
+It also turns off kApiGlicPrivate, which is on by default on every
+platform: it loads Gemini's component extension, whose service worker ran
+in every profile even with Glic off. A fresh profile now loads only the PDF
+viewer.
+
+Trivalent already sets the Gemini policy pref (kGeminiSettings) to disabled,
+which keeps Glic off as long as that pref holds. Switching off the features
+as well takes Glic out of the default build entirely, and leaves macOS in
+the state upstream already ships on Linux.
+
+Vanadium turns kGlic off on Android in
+0123-Disable-Glic-features-by-default; its patch keeps macOS enabled.
+
+macOS build only: patches/macos/ is applied by tantalum-build and never by
+the Linux RPM.
+---
+diff --git a/chrome/common/chrome_features.cc b/chrome/common/chrome_features.cc
+index cae451ce50..c082603f4c 100644
+--- a/chrome/common/chrome_features.cc
++++ b/chrome/common/chrome_features.cc
+@@ -538,14 +538,7 @@ BASE_FEATURE(kGlicMessageFirstFre, base::FEATURE_DISABLED_BY_DEFAULT);
+ // IMPORTANT: this feature should never be expired! It is used as the main
+ // kill-switch for Glic and can be used in the future to handle unsupported
+ // Chrome versions.
+-BASE_FEATURE(kGlic,
+-#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN) || BUILDFLAG(IS_CHROMEOS) || \
+-    BUILDFLAG(IS_ANDROID)
+-             base::FEATURE_ENABLED_BY_DEFAULT
+-#else
+-             base::FEATURE_DISABLED_BY_DEFAULT
+-#endif
+-);
++BASE_FEATURE(kGlic, base::FEATURE_DISABLED_BY_DEFAULT);
+ 
+ BASE_FEATURE(kGlicBackgroundActuation, base::FEATURE_DISABLED_BY_DEFAULT);
+ 
+@@ -859,13 +852,7 @@ const base::FeatureParam<bool> kGlicScrollToPDF{&kGlicScrollTo,
+ const base::FeatureParam<bool> kGlicScrollToEnforceURLForPDF{
+     &kGlicScrollTo, "glic-scroll-to-enforce-url-for-pdf", true};
+ 
+-BASE_FEATURE(kGlicWarming,
+-#if BUILDFLAG(IS_MAC)
+-             base::FEATURE_ENABLED_BY_DEFAULT
+-#else
+-             base::FEATURE_DISABLED_BY_DEFAULT
+-#endif
+-);
++BASE_FEATURE(kGlicWarming, base::FEATURE_DISABLED_BY_DEFAULT);
+ 
+ // Controls the amount of time from the GlicButtonController scheduling
+ // preload to the start of preloading (if preloading is possible).
+diff --git a/components/skills/features.cc b/components/skills/features.cc
+index 8d73e79d2c..7c359b096b 100644
+--- a/components/skills/features.cc
++++ b/components/skills/features.cc
+@@ -7,13 +7,7 @@
+ 
+ namespace features {
+ 
+-BASE_FEATURE(kSkillsEnabled,
+-#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_WIN) || BUILDFLAG(IS_CHROMEOS)
+-             base::FEATURE_ENABLED_BY_DEFAULT
+-#else
+-             base::FEATURE_DISABLED_BY_DEFAULT
+-#endif
+-);
++BASE_FEATURE(kSkillsEnabled, base::FEATURE_DISABLED_BY_DEFAULT);
+ BASE_FEATURE(kSkillsAndExtensionsAppMenu, base::FEATURE_DISABLED_BY_DEFAULT);
+ BASE_FEATURE(kSkillsMetricsProviderEnabled, base::FEATURE_ENABLED_BY_DEFAULT);
+ BASE_FEATURE(kSkillsRefinementEnabled, base::FEATURE_ENABLED_BY_DEFAULT);
+diff --git a/extensions/common/extension_features.cc b/extensions/common/extension_features.cc
+index d17c291..9fb3167 100644
+--- a/extensions/common/extension_features.cc
++++ b/extensions/common/extension_features.cc
+@@ -33,7 +33,7 @@ BASE_FEATURE(kApiContextualTasksPrivate, base::FEATURE_DISABLED_BY_DEFAULT);
+ 
+ BASE_FEATURE(kApiContextualTasksPrivateAba, base::FEATURE_DISABLED_BY_DEFAULT);
+ 
+-BASE_FEATURE(kApiGlicPrivate, base::FEATURE_ENABLED_BY_DEFAULT);
++BASE_FEATURE(kApiGlicPrivate, base::FEATURE_DISABLED_BY_DEFAULT);
+ 
+ BASE_FEATURE(kApiEnterpriseReportingPrivateOnDataMaskingRulesTriggered,
+              base::FEATURE_ENABLED_BY_DEFAULT);

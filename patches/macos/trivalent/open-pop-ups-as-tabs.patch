@@ -1,0 +1,62 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+
+Adds TantalumPopupsAsTabs, a Settings > Tantalum switch, off by default:
+a pop-up window that a page in an ordinary window opens becomes a tab
+next to it instead. The tab keeps window.opener and may
+still close itself, so sign-in pop-ups keep working. Apps, extensions,
+DevTools, tab-modal pop-ups and pop-ups opened from other pop-ups keep
+their windows.
+
+Trivalent's strict-popup-blocking.patch still blocks every pop-up until
+the site is allowed; this only changes where an allowed one opens.
+
+macOS build only: patches/macos/ is applied by tantalum-build and never by
+the Linux RPM.
+---
+diff --git a/chrome/browser/ui/navigator/browser_navigator.cc b/chrome/browser/ui/navigator/browser_navigator.cc
+--- a/chrome/browser/ui/navigator/browser_navigator.cc
++++ b/chrome/browser/ui/navigator/browser_navigator.cc
+@@ -118,6 +118,11 @@
+ 
+ namespace {
+ 
++#if BUILDFLAG(IS_MAC)
++// Tantalum: a Settings > Tantalum switch, off by default.
++BASE_FEATURE(kTantalumPopupsAsTabs, base::FEATURE_DISABLED_BY_DEFAULT);
++#endif
++
+ struct AdditionalParams {
+   bool tab_modal_popup = false;
+ };
+@@ -731,6 +736,21 @@
+   }
+ #endif
+ 
++#if BUILDFLAG(IS_MAC)
++  // Tantalum: with TantalumPopupsAsTabs, a pop-up window a page opens from
++  // an ordinary window becomes a tab beside its opener, which keeps
++  // `window.opener` and can still close itself. Apps, extensions,
++  // DevTools, tab-modal pop-ups and pop-ups opened from other pop-ups keep
++  // their windows.
++  if (params->disposition == ui::mojom::WindowOpenDisposition::kNewPopup &&
++      base::FeatureList::IsEnabled(kTantalumPopupsAsTabs) && source_browser &&
++      source_browser->GetType() == BrowserWindowInterface::TYPE_NORMAL &&
++      params->source_contents && params->app_id.empty() &&
++      !params->trusted_source && !additional_params.tab_modal_popup) {
++    params->disposition = ui::mojom::WindowOpenDisposition::kNewForegroundTab;
++  }
++#endif
++
+   if (params->initiating_profile->ShutdownStarted()) {
+     // Don't navigate when the profile is shutting down.
+     return nullptr;

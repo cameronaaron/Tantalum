@@ -1,0 +1,308 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+
+Make the sidebar and the page look like one window.
+
+With the toolbar in the tab sidebar, the window had three surfaces: the
+toolbar block in the toolbar colour, the tabs in the frame colour, and the
+page with a rule above it. Now the toolbar block takes the sidebar's colour
+(or the profile's gradient), the sidebar's divider and the rule above the
+page go, and a single page is drawn as a card: inset by the same gap split
+view uses, with the same rounded corners on all four sides; split panes
+sit on the same surface instead of a toolbar-coloured backing. The New tab
+button becomes a plain "+ New tab" row. With a side panel open, in full
+screen, or with the toolbar above the page, nothing changes.
+
+macOS build only: patches/macos/ is applied by tantalum-build and never by
+the Linux RPM.
+---
+diff --git a/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc b/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
+--- a/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
++++ b/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
+@@ -787,6 +787,13 @@
+          delegate().IsToolbarVisible();
+ }
+ 
++bool BrowserViewTabbedLayoutImpl::ShouldDrawPageAsCard(
++    const HorizontalLayout& horizontal_layout) const {
++  // Not with a side panel open: its shadow box already insets the page.
++  return ShouldPlaceToolbarInVerticalTabStrip() &&
++         !horizontal_layout.has_side_panel();
++}
++
+ int BrowserViewTabbedLayoutImpl::GetCollapsedVerticalTabStripRelativeTop()
+     const {
+   // When the top container isn't in the browser view, the exclusion won't apply
+@@ -1057,9 +1064,10 @@
+                    views().browser_view)) {
+     gfx::Rect corner_bounds;
+     const double top_corner = layout_data_->vertical_tabs_top_corner();
++    // Tantalum: a card page is rounded itself and needs no bridging corner.
+     const bool top_corner_visible =
+         layout_data_->tab_strip_type == TabStripType::kVertical &&
+-        top_corner > 0.0;
++        top_corner > 0.0 && !ShouldDrawPageAsCard(horizontal_layout);
+ 
+     // The top corner is drawn when the tabstrip goes all the way to the top.
+     if (top_corner_visible) {
+@@ -1082,7 +1090,7 @@
+     const double bottom_corner = layout_data_->vertical_tabs_bottom_corner();
+     const bool bottom_corner_visible =
+         layout_data_->tab_strip_type == TabStripType::kVertical &&
+-        bottom_corner > 0.0;
++        bottom_corner > 0.0 && !ShouldDrawPageAsCard(horizontal_layout);
+     if (bottom_corner_visible) {
+       auto preferred =
+           views().vertical_tab_strip_bottom_corner->GetPreferredSize();
+@@ -1280,15 +1288,19 @@
+   // especially obvious in split view, where turning the separator off provides
+   // the required top padding.
+   const auto& separator_info = layout_data_->separator_info;
++  // Tantalum: with the toolbar in the sidebar, a single page is a card inset
++  // from the window's edges, with the sidebar's colour around it, so it needs
++  // no separator either.
++  const bool page_card = ShouldDrawPageAsCard(horizontal_layout);
+   views().multi_contents_view->SetShouldShowTopSeparator(
+-      separator_info.multi_contents_separator);
++      separator_info.multi_contents_separator && !page_card);
+ 
+   // Updating the top, left and right insets for contents container view when
+   // in split view. This is dependent on a number of other browser states.
+   if (horizontal_layout.is_split_view) {
+     const bool include_top_inset =
+         layout_data_->window_state == WindowState::kFullscreen ||
+-        infobar_visible;
++        infobar_visible || page_card;
+     const bool include_leading_inset =
+         separator_info.shadow_box ||
+         !(horizontal_layout.has_side_panel() && side_panel_leading);
+@@ -1306,6 +1318,14 @@
+ 
+     views().multi_contents_view->SetSplitViewInsets(contents_insets);
+   }
++  // The card's gap matches split view's, so turning split view on or off
++  // doesn't move the page. Its leading edge meets the sidebar.
++  views().multi_contents_view->SetSingleViewInsets(
++      page_card ? std::make_optional(gfx::Insets::TLBR(
++                      MultiContentsView::kSplitViewContentInset, 0,
++                      MultiContentsView::kSplitViewContentInset,
++                      MultiContentsView::kSplitViewContentInset))
++                : std::nullopt);
+ 
+   // Update the multi-contents view about if we will be animating content
+   // bounds. This is to make optimizations during animations e.g. avoid
+@@ -1574,6 +1594,9 @@
+       IsParentedTo(views().horizontal_tab_strip_region_view,
+                    views().top_container)) {
+     background->SetPrimaryColor(ui::kColorFrameActive);
++  } else if (ShouldPlaceToolbarInVerticalTabStrip()) {
++    // Tantalum: the same surface as the vertical tab strip below it.
++    background->SetPrimaryColor(CustomCornersBackground::FrameTheme());
+   } else {
+     background->SetPrimaryColor(CustomCornersBackground::ToolbarTheme());
+   }
+@@ -1584,7 +1607,11 @@
+   // Round top corners when `top_container` reaches the top edge of a
+   // non-maximized, non-fullscreen window.
+   if (layout_data_->window_state == WindowState::kNormal) {
+-    if (layout_data_->tab_strip_type == TabStripType::kVertical) {
++    if (ShouldPlaceToolbarInVerticalTabStrip()) {
++      // At the window's top-left; its trailing edge meets the page's gap.
++      corners[CornerOrientation::kTopLeading] =
++          background->GetWindowCorner(/*upper=*/true);
++    } else if (layout_data_->tab_strip_type == TabStripType::kVertical) {
+       corners[CornerOrientation::kTopTrailing] =
+           background->GetWindowCorner(/*upper=*/true);
+       const bool vertical_tab_strip_reaches_top =
+@@ -1653,8 +1680,19 @@
+ 
+ void BrowserViewTabbedLayoutImpl::DoPostLayoutVisualAdjustments(
+     const BrowserLayoutParams& params) {
++  // Tantalum: with the toolbar in the sidebar, the toolbar and the strip are
++  // one surface, and a single page is a card rounded on every corner.
++  const bool toolbar_in_sidebar = ShouldPlaceToolbarInVerticalTabStrip();
++  const bool page_card = ShouldDrawPageAsCard(layout_data_->horizontal_layout);
++  if (page_card) {
++    views().multi_contents_view->SetBackgroundRadii(
++        MultiContentsView::kSplitViewContentRoundedCorners);
++  } else if (!in_glass_mode()) {
++    // Undo the card's corners when leaving it.
++    views().multi_contents_view->SetBackgroundRadii({});
++  }
+   // If the window goes out of glass mode, these changes won't hurt anything.
+-  if (in_glass_mode()) {
++  if (in_glass_mode() && !page_card) {
+     gfx::RoundedCornersF content_corners;
+     if (layout_data_->tab_strip_type == TabStripType::kVertical &&
+         !is_fullscreen(layout_data_->window_state)) {
+@@ -1721,7 +1759,8 @@
+     // Ensure that corners of the window remain rounded.
+     CustomCornersBackground::Corners vertical_tabs_corners;
+     if (layout_data_->window_state == WindowState::kNormal) {
+-      if (animation.top_offset == 0) {
++      // With the toolbar above it, the strip doesn't reach the window's top.
++      if (animation.top_offset == 0 && !toolbar_in_sidebar) {
+         vertical_tabs_corners[CornerOrientation::kTopLeading] =
+             vertical_tabs_background->GetWindowCorner(/*upper=*/true);
+       }
+@@ -1782,12 +1821,15 @@
+                                           vertical_tabs_bottom_corner_amount) *
+             frame_color.opacity,
+     };
+-    // Vertical tab strip always draws trailing edge.
+-    vertical_tabs_outline.trailing = true;
++    // Vertical tab strip always draws trailing edge, except next to a card
++    // page, which the gap already sets apart.
++    vertical_tabs_outline.trailing = !page_card;
+     // Top edge is drawn when the tabstrip is not flush with the edge of the
+-    // screen, or with a visual element that provides a natural border.
+-    if (animation.expand_on_hover_width > 0.0 || top_corner < 0.0 ||
+-        (top_corner == 0.0 && !params.leading_exclusion.IsEmpty())) {
++    // screen, or with a visual element that provides a natural border. Not
++    // under the toolbar in the sidebar: they are one surface.
++    if (!toolbar_in_sidebar &&
++        (animation.expand_on_hover_width > 0.0 || top_corner < 0.0 ||
++         (top_corner == 0.0 && !params.leading_exclusion.IsEmpty()))) {
+       vertical_tabs_outline.top = true;
+     }
+     if (animation.expand_on_hover_width > 0.0) {
+@@ -1949,6 +1991,14 @@
+       break;
+     }
+     case TabStripType::kVertical: {
++      if (toolbar_in_sidebar) {
++        // At the window's top-left, under the window buttons.
++        if (layout_data_->window_state == WindowState::kNormal) {
++          toolbar_corners[CornerOrientation::kTopLeading] =
++              toolbar_background->GetWindowCorner(/*upper=*/true);
++        }
++        break;
++      }
+       // Curve trailing corner when it becomes the top trailing corner of the
+       // browser.
+       if (layout_data_->window_state == WindowState::kNormal &&
+@@ -1965,6 +2015,12 @@
+       break;
+   }
+   toolbar_background->SetCorners(toolbar_corners);
++  if (toolbar_in_sidebar) {
++    toolbar_background->SetPrimaryColor(CustomCornersBackground::FrameTheme());
++  } else {
++    toolbar_background->SetPrimaryColor(
++        CustomCornersBackground::ToolbarTheme());
++  }
+ 
+   auto* const top_container_background =
+       views().top_container->background()->AsA<CustomCornersBackground>();
+diff --git a/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.h b/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.h
+--- a/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.h
++++ b/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.h
+@@ -89,6 +89,10 @@
+   // expanded vertical tab strip, so the page runs to the top of the window.
+   bool ShouldPlaceToolbarInVerticalTabStrip() const;
+ 
++  // Tantalum: whether a single page is drawn as an inset, rounded card (see
++  // MultiContentsView::SetSingleViewInsets()).
++  bool ShouldDrawPageAsCard(const HorizontalLayout& horizontal_layout) const;
++
+   // These helper functions are called during `DoPreLayoutCalculations()` to set
+   // up `layout_data_`.
+   HorizontalLayout CalculateHorizontalLayout(BrowserLayoutParams& params) const;
+diff --git a/chrome/browser/ui/views/frame/multi_contents_view.cc b/chrome/browser/ui/views/frame/multi_contents_view.cc
+--- a/chrome/browser/ui/views/frame/multi_contents_view.cc
++++ b/chrome/browser/ui/views/frame/multi_contents_view.cc
+@@ -508,7 +508,8 @@
+   gfx::Rect available_space = gfx::Rect(width, height);
+ 
+   const bool show_background =
+-      drop_target_view_->GetVisible() || IsInSplitView();
++      !single_view_insets_ &&
++      (drop_target_view_->GetVisible() || IsInSplitView());
+   layouts.child_layouts.emplace_back(background_view_.get(), show_background,
+                                      available_space);
+ 
+@@ -522,6 +523,8 @@
+ 
+   if (IsInSplitView()) {
+     available_space.Inset(split_view_insets_);
++  } else if (single_view_insets_) {
++    available_space.Inset(*single_view_insets_);
+   }
+   ViewSizes sizes = GetViewSizes(available_space);
+ 
+@@ -852,6 +855,16 @@
+   InvalidateLayout(/*avoid_propagate_during_layout=*/true);
+ }
+ 
++void MultiContentsView::SetSingleViewInsets(
++    std::optional<gfx::Insets> insets) {
++  if (single_view_insets_ == insets) {
++    return;
++  }
++  single_view_insets_ = insets;
++  // As SetSplitViewInsets(): this can be called during BrowserView layout.
++  InvalidateLayout(/*avoid_propagate_during_layout=*/true);
++}
++
+ void MultiContentsView::SetSplitViewInsets(const gfx::Insets& insets) {
+   if (split_view_insets_ == insets) {
+     return;
+diff --git a/chrome/browser/ui/views/frame/multi_contents_view.h b/chrome/browser/ui/views/frame/multi_contents_view.h
+--- a/chrome/browser/ui/views/frame/multi_contents_view.h
++++ b/chrome/browser/ui/views/frame/multi_contents_view.h
+@@ -187,6 +187,11 @@
+ 
+   void SetShouldShowTopSeparator(bool should_show);
+   void SetSplitViewInsets(const gfx::Insets& insets);
++  // Tantalum: insets for a single page, drawn as a card inside the window;
++  // nullopt lays it out edge to edge as usual. Split view uses its own. While
++  // set, the background behind split panes is not drawn either, so the
++  // window's sidebar colour or gradient shows between the cards.
++  void SetSingleViewInsets(std::optional<gfx::Insets> insets);
+   const gfx::Insets& split_view_insets_for_testing() const {
+     return split_view_insets_;
+   }
+@@ -338,6 +343,7 @@
+ 
+   // Insets of the start and end contents view when in split view.
+   gfx::Insets split_view_insets_;
++  std::optional<gfx::Insets> single_view_insets_;
+ 
+   bool active_contents_view_highlighted_ = false;
+ 
+diff --git a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
+--- a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
++++ b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
+@@ -171,6 +171,9 @@
+       views::kMarginsKey, gfx::Insets::VH(0, region_horizontal_padding));
+   top_button_separator->SetColorId(kColorTabDividerFrameActive);
+   top_button_separator->SetInactiveColorId(kColorTabDividerFrameInactive);
++  // Tantalum: a quieter sidebar, with no rule under its buttons. The view
++  // stays, since AddTabStripView() inserts the tab strip after it.
++  top_button_separator->SetVisible(false);
+   top_button_separator_ = top_button_separator;
+ 
+   bottom_button_container_ = content_area_view_->AddChildView(
+diff --git a/chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_bottom_container.cc b/chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_bottom_container.cc
+--- a/chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_bottom_container.cc
++++ b/chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_bottom_container.cc
+@@ -38,6 +38,10 @@
+   new_tab_button_pressed_subscription_ =
+       new_tab_button->RegisterWillInvokeActionCallback(
+           record_new_tab_button_pressed);
++  // Tantalum: a plain "+ New tab" row like a tab's, not a filled button.
++  // The label shows once the row is wider than the icon, that is, expanded.
++  new_tab_button->SetPaintTransparent(true);
++  new_tab_button->SetShouldShowLabel(true);
+ 
+   new_tab_button_ = AddChildView(std::move(new_tab_button));
+ 

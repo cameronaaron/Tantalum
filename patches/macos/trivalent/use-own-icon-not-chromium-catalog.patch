@@ -1,0 +1,97 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+
+Use Tantalum's own icon on macOS, not Chromium's asset catalog.
+
+On macOS, chrome/BUILD.gn copies a precompiled asset catalog
+(chrome/app/theme/chromium/mac/Assets.car) into the app and into both
+alert helpers, and their Info.plist files name its AppIcon entry with
+CFBundleIconName. macOS prefers that entry over the CFBundleIconFile
+(app.icns) that tantalum-build's brand step replaces, so Dock, Finder
+and notifications show Chromium's icon.
+
+A new catalog can only be compiled with Xcode's actool, which a Command
+Line Tools build does not have. So stop bundling the catalog and drop
+CFBundleIconName: macOS then uses app.icns. On macOS 26 and later an
+icon without a catalog may be drawn inside the system's standard frame;
+that is the price of showing the right icon until the build can compile
+a Tantalum catalog.
+
+macOS build only: patches/macos/ is applied by tantalum-build and never by
+the Linux RPM.
+---
+diff --git a/chrome/BUILD.gn b/chrome/BUILD.gn
+index acf2c46..398939e 100644
+--- a/chrome/BUILD.gn
++++ b/chrome/BUILD.gn
+@@ -707,11 +707,6 @@ if (is_win) {
+     outputs = [ "{{bundle_resources_dir}}/{{source_file_part}}" ]
+   }
+ 
+-  bundle_data("chrome_asset_catalog") {
+-    sources = [ "app/theme/$branding_path_component/mac/Assets.car" ]
+-    outputs = [ "{{bundle_resources_dir}}/{{source_file_part}}" ]
+-  }
+-
+   bundle_data("chrome_resources") {
+     sources = [
+       "$root_out_dir/$chrome_mac_bundle_id.manifest",
+@@ -721,7 +716,6 @@ if (is_win) {
+     public_deps = [
+       ":chrome_app_icon",
+       ":chrome_app_strings",
+-      ":chrome_asset_catalog",
+       "//components/policy:chrome_manifest_bundle",
+     ]
+   }
+@@ -992,7 +986,6 @@ if (is_win) {
+     info_plist_target = ":chrome_helper_app_alerts_plist"
+     deps = [
+       ":chrome_app_icon",
+-      ":chrome_asset_catalog",
+       ":chrome_helper_app_alerts_resources",
+     ]
+   }
+@@ -1004,7 +997,6 @@ if (is_win) {
+     is_aperitif_helper = true
+     deps = [
+       ":chrome_app_icon",
+-      ":chrome_asset_catalog",
+       ":chrome_helper_app_alerts_resources",
+     ]
+   }
+diff --git a/chrome/app/app-Info.plist b/chrome/app/app-Info.plist
+index 6fada0a..632d8fc 100644
+--- a/chrome/app/app-Info.plist
++++ b/chrome/app/app-Info.plist
+@@ -149,8 +149,6 @@
+ 	<string>${EXECUTABLE_NAME}</string>
+ 	<key>CFBundleIconFile</key>
+ 	<string>app.icns</string>
+-	<key>CFBundleIconName</key>
+-	<string>AppIcon</string>
+ 	<key>CFBundleIdentifier</key>
+ 	<string>${CHROMIUM_BUNDLE_ID}</string>
+ 	<key>CFBundleInfoDictionaryVersion</key>
+diff --git a/chrome/app/helper-alerts-Info.plist b/chrome/app/helper-alerts-Info.plist
+index 1345422..a1bb91f 100644
+--- a/chrome/app/helper-alerts-Info.plist
++++ b/chrome/app/helper-alerts-Info.plist
+@@ -6,8 +6,6 @@
+ 	<string>${CHROMIUM_BUNDLE_ID}.framework.AlertNotificationService</string>
+ 	<key>CFBundleIconFile</key>
+ 	<string>app.icns</string>
+-	<key>CFBundleIconName</key>
+-	<string>AppIcon</string>
+ 	<key>NSUserNotificationAlertStyle</key>
+ 	<string>alert</string>
+ </dict>

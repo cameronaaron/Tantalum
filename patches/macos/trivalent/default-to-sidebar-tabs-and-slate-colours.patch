@@ -1,0 +1,58 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+
+Default to tabs in a sidebar and to Tantalum's slate colours.
+
+Tantalum puts tabs in a sidebar on the left by default, with the page
+beside it. Chromium 159 has that layout built in
+(vertical tabs, with expand-on-hover), behind a profile pref that is off
+by default; turn it on for new profiles. The browser's colours are
+generated from a seed colour; seed them from the slate of Tantalum's
+icon (#3B4859) instead of Chromium's grey, so a new profile looks like
+Tantalum. Both stay the user's to change: the tab strip can go back
+along the top, and Customize Chrome picks any other colour or theme.
+
+macOS build only: patches/macos/ is applied by tantalum-build and never by
+the Linux RPM.
+---
+diff --git a/chrome/browser/themes/theme_service.cc b/chrome/browser/themes/theme_service.cc
+index 8f563d1..ca13374 100644
+--- a/chrome/browser/themes/theme_service.cc
++++ b/chrome/browser/themes/theme_service.cc
+@@ -324,7 +324,11 @@ void ThemeService::RegisterProfilePrefs(
+   registry->RegisterIntegerPref(
+       prefs::kBrowserColorScheme,
+       std::to_underlying(ThemeService::BrowserColorScheme::kSystem));
+-  registry->RegisterIntegerPref(prefs::kUserColor, SK_ColorTRANSPARENT);
++  // Tantalum: the browser's colours are generated from Tantalum's slate
++  // (#3B4859, as in its icon) unless the user picks another colour or
++  // theme in Customize Chrome.
++  registry->RegisterIntegerPref(prefs::kUserColor,
++                                static_cast<int>(SkColorSetRGB(0x3B, 0x48, 0x59)));
+   registry->RegisterIntegerPref(
+       prefs::kBrowserColorVariant,
+       static_cast<int>(ui::mojom::BrowserColorVariant::kSystem));
+diff --git a/chrome/browser/ui/tabs/tab_strip_prefs.cc b/chrome/browser/ui/tabs/tab_strip_prefs.cc
+index 9a85574..eadee46 100644
+--- a/chrome/browser/ui/tabs/tab_strip_prefs.cc
++++ b/chrome/browser/ui/tabs/tab_strip_prefs.cc
+@@ -25,7 +25,9 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
+   registry->RegisterBooleanPref(prefs::kOrganizerPanelPinnedToTabstrip, true);
+   registry->RegisterBooleanPref(prefs::kEverythingMenuPinnedToTabstrip, true);
+   registry->RegisterBooleanPref(prefs::kTabScrollButtonsPinnedToTabstrip, true);
+-  registry->RegisterBooleanPref(prefs::kVerticalTabsEnabled, false);
++  // Tantalum: tabs in a sidebar on the left by default, with the page
++  // beside them; the user can still switch back to tabs along the top.
++  registry->RegisterBooleanPref(prefs::kVerticalTabsEnabled, true);
+   registry->RegisterBooleanPref(prefs::kVerticalTabsExpandOnHoverEnabled, true);
+   registry->RegisterBooleanPref(prefs::kVerticalTabsEnabledFirstTime, false);
+   registry->RegisterBooleanPref(prefs::kVerticalTabsCollapsedState, false);

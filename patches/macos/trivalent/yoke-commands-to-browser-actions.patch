@@ -1,0 +1,199 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+
+Run Tantalum's browser commands as browser actions.
+
+Chromium 159 runs browser commands through actions
+(kUseActionsForBrowserCommands, on by default): BrowserCommandController
+keeps its state in the action of each command, so a command with no action
+is never enabled and never runs. Tantalum's commands (Tidy Tabs and the
+other tidying tools, Sleep Tab, Copy URL as Markdown, Copy Addresses, Merge
+All Windows, Keep Window on Top, New Little Window) had only a case in the
+controller's switch, so their menu items stayed grey and their shortcuts did
+nothing. And Ctrl-Tab and Show as Tab ran Chromium's own actions, which
+skipped Tantalum's changes to those cases (walking back through recent
+tabs; moving a little window's page into the main window).
+
+Each Tantalum command now has an action id and an action, and the actions
+of Tantalum's commands and of the stock commands Tantalum changes all call
+BrowserCommandController::RunCommandFromAction(), which runs the switch, so
+the switch stays the one place that says what each command does.
+
+macOS build only: patches/macos/ is applied by tantalum-build and never by
+the Linux RPM.
+---
+diff --git a/chrome/browser/ui/actions/chrome_action_id.h b/chrome/browser/ui/actions/chrome_action_id.h
+--- a/chrome/browser/ui/actions/chrome_action_id.h
++++ b/chrome/browser/ui/actions/chrome_action_id.h
+@@ -372,6 +372,19 @@
+   E(kActionClearBrowsingData, IDC_CLEAR_BROWSING_DATA) \
+   E(kActionPrint, IDC_PRINT) \
+   E(kActionWebsiteDarkmode, IDC_WEBSITE_DARKMODE) \
++  E(kActionTantalumTidyTabs, IDC_TANTALUM_TIDY_TABS) \
++  E(kActionTantalumClearUnpinnedTabs, IDC_TANTALUM_CLEAR_UNPINNED_TABS) \
++  E(kActionTantalumCloseDuplicateTabs, IDC_TANTALUM_CLOSE_DUPLICATE_TABS) \
++  E(kActionTantalumSortTabsBySite, IDC_TANTALUM_SORT_TABS_BY_SITE) \
++  E(kActionTantalumSortTabsByTitle, IDC_TANTALUM_SORT_TABS_BY_TITLE) \
++  E(kActionTantalumGroupTabsBySite, IDC_TANTALUM_GROUP_TABS_BY_SITE) \
++  E(kActionTantalumCopyUrlAsMarkdown, IDC_TANTALUM_COPY_URL_AS_MARKDOWN) \
++  E(kActionTantalumCopyTabAddresses, IDC_TANTALUM_COPY_TAB_ADDRESSES) \
++  E(kActionTantalumCopyTabAddressesAsMarkdown, IDC_TANTALUM_COPY_TAB_ADDRESSES_AS_MARKDOWN) \
++  E(kActionTantalumMergeAllWindows, IDC_TANTALUM_MERGE_ALL_WINDOWS) \
++  E(kActionTantalumKeepWindowOnTop, IDC_TANTALUM_KEEP_WINDOW_ON_TOP) \
++  E(kActionTantalumSleepTabs, IDC_TANTALUM_SLEEP_TABS) \
++  E(kActionTantalumNewLittleWindow, IDC_TANTALUM_NEW_LITTLE_WINDOW) \
+   E(kActionShowTranslate, IDC_SHOW_TRANSLATE) \
+   E(kActionSendTabToSelf, IDC_SEND_TAB_TO_SELF) \
+   E(kActionQrCodeGenerator, IDC_QRCODE_GENERATOR) \
+diff --git a/chrome/browser/ui/browser_actions.cc b/chrome/browser/ui/browser_actions.cc
+--- a/chrome/browser/ui/browser_actions.cc
++++ b/chrome/browser/ui/browser_actions.cc
+@@ -444,9 +444,45 @@
+   InitializeToolbarAndMiscActions();
+   InitializeNavigationActions();
+   InitializeSubmenuActions();
++  InitializeTantalumActions();
+   PopulateSynonyms();
+ }
+ 
++void BrowserActions::InitializeTantalumActions() {
++  // Tantalum: one action per Tantalum browser command, each running the
++  // command through BrowserCommandController's switch.
++  BrowserWindowInterface* const bwi = base::to_address(bwi_);
++  static constexpr std::pair<actions::ActionId, int> kCommands[] = {
++           {kActionTantalumTidyTabs, IDC_TANTALUM_TIDY_TABS},
++           {kActionTantalumClearUnpinnedTabs, IDC_TANTALUM_CLEAR_UNPINNED_TABS},
++           {kActionTantalumCloseDuplicateTabs, IDC_TANTALUM_CLOSE_DUPLICATE_TABS},
++           {kActionTantalumSortTabsBySite, IDC_TANTALUM_SORT_TABS_BY_SITE},
++           {kActionTantalumSortTabsByTitle, IDC_TANTALUM_SORT_TABS_BY_TITLE},
++           {kActionTantalumGroupTabsBySite, IDC_TANTALUM_GROUP_TABS_BY_SITE},
++           {kActionTantalumCopyUrlAsMarkdown, IDC_TANTALUM_COPY_URL_AS_MARKDOWN},
++           {kActionTantalumCopyTabAddresses, IDC_TANTALUM_COPY_TAB_ADDRESSES},
++           {kActionTantalumCopyTabAddressesAsMarkdown, IDC_TANTALUM_COPY_TAB_ADDRESSES_AS_MARKDOWN},
++           {kActionTantalumMergeAllWindows, IDC_TANTALUM_MERGE_ALL_WINDOWS},
++           {kActionTantalumKeepWindowOnTop, IDC_TANTALUM_KEEP_WINDOW_ON_TOP},
++           {kActionTantalumSleepTabs, IDC_TANTALUM_SLEEP_TABS},
++           {kActionTantalumNewLittleWindow, IDC_TANTALUM_NEW_LITTLE_WINDOW},
++  };
++  for (const auto& [action_id, command_id] : kCommands) {
++    root_action_item_->AddChild(
++        actions::ActionItem::Builder(
++            base::BindRepeating(
++                [](BrowserWindowInterface* bwi, int command_id,
++                   actions::ActionItem* item,
++                   actions::ActionInvocationContext context) {
++                  chrome::BrowserCommandController::From(bwi)
++                      ->RunCommandFromAction(command_id);
++                },
++                bwi, command_id))
++            .SetActionId(action_id)
++            .Build());
++  }
++}
++
+ void BrowserActions::PopulateSynonyms() {
+   CHECK(root_action_item_);
+ 
+@@ -3224,15 +3260,9 @@
+           base::BindRepeating(
+               [](BrowserWindowInterface* bwi, actions::ActionItem* item,
+                  actions::ActionInvocationContext context) {
+-                if (chrome::IsCtrlTabMruEnabled(bwi)) {
+-                  base::RecordAction(
+-                      base::UserMetricsAction("Accel_CycleToNextTab"));
+-                  chrome::CycleToMruTab(bwi);
+-                } else {
+-                  base::RecordAction(
+-                      base::UserMetricsAction("Accel_SelectNextTab"));
+-                  chrome::SelectNextTab(bwi);
+-                }
++// Tantalum: as the menu does (BrowserCommandController's switch).
++                chrome::BrowserCommandController::From(bwi)
++                    ->RunCommandFromAction(IDC_CYCLE_TO_NEXT_TAB);
+               },
+               bwi))
+           .SetActionId(kActionCycleToNextTab)
+@@ -3243,15 +3273,9 @@
+           base::BindRepeating(
+               [](BrowserWindowInterface* bwi, actions::ActionItem* item,
+                  actions::ActionInvocationContext context) {
+-                if (chrome::IsCtrlTabMruEnabled(bwi)) {
+-                  base::RecordAction(
+-                      base::UserMetricsAction("Accel_CycleToPrevTab"));
+-                  chrome::CycleToMruTab(bwi);
+-                } else {
+-                  base::RecordAction(
+-                      base::UserMetricsAction("Accel_SelectPreviousTab"));
+-                  chrome::SelectPreviousTab(bwi);
+-                }
++// Tantalum: as the menu does (BrowserCommandController's switch).
++                chrome::BrowserCommandController::From(bwi)
++                    ->RunCommandFromAction(IDC_CYCLE_TO_PREV_TAB);
+               },
+               bwi))
+           .SetActionId(kActionCycleToPrevTab)
+@@ -3401,7 +3425,9 @@
+           base::BindRepeating(
+               [](BrowserWindowInterface* bwi, actions::ActionItem* item,
+                  actions::ActionInvocationContext context) {
+-                chrome::ConvertPopupToTabbedBrowser(bwi);
++// Tantalum: as the menu does (BrowserCommandController's switch).
++                chrome::BrowserCommandController::From(bwi)
++                    ->RunCommandFromAction(IDC_SHOW_AS_TAB);
+               },
+               bwi))
+           .SetActionId(kActionShowAsTab)
+diff --git a/chrome/browser/ui/browser_actions.h b/chrome/browser/ui/browser_actions.h
+--- a/chrome/browser/ui/browser_actions.h
++++ b/chrome/browser/ui/browser_actions.h
+@@ -46,6 +46,8 @@
+   void InitializeToolbarAndMiscActions();
+   void InitializeNavigationActions();
+   void InitializeSubmenuActions();
++  // Tantalum: actions for Tantalum's browser commands.
++  void InitializeTantalumActions();
+ 
+   // Attaches the search synonyms from action_synonym_strings.grdp to their
+   // actions. Must run after all actions have been added to `root_action_item_`.
+diff --git a/chrome/browser/ui/browser_command_controller.cc b/chrome/browser/ui/browser_command_controller.cc
+--- a/chrome/browser/ui/browser_command_controller.cc
++++ b/chrome/browser/ui/browser_command_controller.cc
+@@ -688,6 +688,11 @@
+       id, disposition, std::move(context), time_stamp);
+ }
+ 
++void BrowserCommandController::RunCommandFromAction(int id) {
++  HandleCommandWithDisposition(id, ui::mojom::WindowOpenDisposition::kCurrentTab,
++                               base::TimeTicks::Now());
++}
++
+ void BrowserCommandController::HandleCommandWithDisposition(
+     int id,
+     ui::mojom::WindowOpenDisposition disposition,
+diff --git a/chrome/browser/ui/browser_command_controller.h b/chrome/browser/ui/browser_command_controller.h
+--- a/chrome/browser/ui/browser_command_controller.h
++++ b/chrome/browser/ui/browser_command_controller.h
+@@ -61,6 +61,14 @@
+ 
+   explicit BrowserCommandController(BrowserWindowInterface* bwi);
+ 
++  // Tantalum: runs `id` from the browser action that stands for it. Browser
++  // commands run as actions (kUseActionsForBrowserCommands), and a command
++  // with no action is never enabled or run. Tantalum's commands, and the
++  // stock commands Tantalum changes, are actions that come back here, so the
++  // switch in HandleCommandWithDisposition() stays the one place that says
++  // what each does.
++  void RunCommandFromAction(int id);
++
+   BrowserCommandController(const BrowserCommandController&) = delete;
+   BrowserCommandController& operator=(const BrowserCommandController&) = delete;
+ 

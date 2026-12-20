@@ -1,0 +1,283 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+
+Show unread counts on pinned tabs.
+
+Pinned tabs in the sidebar show only an icon, so a mail or chat site's
+unread count, which it puts in its title, can't be seen. Read the count from a pinned tab's title, in the two forms sites
+use ("(3) Chat", and "Inbox (12) - ..." for mail), and draw it as a small
+badge on the icon's top corner, "99+" past 99. The title comes from the
+page, so the parser in tantalum_unread_count.h is standard-library-only,
+reads at most five digits and is tested on its own:
+crates/patchset/tests/unread_count.rs builds macos/tests/unread_count_test.cc
+against the header as this patch creates it.
+
+macOS build only: patches/macos/ is applied by tantalum-build and never by
+the Linux RPM.
+---
+diff --git a/chrome/browser/ui/views/tabs/tab/BUILD.gn b/chrome/browser/ui/views/tabs/tab/BUILD.gn
+--- a/chrome/browser/ui/views/tabs/tab/BUILD.gn
++++ b/chrome/browser/ui/views/tabs/tab/BUILD.gn
+@@ -46,6 +46,7 @@
+     "tab_context_menu_controller.cc",
+     "tab_icon.cc",
+     "tab_title.cc",
++    "tantalum_unread_count.h",
+   ]
+ 
+   deps = [
+diff --git a/chrome/browser/ui/views/tabs/tab/tab_icon.cc b/chrome/browser/ui/views/tabs/tab/tab_icon.cc
+--- a/chrome/browser/ui/views/tabs/tab/tab_icon.cc
++++ b/chrome/browser/ui/views/tabs/tab/tab_icon.cc
+@@ -4,6 +4,8 @@
+ 
+ #include "chrome/browser/ui/views/tabs/tab/tab_icon.h"
+ 
++#include <algorithm>
++
+ #include "base/check.h"
+ #include "base/i18n/rtl.h"
+ #include "base/memory/raw_ptr.h"
+@@ -22,6 +24,7 @@
+ #include "chrome/browser/ui/tabs/tab_favicon_theming.h"
+ #include "chrome/browser/ui/user_education/browser_user_education_interface.h"
+ #include "chrome/browser/ui/views/dotted_icon.h"
++#include "chrome/browser/ui/views/tabs/tab/tantalum_unread_count.h"
+ #include "components/feature_engagement/public/feature_constants.h"
+ #include "components/grit/components_scaled_resources.h"
+ #include "components/performance_manager/public/user_tuning/prefs.h"
+@@ -29,6 +32,7 @@
+ #include "ui/base/metadata/metadata_impl_macros.h"
+ #include "ui/base/resource/resource_bundle.h"
+ #include "ui/base/theme_provider.h"
++#include "ui/color/color_id.h"
+ #include "ui/color/color_provider.h"
+ #include "ui/compositor/layer.h"
+ #include "ui/gfx/animation/animation_delegate.h"
+@@ -36,6 +40,8 @@
+ #include "ui/gfx/animation/tween.h"
+ #include "ui/gfx/canvas.h"
+ #include "ui/gfx/favicon_size.h"
++#include "ui/gfx/font_list.h"
++#include "ui/gfx/text_utils.h"
+ #include "ui/gfx/image/image_skia_operations.h"
+ #include "ui/gfx/paint_throbber.h"
+ #include "ui/gfx/scoped_canvas.h"
+@@ -130,6 +136,15 @@
+   SetDiscarded(data.should_show_discard_status);
+   has_tab_data_ = true;
+ 
++  // Tantalum: a pinned tab shows only its icon, so its title's unread count
++  // goes on the icon.
++  const int unread =
++      data.pinned ? tantalum::unread::CountFromTitle(data.title) : 0;
++  if (unread != tantalum_unread_count_) {
++    tantalum_unread_count_ = unread;
++    SchedulePaint();
++  }
++
+   UpdateThrobber();
+ 
+   const bool showing_load = GetShowingLoadingAnimation();
+@@ -251,9 +266,41 @@
+ 
+   if (GetShowingLoadingAnimation()) {
+     PaintLoadingAnimation(canvas, icon_bounds);
++  } else if (tantalum_unread_count_ > 0 && !should_display_crashed_favicon_) {
++    PaintTantalumUnreadBadge(canvas, icon_bounds);
+   }
+ }
+ 
++void TabIcon::PaintTantalumUnreadBadge(gfx::Canvas* canvas,
++                                       const gfx::Rect& icon_bounds) {
++  const std::u16string text =
++      tantalum::unread::BadgeText(tantalum_unread_count_);
++  const gfx::FontList font =
++      gfx::FontList().DeriveWithSizeDelta(-3).DeriveWithWeight(
++          gfx::Font::Weight::BOLD);
++  constexpr int kBadgeHeight = 10;
++  constexpr int kBadgePadding = 2;
++  const int width = std::max(
++      kBadgeHeight, gfx::GetStringWidth(text, font) + 2 * kBadgePadding);
++  // Over the icon's top-right corner (top-left in RTL), kept inside the view
++  // so it isn't clipped.
++  const gfx::Rect contents = GetContentsBounds();
++  int x = base::i18n::IsRTL() ? icon_bounds.x() - width / 2
++                              : icon_bounds.right() - width / 2;
++  x = std::clamp(x, contents.x(),
++                 std::max(contents.x(), contents.right() - width));
++  const gfx::Rect badge(x, std::max(contents.y(), icon_bounds.y() - 3), width,
++                        kBadgeHeight);
++  const ui::ColorProvider* const colors = GetColorProvider();
++  cc::PaintFlags fill;
++  fill.setAntiAlias(true);
++  fill.setColor(colors->GetColor(ui::kColorSysPrimary));
++  canvas->DrawRoundRect(gfx::RectF(badge), kBadgeHeight / 2.0f, fill);
++  canvas->DrawStringRectWithFlags(text, font,
++                                  colors->GetColor(ui::kColorSysOnPrimary),
++                                  badge, gfx::Canvas::TEXT_ALIGN_CENTER);
++}
++
+ void TabIcon::OnBoundsChanged(const gfx::Rect& previous_bounds) {
+   UpdateThrobber();
+ }
+diff --git a/chrome/browser/ui/views/tabs/tab/tab_icon.h b/chrome/browser/ui/views/tabs/tab/tab_icon.h
+--- a/chrome/browser/ui/views/tabs/tab/tab_icon.h
++++ b/chrome/browser/ui/views/tabs/tab/tab_icon.h
+@@ -112,6 +112,11 @@
+   void AnimationProgressed(const gfx::Animation* animation) override;
+   void AnimationEnded(const gfx::Animation* animation) override;
+ 
++  // Tantalum: paints the unread-count badge over the top-right corner of
++  // the icon at `icon_bounds`.
++  void PaintTantalumUnreadBadge(gfx::Canvas* canvas,
++                                const gfx::Rect& icon_bounds);
++
+   // Paints the attention indicator and `favicon_` at the given location.
+   void PaintAttentionIndicatorAndIcon(gfx::Canvas* canvas,
+                                       const gfx::ImageSkia& icon,
+@@ -165,6 +170,10 @@
+   bool crashed_ = false;
+   int attention_types_ = 0;  // Bitmask of AttentionType.
+ 
++  // Tantalum: the unread count a pinned tab's title shows ("(3) Chat"),
++  // drawn as a badge on its icon; 0 for none.
++  int tantalum_unread_count_ = 0;
++
+   // Value from last call to SetNetworkState. When true, the network loading
+   // animation will not be shown.
+   bool inhibit_loading_animation_ = false;
+diff --git a/chrome/browser/ui/views/tabs/tab/tantalum_unread_count.h b/chrome/browser/ui/views/tabs/tab/tantalum_unread_count.h
+new file mode 100644
+--- /dev/null
++++ b/chrome/browser/ui/views/tabs/tab/tantalum_unread_count.h
+@@ -0,0 +1,120 @@
++// Copyright 2026 The Tantalum Authors
++// Licensed under the Apache License, Version 2.0; see
++// http://www.apache.org/licenses/LICENSE-2.0
++
++#ifndef CHROME_BROWSER_UI_VIEWS_TABS_TAB_TANTALUM_UNREAD_COUNT_H_
++#define CHROME_BROWSER_UI_VIEWS_TABS_TAB_TANTALUM_UNREAD_COUNT_H_
++
++// The unread count a page shows in its title, for the badge on a pinned
++// tab. Standard library only, so macos/tests/unread_count_test.cc can test
++// this exact file. Titles come from web pages, so this only reads: at most
++// kMaxDigits digits, never more than kMaxPrefix characters before them.
++//
++// Two forms are recognised, the ones mail and chat sites use:
++//   "(3) Messenger", "[12] Chat"        a count leading the title;
++//   "Inbox (12) - name - Gmail"         one word or two of letters, then
++//                                       the count, then " - " or the end.
++// A number anywhere else ("Top 10 (2024) films") is not a count.
++
++#include <cstddef>
++#include <string>
++#include <string_view>
++
++namespace tantalum::unread {
++
++inline constexpr size_t kMaxDigits = 5;
++inline constexpr size_t kMaxPrefix = 24;
++
++namespace internal {
++
++inline bool IsDigit(char16_t c) {
++  return c >= u'0' && c <= u'9';
++}
++
++// Reads "(N)" or "[N]" (N 1-5 digits, an optional "+" after it) at `pos`.
++// Returns the number and moves `pos` past the bracket, or -1.
++inline int ReadBracketed(std::u16string_view s, size_t& pos) {
++  if (pos >= s.size() || (s[pos] != u'(' && s[pos] != u'[')) {
++    return -1;
++  }
++  const char16_t close = s[pos] == u'(' ? u')' : u']';
++  size_t i = pos + 1;
++  int value = 0;
++  size_t digits = 0;
++  while (i < s.size() && IsDigit(s[i]) && digits < kMaxDigits) {
++    value = value * 10 + (s[i] - u'0');
++    ++i;
++    ++digits;
++  }
++  if (digits == 0 || (i < s.size() && IsDigit(s[i]))) {
++    return -1;
++  }
++  if (i < s.size() && s[i] == u'+') {
++    ++i;
++  }
++  if (i >= s.size() || s[i] != close) {
++    return -1;
++  }
++  pos = i + 1;
++  return value;
++}
++
++}  // namespace internal
++
++// The count, or 0 when the title shows none.
++inline int CountFromTitle(std::u16string_view title) {
++  size_t pos = 0;
++  int value = internal::ReadBracketed(title, pos);
++  if (value >= 0) {
++    return pos == title.size() || title[pos] == u' ' ? value : 0;
++  }
++  // "Inbox (12) - ...": up to two words of letters, then the count.
++  size_t open = title.find(u" (");
++  if (open == std::u16string_view::npos || open == 0 || open > kMaxPrefix) {
++    return 0;
++  }
++  size_t spaces = 0;
++  for (size_t i = 0; i < open; ++i) {
++    // Letters and one space only: no digits or punctuation ("Re:").
++    const char16_t c = title[i];
++    const bool ascii_letter =
++        (c >= u'a' && c <= u'z') || (c >= u'A' && c <= u'Z');
++    if (c < 0x80 && !ascii_letter && c != u' ') {
++      return 0;
++    }
++    spaces += c == u' ';
++  }
++  if (spaces > 1) {
++    return 0;
++  }
++  pos = open + 1;
++  if (title[pos] != u'(') {
++    return 0;
++  }
++  value = internal::ReadBracketed(title, pos);
++  if (value < 0) {
++    return 0;
++  }
++  const std::u16string_view rest = title.substr(pos);
++  return rest.empty() || rest.starts_with(u" - ") ? value : 0;
++}
++
++// The badge text: "1" to "99", then "99+".
++inline std::u16string BadgeText(int count) {
++  if (count <= 0) {
++    return std::u16string();
++  }
++  if (count > 99) {
++    return u"99+";
++  }
++  std::u16string text;
++  if (count >= 10) {
++    text.push_back(static_cast<char16_t>(u'0' + count / 10));
++  }
++  text.push_back(static_cast<char16_t>(u'0' + count % 10));
++  return text;
++}
++
++}  // namespace tantalum::unread
++
++#endif  // CHROME_BROWSER_UI_VIEWS_TABS_TAB_TANTALUM_UNREAD_COUNT_H_

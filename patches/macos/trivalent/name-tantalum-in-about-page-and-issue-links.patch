@@ -1,0 +1,124 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+
+Name Tantalum in the About page, its issue links and first run.
+
+The macOS app is Tantalum, a modified version of Trivalent. Trivalent's
+patches send help and crash "learn more" links to secureblue's issue
+tracker, open Trivalent's FAQ (about its Linux packages) on first run,
+and credit Trivalent alone in Settings > About.
+
+* Help, keyboard help, WebUI help and the "Aw, Snap!" learn-more links go
+  to Tantalum's issue tracker, so its bugs do not land on secureblue.
+* The About page gains a Tantalum section above Trivalent's: Tantalum's
+  copyright, that it is a modified version of Trivalent and when it was
+  changed, its licence, and where its source is. Trivalent's and
+  Vanadium's sections, copyright and licence notes stay as they were.
+* No FAQ tab on first run on macOS; chrome://trivalent-faq stays
+  reachable.
+
+macOS build only: patches/macos/ is applied by tantalum-build and never by
+the Linux RPM.
+---
+diff --git a/chrome/browser/chrome_browser_main.cc b/chrome/browser/chrome_browser_main.cc
+index 1e6002a..98580f6 100644
+--- a/chrome/browser/chrome_browser_main.cc
++++ b/chrome/browser/chrome_browser_main.cc
+@@ -1361,11 +1361,13 @@ int ChromeBrowserMainParts::PreCreateThreadsImpl() {
+ // Chrome OS has its own out-of-box-experience code.
+ #if !BUILDFLAG(IS_ANDROID) && !BUILDFLAG(IS_CHROMEOS)
+   if (first_run::IsChromeFirstRun()) {
+     if (!base::CommandLine::ForCurrentProcess()->HasSwitch(switches::kApp) &&
+         !base::CommandLine::ForCurrentProcess()->HasSwitch(switches::kAppId)) {
++#if !BUILDFLAG(IS_MAC)
+       browser_creator_->AddFirstRunTabs({GURL("chrome://trivalent-faq")});
++#endif  // Tantalum: Trivalent's FAQ is about its Linux packages.
+       browser_creator_->AddFirstRunTabs(master_prefs_->new_tabs);
+     }
+   }
+ #endif  // !BUILDFLAG(IS_ANDROID) && !BUILDFLAG(IS_CHROMEOS)
+ 
+diff --git a/chrome/browser/resources/settings/about_page/about_page.html.ts b/chrome/browser/resources/settings/about_page/about_page.html.ts
+index 7be3022..b343927 100644
+--- a/chrome/browser/resources/settings/about_page/about_page.html.ts
++++ b/chrome/browser/resources/settings/about_page/about_page.html.ts
+@@ -105,10 +105,23 @@ export function getHtml(this: SettingsAboutPageElement) {
+ </settings-section>
+ 
+ <settings-section>
+   <div class="info-sections">
+     <div class="info-section">
++          <div class="secondary">Tantalum</div>
++          <div class="secondary">Copyright 2026 The Tantalum Authors.</div>
++          <div class="secondary">Tantalum is a modified version of Trivalent for
++            macOS, changed from December 2026 on; its NOTICE file says what
++            changed. Like Trivalent, it is available under the terms of the
++            GNU General Public License version 2 only, with the exceptions
++            below.</div>
++          <div class="secondary">The Tantalum source code is available <a href="https://github.com/cameronaaron/Tantalum">on github</a>.
++            Tantalum.app/Contents/Resources/Licenses/SOURCE.txt names the exact
++            commit this app was built from.</div>
++        </div>
++        <hr />
++        <div class="info-section">
+           <div class="secondary">Trivalent</div>
+           <div class="secondary">Copyright 2024-2026 The Trivalent Authors.</div>
+           <div class="secondary">Trivalent license:
+             <pre>
+ Trivalent is available under the terms of the GNU General Public
+diff --git a/chrome/common/url_constants.h b/chrome/common/url_constants.h
+index 73601ed..b4eb535 100644
+--- a/chrome/common/url_constants.h
++++ b/chrome/common/url_constants.h
+@@ -89,26 +89,26 @@ inline constexpr char kChromeHelpViaKeyboardURL[] =
+     "chrome-extension://honijodknafkokifofgiaalefdiedpko/main.html";
+ #else
+     "https://support.google.com/chromebook?p=help&ctx=keyboard";
+ #endif  // BUILDFLAG(GOOGLE_CHROME_BRANDING)
+ #else
+-    "https://github.com/secureblue/Trivalent/issues";
++    "https://github.com/cameronaaron/Tantalum/issues";
+ #endif  // BUILDFLAG(IS_CHROMEOS)
+ 
+ inline constexpr char kChromeHelpViaMenuURL[] =
+ #if BUILDFLAG(IS_CHROMEOS)
+ #if BUILDFLAG(GOOGLE_CHROME_BRANDING)
+     "chrome-extension://honijodknafkokifofgiaalefdiedpko/main.html";
+ #else
+     "https://support.google.com/chromebook?p=help&ctx=menu";
+ #endif  // BUILDFLAG(GOOGLE_CHROME_BRANDING)
+ #else
+-    "https://github.com/secureblue/Trivalent/issues";
++    "https://github.com/cameronaaron/Tantalum/issues";
+ #endif  // BUILDFLAG(IS_CHROMEOS)
+ 
+ inline constexpr char kChromeHelpViaWebUIURL[] =
+-    "https://github.com/secureblue/Trivalent/issues";
++    "https://github.com/cameronaaron/Tantalum/issues";
+ #if BUILDFLAG(IS_CHROMEOS)
+ inline constexpr char kChromeOsHelpViaWebUIURL[] =
+ #if BUILDFLAG(GOOGLE_CHROME_BRANDING)
+     "chrome-extension://honijodknafkokifofgiaalefdiedpko/main.html";
+ #else
+@@ -186,11 +186,11 @@ inline constexpr char kCookiesSettingsHelpCenterURL[] =
+ // "Learn more" URL for "Aw snap" page when showing "Reload" button.
+ inline constexpr char kCrashReasonURL[] =
+ #if BUILDFLAG(IS_CHROMEOS)
+     "https://support.google.com/chromebook?p=e_awsnap";
+ #else
+-    "https://github.com/secureblue/Trivalent/issues";
++    "https://github.com/cameronaaron/Tantalum/issues";
+ #endif
+ 
+ // "Learn more" URL for "Aw snap" page when showing "Send feedback" button.
+ inline constexpr char kCrashReasonFeedbackDisplayedURL[] =
+ #if BUILDFLAG(IS_CHROMEOS)

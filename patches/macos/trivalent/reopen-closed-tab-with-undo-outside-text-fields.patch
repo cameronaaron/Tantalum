@@ -1,0 +1,117 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+
+Reopen the last closed tab with Command-Z when no text field has focus.
+
+Command-Z on a page (not while typing) should bring back the tab closed
+last. Chromium sends the page an Undo, which does nothing outside an
+editable field. Now the page view asks its embedder first when no editable
+element is focused, and Tantalum runs Reopen Closed Tab (the same as
+Shift-Command-T). A page that handles Command-Z itself still gets it:
+the key reaches the page before the Edit menu, and only an unhandled key
+becomes the menu's Undo. Off with
+--disable-features=TantalumUndoReopensClosedTab.
+
+macOS build only: patches/macos/ is applied by tantalum-build and never by
+the Linux RPM.
+---
+diff --git a/chrome/browser/renderer_host/chrome_render_widget_host_view_mac_delegate.mm b/chrome/browser/renderer_host/chrome_render_widget_host_view_mac_delegate.mm
+--- a/chrome/browser/renderer_host/chrome_render_widget_host_view_mac_delegate.mm
++++ b/chrome/browser/renderer_host/chrome_render_widget_host_view_mac_delegate.mm
+@@ -6,7 +6,9 @@
+ 
+ #include <cmath>
+ 
++#include "base/feature_list.h"
+ #include "base/strings/sys_string_conversions.h"
++#include "chrome/app/chrome_command_ids.h"
+ #include "chrome/browser/actor/ui/actor_overlay_ui.h"
+ #include "chrome/browser/glic/host/guest_util.h"
+ #include "chrome/browser/glic/public/glic_enabling.h"
+@@ -14,6 +16,7 @@
+ #import "chrome/browser/renderer_host/chrome_render_widget_host_view_mac_history_swiper.h"
+ #include "chrome/browser/renderer_host/chrome_render_widget_host_view_mac_history_swiping_control.h"
+ #include "chrome/browser/ui/browser_commands.h"
++#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #include "chrome/browser/ui/tabs/inactive_window_mouse_event_controller.h"
+ #include "chrome/common/url_constants.h"
+ #include "chrome/common/webui_url_utils.h"
+@@ -44,6 +47,14 @@
+ 
+ @end
+ 
++namespace {
++
++// Tantalum: Command-Z in a page, with no text field focused, reopens the tab
++// closed last.
++BASE_FEATURE(kTantalumUndoReopensClosedTab, base::FEATURE_ENABLED_BY_DEFAULT);
++
++}  // namespace
++
+ @implementation ChromeRenderWidgetHostViewMacDelegate {
+   // The widget host (process + routing IDs) that this delegate is managing.
+   int32_t _widgetProcessId;
+@@ -210,6 +221,22 @@
+       ui::mojom::WindowOpenDisposition::kCurrentTab);
+ }
+ 
++- (BOOL)handleUndoOutsideEditableField {
++  if (!base::FeatureList::IsEnabled(kTantalumUndoReopensClosedTab)) {
++    return NO;
++  }
++  content::WebContents* webContents = self.webContents;
++  tabs::TabInterface* tab =
++      webContents ? tabs::TabInterface::MaybeGetFromContents(webContents)
++                  : nullptr;
++  BrowserWindowInterface* browser =
++      tab ? tab->GetBrowserWindowInterface() : nullptr;
++  if (!browser || !chrome::IsCommandEnabled(browser, IDC_RESTORE_TAB)) {
++    return NO;
++  }
++  return chrome::ExecuteCommand(browser, IDC_RESTORE_TAB);
++}
++
+ - (BOOL)validateUserInterfaceItem:(id<NSValidatedUserInterfaceItem>)item
+                       isValidItem:(BOOL*)valid {
+   PrefService* pref = self.spellCheckPrefService;
+diff --git a/content/app_shim_remote_cocoa/render_widget_host_view_cocoa.mm b/content/app_shim_remote_cocoa/render_widget_host_view_cocoa.mm
+--- a/content/app_shim_remote_cocoa/render_widget_host_view_cocoa.mm
++++ b/content/app_shim_remote_cocoa/render_widget_host_view_cocoa.mm
+@@ -3043,6 +3043,14 @@
+ }
+ 
+ - (void)undo:(id)sender {
++  // Tantalum: with no editable field focused, Undo has nothing to undo in the
++  // page; the embedder may use it, as Reopen Closed Tab.
++  if (_textInputType == ui::TEXT_INPUT_TYPE_NONE &&
++      [_responderDelegate
++          respondsToSelector:@selector(handleUndoOutsideEditableField)] &&
++      [_responderDelegate handleUndoOutsideEditableField]) {
++    return;
++  }
+   _host->Undo();
+ }
+ 
+diff --git a/content/public/browser/render_widget_host_view_mac_delegate.h b/content/public/browser/render_widget_host_view_mac_delegate.h
+--- a/content/public/browser/render_widget_host_view_mac_delegate.h
++++ b/content/public/browser/render_widget_host_view_mac_delegate.h
+@@ -73,6 +73,10 @@
+ - (BOOL)validateUserInterfaceItem:(id<NSValidatedUserInterfaceItem>)item
+                       isValidItem:(BOOL*)valid;
+ 
++// Tantalum: Undo was chosen while nothing editable in the page had focus.
++// Return YES if the embedder acted on it, so the page is not sent an Undo.
++- (BOOL)handleUndoOutsideEditableField;
++
+ // The standard set of responder found on NSResponder. These messages are
+ // forwarded by the RenderWidgetHostViewMac/Cocoa to its delegate.
+ - (void)becomeFirstResponder;

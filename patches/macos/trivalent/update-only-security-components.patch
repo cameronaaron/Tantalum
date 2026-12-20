@@ -1,0 +1,140 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+
+Ask the update server only about components that carry security data.
+
+Chromium 159 registers about thirty components on macOS and checks every
+one of them with Google's update server. The check lists each component's
+ID and version, and the answer downloads whatever is newer. Most are not
+security data: autoplay and shopping heuristics, translation and
+text-to-speech engines, AI embeddings and safety lists for AI agents,
+password-strength dictionaries, Google's own ad-blocking ruleset.
+
+Every component still registers, so each one loads whatever copy it
+already has: Tantalum's ad and tracker blocking rules ship inside the app
+and keep working. But only the components in kSecurityComponents are
+checked, downloaded or updated; the periodic check leaves the others out
+and an on-demand request for one fails with UPDATE_DISABLED, as it does
+when updates are off. A component a later Chromium adds is left out until
+someone adds it here. macos/components.toml records why each one is in or
+out, and `tantalum-build components` fails while a component in the
+checkout has no decision there.
+
+The Widevine CDM, which paid video and music sites need, is a
+closed-source module from Google and not security data. It still downloads
+and updates by default, as on Linux, behind a new WidevineComponentUpdates
+feature that the user can switch off
+(--disable-features=WidevineComponentUpdates, or Tantalum Control).
+
+macOS build only: patches/macos/ is applied by tantalum-build and never by
+the Linux RPM.
+---
+diff --git a/components/component_updater/component_updater_service.cc b/components/component_updater/component_updater_service.cc
+--- a/components/component_updater/component_updater_service.cc
++++ b/components/component_updater/component_updater_service.cc
+@@ -7,14 +7,18 @@
+ #include <stdint.h>
+ 
+ #include <algorithm>
++#include <iterator>
+ #include <map>
+ #include <memory>
+ #include <optional>
+ #include <string>
++#include <string_view>
+ #include <utility>
+ #include <vector>
+ 
+ #include "base/check.h"
++#include "base/containers/fixed_flat_set.h"
++#include "base/feature_list.h"
+ #include "base/files/file_path.h"
+ #include "base/functional/bind.h"
+ #include "base/functional/callback.h"
+@@ -54,6 +58,38 @@
+   UPDATE_TYPE_COUNT,
+ };
+ 
++// Tantalum: the Widevine CDM is Google's closed-source DRM module, which
++// paid video and music sites need. It is not security data, so the user can
++// stop the browser downloading and updating it by turning this off.
++BASE_FEATURE(kWidevineComponentUpdates, base::FEATURE_ENABLED_BY_DEFAULT);
++
++// Tantalum: the components the browser asks the update server about. Each
++// carries security data; every other component still loads whatever copy
++// it already has (Tantalum's ad and tracker blocking rules ship in the app)
++// but is never checked, downloaded or updated. macos/components.toml gives
++// the reason for each.
++constexpr auto kSecurityComponents = base::MakeFixedFlatSet<std::string_view>({
++    "hfnkpimlhhgieaddgfemjhofmfblmnib",  // CRLSet
++    "efniojlnjndmcbiieegkicadnoecjjef",  // PKI Metadata
++    "oaanfgijljhkdknnacjidbpmmgnghhjj",  // PKI Metadata Fastpush
++    "giekcmmlnklenlaomppkphknjmnnpneh",  // Certificate Error Assistant
++    "khaoiebndkojlmppeemjhbpbandiljpe",  // File Type Policies
++    "jflookgnkcckhobaglndicnbbgbonegd",  // Safety Tips
++    "ggkkehgbnfjpeggfpleeakpidbkibbmn",  // Crowd Deny
++    "llkgjffcdpffmhiakmfcdcblohccpfmo",  // Origin Trials
++    "ojhpjlocmbogdgmfpkhlaaeamibhnphh",  // Zxcvbn Data Dictionaries
++});
++
++constexpr std::string_view kWidevineCdmId = "oimompecagnajdejgnnjijobebaeigek";
++
++bool MayUpdate(std::string_view id) {
++  if (kSecurityComponents.contains(id)) {
++    return true;
++  }
++  return id == kWidevineCdmId &&
++         base::FeatureList::IsEnabled(kWidevineComponentUpdates);
++}
++
+ }  // namespace
+ 
+ namespace component_updater {
+@@ -442,6 +478,15 @@
+                                               Callback callback) {
+   DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
+ 
++  if (!MayUpdate(id)) {
++    if (!callback.is_null()) {
++      base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
++          FROM_HERE, base::BindOnce(std::move(callback),
++                                    update_client::Error::UPDATE_DISABLED));
++    }
++    return;
++  }
++
+   UMA_HISTOGRAM_ENUMERATION("ComponentUpdater.Calls", UPDATE_TYPE_MANUAL,
+                             UPDATE_TYPE_COUNT);
+ 
+@@ -468,16 +513,19 @@
+   UMA_HISTOGRAM_ENUMERATION("ComponentUpdater.Calls", UPDATE_TYPE_AUTOMATIC,
+                             UPDATE_TYPE_COUNT);
+ 
+-  if (components_order_.empty()) {
++  std::vector<std::string> ids;
++  std::ranges::copy_if(components_order_, std::back_inserter(ids),
++                       [](const std::string& id) { return MayUpdate(id); });
++  if (ids.empty()) {
+     base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+         FROM_HERE, std::move(on_finished));
+     return true;
+   }
+ 
+   config_->GetCrxCache()->RemoveIfNot(
+-      components_order_,
++      ids,
+       base::BindOnce(
+-          &UpdateClient::Update, update_client_, components_order_,
++          &UpdateClient::Update, update_client_, ids,
+           base::BindOnce(&CrxUpdateService::GetCrxComponents,
+                          weak_ptr_factory_.GetWeakPtr()),
+           base::DoNothing(), false,

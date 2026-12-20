@@ -1,0 +1,67 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+
+Offer the sidebar's "New tab" row above the tabs instead of below them.
+
+The sidebar's New Tab row is easier to reach at the top for some. In
+Chromium's vertical tab strip the row lives in its own container right
+after the tabs, which takes up the free space under them. With
+TantalumNewTabRowOnTop on, the container moves to just before the tab
+strip and keeps its own height, so the tabs follow straight after it.
+Off by default; Settings > Tantalum turns it on.
+
+macOS build only: patches/macos/ is applied by tantalum-build and never by
+the Linux RPM.
+---
+diff --git a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
+--- a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
++++ b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
+@@ -9,6 +9,7 @@
+ #include <utility>
+ 
+ #include "base/callback_list.h"
++#include "base/feature_list.h"
+ #include "base/functional/bind.h"
+ #include "base/i18n/number_formatting.h"
+ #include "base/i18n/rtl.h"
+@@ -121,6 +122,12 @@
+ DEFINE_CLASS_CUSTOM_ELEMENT_EVENT_TYPE(VerticalTabStripRegionView,
+                                        kAnimationCompletedEvent);
+ 
++namespace {
++// Tantalum: the "+ New tab" row sits above the tabs instead of below them,
++// as an option.
++BASE_FEATURE(kTantalumNewTabRowOnTop, base::FEATURE_DISABLED_BY_DEFAULT);
++}  // namespace
++
+ VerticalTabStripRegionView::VerticalTabStripRegionView(
+     tabs::VerticalTabStripStateController* state_controller,
+     actions::ActionItem* root_action_item,
+@@ -881,6 +888,18 @@
+       content_parent->GetIndexOf(top_button_separator_);
+   CHECK(separator_index.has_value());
+   content_parent->AddChildViewAt(std::move(view), separator_index.value() + 1);
++  if (base::FeatureList::IsEnabled(kTantalumNewTabRowOnTop) &&
++      bottom_button_container_ &&
++      bottom_button_container_->parent() == content_parent) {
++    content_parent->ReorderChildView(bottom_button_container_,
++                                     separator_index.value() + 1);
++    // Below the tabs the row's container takes up the free space; above
++    // them it keeps its own height, so the tabs follow straight after it.
++    bottom_button_container_->SetProperty(
++        views::kFlexBehaviorKey,
++        views::FlexSpecification(views::MinimumFlexSizeRule::kPreferred,
++                                 views::MaximumFlexSizeRule::kPreferred));
++  }
+ 
+   // Pre-set the animation values to the appropriate state.
+   auto* const animation_controller =

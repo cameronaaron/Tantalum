@@ -1,0 +1,453 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+
+Group two tabs by dropping one onto the middle of the other.
+
+Dropping one tab onto another in the sidebar should group the two.
+Chromium 159's vertical tab strip only reorders on drag. Now, while
+a lone tab (not pinned, not grouped, not split) is dragged over the middle
+half of another lone tab, that tab is highlighted and the dragged tab holds
+its place; dropping it there puts both tabs in a new group. Over the top or
+bottom quarter of a lone tab the dragged tab goes above or below it. Only
+single-tab drags in the vertical strip take part; Tantalum's tab strip is
+vertical by default.
+
+Both are measured from the dragged tab's centre, by one rule
+(tantalum_tab_contact.h), which also decides the reorder over lone tabs.
+Chromium moves a dragged tab past the next one as soon as its centre reaches
+that tab's top edge; with that reorder left in place and the hold measured
+from the pointer, the next tab moved away before the pointer reached its
+middle, so the hold never began and the tabs only swapped.
+
+The new group is named for the site of the tab it was dropped onto (or of
+the dragged tab, if that one has none), and keeps the colour it was given;
+renaming works as usual.
+
+The group is made in a task posted after the drop, once the drag has
+finished tearing down, and only if both tabs are still lone tabs of the
+same window. Turn it off with --disable-features=TantalumGroupTabsOnContact.
+
+macOS build only: patches/macos/ is applied by tantalum-build and never by
+the Linux RPM.
+---
+diff --git a/chrome/browser/ui/views/tabs/common/BUILD.gn b/chrome/browser/ui/views/tabs/common/BUILD.gn
+--- a/chrome/browser/ui/views/tabs/common/BUILD.gn
++++ b/chrome/browser/ui/views/tabs/common/BUILD.gn
+@@ -50,6 +50,7 @@
+     "child_view_targeter_delegate.cc",
+     "child_view_targeter_delegate.h",
+     "dragged_tabs_container.cc",
++    "tantalum_tab_contact.h",
+     "horizontal_tab_style_views.cc",
+     "horizontal_tab_style_views.h",
+     "pinned_tab_container_view.cc",
+diff --git a/chrome/browser/ui/views/tabs/common/dragged_tabs_container.cc b/chrome/browser/ui/views/tabs/common/dragged_tabs_container.cc
+--- a/chrome/browser/ui/views/tabs/common/dragged_tabs_container.cc
++++ b/chrome/browser/ui/views/tabs/common/dragged_tabs_container.cc
+@@ -9,11 +9,18 @@
+ #include "base/auto_reset.h"
+ #include "base/callback_list.h"
+ #include "base/check_op.h"
++#include "base/feature_list.h"
++#include "base/functional/bind.h"
+ #include "base/i18n/rtl.h"
+ #include "base/notreached.h"
++#include "base/strings/utf_string_conversions.h"
++#include "base/task/sequenced_task_runner.h"
+ #include "base/time/time.h"
+ #include "base/types/to_address.h"
++#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #include "chrome/browser/ui/layout_constants.h"
++#include "chrome/browser/ui/tabs/tab_group_model.h"
++#include "chrome/browser/ui/tabs/tab_strip_model.h"
+ #include "chrome/browser/ui/tabs/tab_style.h"
+ #include "chrome/browser/ui/tabs/vertical_tab_strip_state_controller.h"
+ #include "chrome/browser/ui/views/tabs/common/tab_collection_node.h"
+@@ -21,9 +28,16 @@
+ #include "chrome/browser/ui/views/tabs/common/tab_strip_collection_controller.h"
+ #include "chrome/browser/ui/views/tabs/common/tab_strip_utils.h"
+ #include "chrome/browser/ui/views/tabs/common/tab_strip_view.h"
++#include "chrome/browser/ui/views/tabs/common/tab_view.h"
++#include "chrome/browser/ui/views/tabs/common/tantalum_tab_contact.h"
+ #include "chrome/browser/ui/views/tabs/dragging/drag_session_data.h"
+ #include "chrome/browser/ui/views/tabs/dragging/tab_drag_target.h"
++#include "components/tab_groups/tab_group_visual_data.h"
++#include "components/tabs/public/tab_group.h"
++#include "components/tabs/public/tab_interface.h"
+ #include "content/public/browser/navigation_controller.h"
++#include "content/public/browser/web_contents.h"
++#include "net/base/registry_controlled_domains/registry_controlled_domain.h"
+ #include "ui/compositor/layer.h"
+ #include "ui/gfx/geometry/point.h"
+ #include "ui/gfx/geometry/vector2d.h"
+@@ -35,6 +49,68 @@
+ 
+ namespace {
+ 
++// Tantalum: group two tabs by dropping one onto the middle of the other in
++// the vertical tab strip.
++BASE_FEATURE(kTantalumGroupTabsOnContact, base::FEATURE_ENABLED_BY_DEFAULT);
++
++// Returns whether `tab` can join a new group: a lone tab, not pinned, not in a
++// group and not in a split.
++bool CanGroupOnContact(const tabs::TabInterface* tab) {
++  return tab && !tab->IsPinned() && !tab->IsSplit() &&
++         !tab->GetGroup().has_value();
++}
++
++// Returns the site (registrable domain, else host) of `tab`'s page, or an
++// empty string for pages without one, such as the New Tab page.
++std::string SiteOf(const tabs::TabInterface* tab) {
++  const GURL& url = tab->GetContents()->GetLastCommittedURL();
++  if (!url.SchemeIsHTTPOrHTTPS()) {
++    return std::string();
++  }
++  std::string site = net::registry_controlled_domains::GetDomainAndRegistry(
++      url, net::registry_controlled_domains::INCLUDE_PRIVATE_REGISTRIES);
++  return site.empty() ? std::string(url.host()) : site;
++}
++
++void GroupTabsOnContact(tabs::TabHandle dragged, tabs::TabHandle target) {
++  tabs::TabInterface* dragged_tab = dragged.Get();
++  tabs::TabInterface* target_tab = target.Get();
++  if (!CanGroupOnContact(dragged_tab) || !CanGroupOnContact(target_tab) ||
++      dragged_tab == target_tab) {
++    return;
++  }
++  BrowserWindowInterface* window = dragged_tab->GetBrowserWindowInterface();
++  if (!window || window != target_tab->GetBrowserWindowInterface()) {
++    return;
++  }
++  TabStripModel* model = window->GetTabStripModel();
++  if (!model || !model->SupportsTabGroups()) {
++    return;
++  }
++  const int dragged_index = model->GetIndexOfTab(dragged_tab);
++  const int target_index = model->GetIndexOfTab(target_tab);
++  if (dragged_index == TabStripModel::kNoTab ||
++      target_index == TabStripModel::kNoTab) {
++    return;
++  }
++  const tab_groups::TabGroupId group =
++      model->AddToNewGroup({std::min(dragged_index, target_index),
++                            std::max(dragged_index, target_index)});
++
++  // Name the group for the site of the tab it was dropped onto (or of the
++  // dragged tab), keeping the colour it was given. Renaming works as usual.
++  std::string name = SiteOf(target_tab);
++  if (name.empty()) {
++    name = SiteOf(dragged_tab);
++  }
++  const TabGroup* tab_group = model->group_model()->GetTabGroup(group);
++  if (!name.empty() && tab_group) {
++    model->ChangeTabGroupVisuals(
++        group, tab_groups::TabGroupVisualData(
++                   base::UTF8ToUTF16(name), tab_group->visual_data()->color()));
++  }
++}
++
+ // Calculates the offset of the source dragged view (i.e. the main view being
+ // dragged) from the mouse.
+ gfx::Vector2d GetSourceViewOffsetFromMouse(
+@@ -133,6 +209,8 @@
+     InitializeDragState(drag_controller);
+   }
+ 
++  group_on_contact_eligible_ =
++      IsGroupOnContactEligible(drag_controller.GetSessionData());
+   ApplyUpdatesForDragPositionChange();
+ 
+   return GetDragHandler().GetDragContext();
+@@ -189,6 +267,129 @@
+   return true;
+ }
+ 
++void DraggedTabsContainer::HandleTabDrop(
++    TabDragTarget::DragController& controller) {
++  auto* target = views::AsViewClass<TabView>(group_on_contact_target_.view());
++  if (!target || !group_on_contact_eligible_ || !target->collection_node()) {
++    return;
++  }
++  const DragSessionData& session = controller.GetSessionData();
++  if (session.tab_drag_data_.size() != 1 ||
++      !session.tab_drag_data_.front().contents) {
++    return;
++  }
++  const tabs::TabInterface* dragged_tab = tabs::TabInterface::GetFromContents(
++      session.tab_drag_data_.front().contents.get());
++  const tabs::ConstChildPtr target_data =
++      target->collection_node()->GetNodeData();
++  const auto* target_tab =
++      std::get_if<tabs::ConstDanglingUntriagedTabInterface>(&target_data);
++  if (!dragged_tab || !target_tab || !*target_tab) {
++    return;
++  }
++  // The drag finishes tearing down after this returns; group the tabs once
++  // the tab strip is settled.
++  base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
++      FROM_HERE, base::BindOnce(&GroupTabsOnContact, dragged_tab->GetHandle(),
++                                (*target_tab)->GetHandle()));
++}
++
++bool DraggedTabsContainer::IsGroupOnContactEligible(
++    const DragSessionData& session) const {
++  if (!base::FeatureList::IsEnabled(kTantalumGroupTabsOnContact) ||
++      drag_axes_ != DragAxes::kVerticalOnly || !collection_node_ ||
++      collection_node_->type() != TabCollectionNode::Type::UNPINNED ||
++      session.tab_drag_data_.size() != 1) {
++    return false;
++  }
++  const TabDragData& data = session.tab_drag_data_.front();
++  if (data.is_group_header || data.pinned || !data.contents) {
++    return false;
++  }
++  const tabs::TabInterface* tab =
++      tabs::TabInterface::GetFromContents(data.contents.get());
++  if (!CanGroupOnContact(tab)) {
++    return false;
++  }
++  const BrowserWindowInterface* window = tab->GetBrowserWindowInterface();
++  const TabStripModel* model = window ? window->GetTabStripModel() : nullptr;
++  return model && model->SupportsTabGroups();
++}
++
++bool DraggedTabsContainer::UpdateGroupOnContactTarget(
++    const gfx::Rect& dragged_tab_bounds,
++    const gfx::Point& point_in_container,
++    std::optional<const TabCollectionNode*>& reorder_before) {
++  using tantalum::contact::Zone;
++  TabView* target = nullptr;
++  if (group_on_contact_eligible_) {
++    const auto& children = GetLayoutForDrag().child_layouts;
++    const int centre_y = dragged_tab_bounds.CenterPoint().y();
++    for (size_t i = 0; i < children.size(); ++i) {
++      const auto& child_layout = children[i];
++      if (!child_layout.visible ||
++          GetDragHandler().IsViewDragging(*child_layout.child_view)) {
++        continue;
++      }
++      const gfx::Rect& bounds = child_layout.bounds;
++      const Zone zone =
++          tantalum::contact::ZoneAt(centre_y, bounds.y(), bounds.height());
++      if (zone == Zone::kOutside) {
++        continue;
++      }
++      const TabCollectionNode* node =
++          GetCollectionNodeFromView(*child_layout.child_view);
++      if (!node || node->type() != TabCollectionNode::Type::TAB) {
++        break;  // Chromium's own reorder past groups and splits.
++      }
++      if (zone == Zone::kBefore) {
++        reorder_before = node;
++        break;
++      }
++      if (zone == Zone::kAfter) {
++        // Before the next view that is not being dragged; none: the end.
++        reorder_before = nullptr;
++        for (size_t j = i + 1; j < children.size(); ++j) {
++          const TabCollectionNode* next;
++          if (children[j].visible &&
++              !GetDragHandler().IsViewDragging(*children[j].child_view) &&
++              (next = GetCollectionNodeFromView(*children[j].child_view))) {
++            reorder_before = next;
++            break;
++          }
++        }
++        break;
++      }
++      // The middle half: hold here while the pointer is over the tab.
++      if (point_in_container.x() < bounds.x() ||
++          point_in_container.x() >= bounds.right()) {
++        break;
++      }
++      target = views::AsViewClass<TabView>(child_layout.child_view.get());
++      break;
++    }
++  }
++  auto* current = views::AsViewClass<TabView>(group_on_contact_target_.view());
++  if (current != target) {
++    if (current) {
++      current->HideHover(TabStyle::HideHoverStyle::kImmediate);
++    }
++    if (target) {
++      target->ShowHover(TabStyle::ShowHoverStyle::kPronounced);
++    }
++    group_on_contact_target_.SetView(target);
++  }
++  return target != nullptr;
++}
++
++void DraggedTabsContainer::ClearGroupOnContactTarget() {
++  if (auto* current =
++          views::AsViewClass<TabView>(group_on_contact_target_.view())) {
++    current->HideHover(TabStyle::HideHoverStyle::kImmediate);
++  }
++  group_on_contact_target_.SetView(nullptr);
++}
++
+ void DraggedTabsContainer::HandleTabDragEnteredContainer() {
+   last_move_drag_x_ = std::nullopt;
+   CHECK(collection_node_);
+@@ -497,6 +698,8 @@
+ 
+ void DraggedTabsContainer::ResetDragState() {
+   base::AutoReset<bool> reset_drag_state(&is_resetting_drag_state_, true);
++  ClearGroupOnContactTarget();
++  group_on_contact_eligible_ = false;
+   // Don't immediately clear `dragging_views_` so that the host view has a
+   // chance to lay the dragged views out at their expected positions rather
+   // than relying on `DraggedTabsContainer` to lay them out with
+@@ -756,6 +959,24 @@
+ void DraggedTabsContainer::HandleTabDragInContainer(
+     const gfx::Rect& dragged_tab_bounds,
+     const gfx::Point& point_in_container) {
++  // Tantalum: over the middle of a lone tab, hold position so the drop can
++  // group the two tabs; over its top or bottom quarter, go above or below
++  // it. The same rule decides both, so the hold is reached before a reorder
++  // can move the tab away.
++  std::optional<const TabCollectionNode*> reorder_before;
++  if (UpdateGroupOnContactTarget(dragged_tab_bounds, point_in_container,
++                                 reorder_before)) {
++    return;
++  }
++  if (reorder_before) {
++    if (GetDragHandler().HandleDraggedTabsIntoPosition(*collection_node_,
++                                                       *reorder_before) ||
++        !*reorder_before) {
++      host_view_->InvalidateLayout();
++    }
++    return;
++  }
++
+   // Only reorder tabs if the drag has moved beyond a minimum threshold since
+   // the last move to prevent rapid jitter and oscillation.
+   if (drag_axes_ == DragAxes::kHorizontalOnly &&
+diff --git a/chrome/browser/ui/views/tabs/common/dragged_tabs_container.h b/chrome/browser/ui/views/tabs/common/dragged_tabs_container.h
+--- a/chrome/browser/ui/views/tabs/common/dragged_tabs_container.h
++++ b/chrome/browser/ui/views/tabs/common/dragged_tabs_container.h
+@@ -5,6 +5,8 @@
+ #ifndef CHROME_BROWSER_UI_VIEWS_TABS_COMMON_DRAGGED_TABS_CONTAINER_H_
+ #define CHROME_BROWSER_UI_VIEWS_TABS_COMMON_DRAGGED_TABS_CONTAINER_H_
+ 
++#include <optional>
++
+ #include "base/callback_list.h"
+ #include "base/containers/flat_map.h"
+ #include "base/memory/raw_ref.h"
+@@ -17,7 +19,9 @@
+ #include "ui/gfx/geometry/rect.h"
+ #include "ui/gfx/geometry/vector2d.h"
+ #include "ui/views/view_observer.h"
++#include "ui/views/view_tracker.h"
+ 
++struct DragSessionData;
+ class TabCollectionNode;
+ class TabDragHandler;
+ 
+@@ -66,7 +70,7 @@
+   void OnTabDragExited(const gfx::Point& point_in_screen) final;
+   void OnTabDragEnded() final;
+   bool CanDropTab() final;
+-  void HandleTabDrop(TabDragTarget::DragController& controller) final {}
++  void HandleTabDrop(TabDragTarget::DragController& controller) final;
+   base::CallbackListSubscription RegisterWillDestroyCallback(
+       base::OnceClosure callback) final;
+ 
+@@ -135,6 +139,20 @@
+   // Returns the scroll view for the container.
+   virtual views::ScrollView* GetScrollViewForContainer() const = 0;
+ 
++  // Tantalum: dropping a lone tab onto the middle of another lone tab in the
++  // vertical tab strip puts the two in a new group.
++  bool IsGroupOnContactEligible(const DragSessionData& session) const;
++  // Highlights the lone tab whose middle half the dragged tab's centre is
++  // over (with the pointer over that tab), and returns whether one is
++  // highlighted; the dragged tab then keeps its place. Over a lone tab's top
++  // or bottom quarter, sets `reorder_before` to where the dragged tab goes
++  // instead: before that tab, or before the next one (nullptr: the end).
++  bool UpdateGroupOnContactTarget(
++      const gfx::Rect& dragged_tab_bounds,
++      const gfx::Point& point_in_container,
++      std::optional<const TabCollectionNode*>& reorder_before);
++  void ClearGroupOnContactTarget();
++
+   // Snaps `views_to_snap` to their target layout without animating.
+   virtual void SnapViewsToTargetLayout(
+       const std::vector<const views::View*>& views_to_snap) = 0;
+@@ -287,6 +305,11 @@
+ 
+   // True while resetting drag state in ResetDragState().
+   bool is_resetting_drag_state_ = false;
++
++  // Tantalum: whether the current drag may group on contact, and the tab it
++  // would be grouped with if dropped now.
++  bool group_on_contact_eligible_ = false;
++  views::ViewTracker group_on_contact_target_;
+ };
+ 
+ #endif  // CHROME_BROWSER_UI_VIEWS_TABS_COMMON_DRAGGED_TABS_CONTAINER_H_
+diff --git a/chrome/browser/ui/views/tabs/common/tantalum_tab_contact.h b/chrome/browser/ui/views/tabs/common/tantalum_tab_contact.h
+new file mode 100644
+--- /dev/null
++++ b/chrome/browser/ui/views/tabs/common/tantalum_tab_contact.h
+@@ -0,0 +1,51 @@
++// Copyright 2026 The Tantalum Authors
++// Licensed under the Apache License, Version 2.0; see
++// http://www.apache.org/licenses/LICENSE-2.0
++
++// Tantalum: where a tab dragged in the vertical tab strip goes when its
++// centre is over another tab: above it, held over it (so that a drop groups
++// or splits the two), or below it. Only the standard library is used, so the
++// same file compiles in Tantalum's `cargo test`; dragged_tabs_container.cc
++// uses it.
++
++#ifndef CHROME_BROWSER_UI_VIEWS_TABS_COMMON_TANTALUM_TAB_CONTACT_H_
++#define CHROME_BROWSER_UI_VIEWS_TABS_COMMON_TANTALUM_TAB_CONTACT_H_
++
++namespace tantalum::contact {
++
++// The top and bottom quarter of a tab reorder; the middle half holds.
++inline constexpr int kEdgeFraction = 4;
++
++enum class Zone {
++  kOutside,  // The dragged tab's centre is not over this tab.
++  kBefore,   // Top quarter: the dragged tab goes above this tab.
++  kHold,     // Middle half: the dragged tab keeps its place, held over this
++             // tab; dropping it there groups or splits the two.
++  kAfter,    // Bottom quarter: the dragged tab goes below this tab.
++};
++
++// Where a dragged tab whose centre is at `centre_y` goes, over a tab that
++// spans [top, top + height).
++//
++// Measured from the dragged tab's centre, as Chromium's own reorder is, and
++// deciding the reorder too. Chromium moves a dragged tab past the next one as
++// soon as its centre reaches that tab's top edge; with the hold measured from
++// the pointer and Chromium's reorder left in place, the next tab had always
++// moved away before the pointer reached its middle, so a hold never began.
++constexpr Zone ZoneAt(int centre_y, int top, int height) {
++  if (height <= 0 || centre_y < top || centre_y >= top + height) {
++    return Zone::kOutside;
++  }
++  const int edge = height / kEdgeFraction;
++  if (centre_y < top + edge) {
++    return Zone::kBefore;
++  }
++  if (centre_y >= top + height - edge) {
++    return Zone::kAfter;
++  }
++  return Zone::kHold;
++}
++
++}  // namespace tantalum::contact
++
++#endif  // CHROME_BROWSER_UI_VIEWS_TABS_COMMON_TANTALUM_TAB_CONTACT_H_

@@ -1,0 +1,284 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+
+Sleep tabs from the tab's menu and the Tab menu.
+
+The tab context menu gains Sleep, and the menu bar's Tab menu Sleep Tab,
+both acting on the selected tabs: each is discarded to free its memory,
+as Memory Saver does, and loads again when shown. If the tab in front is
+one of them, the other tab used last is shown first; if every tab is
+selected, the one in front stays awake.
+
+The file name sorts this patch after
+work-with-page-addresses-and-windows-from-menus.patch, whose menu items,
+command ids and strings it builds on.
+
+macOS build only: patches/macos/ is applied by tantalum-build and never by
+the Linux RPM.
+---
+diff --git a/chrome/app/chrome_command_ids.h b/chrome/app/chrome_command_ids.h
+--- a/chrome/app/chrome_command_ids.h
++++ b/chrome/app/chrome_command_ids.h
+@@ -74,6 +74,8 @@
+ #define IDC_TANTALUM_COPY_TAB_ADDRESSES_AS_MARKDOWN 34087
+ #define IDC_TANTALUM_MERGE_ALL_WINDOWS  34088
+ #define IDC_TANTALUM_KEEP_WINDOW_ON_TOP 34089
++// Tantalum: sleep the selected tabs (Tab menu).
++#define IDC_TANTALUM_SLEEP_TABS         34090
+ // Tantalum: open a little window: one page, no tab strip (File menu).
+ #define IDC_TANTALUM_NEW_LITTLE_WINDOW  34068
+ #define IDC_SEARCH                      34035
+diff --git a/chrome/app/generated_resources.grd b/chrome/app/generated_resources.grd
+--- a/chrome/app/generated_resources.grd
++++ b/chrome/app/generated_resources.grd
+@@ -11537,6 +11537,9 @@
+         <message name="IDS_TAB_CXMENU_PIN_TAB" desc="The label of the tab context menu item for pinning one or more tabs.">
+           Pin
+         </message>
++        <message name="IDS_TANTALUM_TAB_CXMENU_SLEEP" desc="The label of the tab context menu item that puts one or more tabs to sleep, unloading them to free memory until they are shown again.">
++          Sleep
++        </message>
+         <message name="IDS_TAB_CXMENU_UNPIN_TAB" desc="The label of the tab context menu item for unpinning one or more tabs.">
+           Unpin
+         </message>
+@@ -11667,6 +11670,9 @@
+         <message name="IDS_TAB_CXMENU_PIN_TAB" desc="In Title Case: The label of the tab context menu item for pinning one or more tabs.">
+           Pin
+         </message>
++        <message name="IDS_TANTALUM_TAB_CXMENU_SLEEP" desc="In Title Case: The label of the tab context menu item that puts one or more tabs to sleep, unloading them to free memory until they are shown again.">
++          Sleep
++        </message>
+         <message name="IDS_TAB_CXMENU_UNPIN_TAB" desc="In Title Case: The label of the tab context menu item for unpinning one or more tabs.">
+           Unpin
+         </message>
+@@ -15064,6 +15070,9 @@
+         <message name="IDS_TANTALUM_MERGE_ALL_WINDOWS_MAC" desc="In Title Case: The Mac Window menu item that moves the tabs of every other window of this profile into this window.">
+           Merge All Windows
+         </message>
++        <message name="IDS_TANTALUM_SLEEP_TABS_MAC" desc="In Title Case: The Mac Tab menu item that puts the selected tabs to sleep, unloading them to free memory until they are shown again.">
++          Sleep Tab
++        </message>
+         <message name="IDS_TANTALUM_KEEP_WINDOW_ON_TOP_MAC" desc="In Title Case: The Mac Window menu item, with a check mark, that keeps this window above the windows of other apps.">
+           Keep Window on Top
+         </message>
+diff --git a/chrome/browser/ui/browser_command_controller.cc b/chrome/browser/ui/browser_command_controller.cc
+--- a/chrome/browser/ui/browser_command_controller.cc
++++ b/chrome/browser/ui/browser_command_controller.cc
+@@ -915,6 +915,9 @@
+     case IDC_TANTALUM_KEEP_WINDOW_ON_TOP:
+       ToggleKeepWindowOnTop(browser_);
+       break;
++    case IDC_TANTALUM_SLEEP_TABS:
++      SleepSelectedTabs(browser_);
++      break;
+     case IDC_RESTORE_TAB:
+       RestoreTab(browser_);
+       break;
+@@ -2142,6 +2145,8 @@
+       IDC_TANTALUM_COPY_TAB_ADDRESSES_AS_MARKDOWN, supports_tabs);
+   command_updater_->UpdateCommandEnabled(IDC_TANTALUM_MERGE_ALL_WINDOWS,
+                                          supports_tabs);
++  command_updater_->UpdateCommandEnabled(IDC_TANTALUM_SLEEP_TABS,
++                                         supports_tabs);
+   command_updater_->UpdateCommandEnabled(IDC_TAB_SCROLL_BUTTONS_TOGGLE_PIN,
+                                          supports_tabs);
+ 
+diff --git a/chrome/browser/ui/browser_commands.cc b/chrome/browser/ui/browser_commands.cc
+--- a/chrome/browser/ui/browser_commands.cc
++++ b/chrome/browser/ui/browser_commands.cc
+@@ -3488,6 +3488,60 @@
+           : ui::ZOrderLevel::kFloatingWindow);
+ }
+ 
++void SleepTabs(BrowserWindowInterface* browser,
++               const std::vector<int>& indices) {
++  TabStripModel* const model = browser->GetTabStripModel();
++  std::vector<content::WebContents*> sleepers;
++  for (int index : indices) {
++    if (model->ContainsIndex(index)) {
++      sleepers.push_back(model->GetWebContentsAt(index));
++    }
++  }
++  if (std::ranges::contains(sleepers, model->GetActiveWebContents())) {
++    int show = TabStripModel::kNoTab;
++    base::Time latest = base::Time::Min();
++    for (int index = 0; index < model->count(); ++index) {
++      content::WebContents* const contents = model->GetWebContentsAt(index);
++      if (std::ranges::contains(sleepers, contents)) {
++        continue;
++      }
++      auto* const unit =
++          resource_coordinator::TabLifecycleUnitExternal::FromWebContents(
++              contents);
++      const base::Time used =
++          unit ? unit->GetLastFocusedTime() : base::Time::Min();
++      if (show == TabStripModel::kNoTab || used > latest) {
++        show = index;
++        latest = used;
++      }
++    }
++    if (show != TabStripModel::kNoTab) {
++      model->ActivateTabAt(show);
++    }
++  }
++  for (content::WebContents* contents : sleepers) {
++    if (contents == model->GetActiveWebContents()) {
++      continue;
++    }
++    if (auto* const unit =
++            resource_coordinator::TabLifecycleUnitExternal::FromWebContents(
++                contents)) {
++      unit->DiscardTab(::mojom::LifecycleUnitDiscardReason::EXTERNAL);
++    }
++  }
++}
++
++void SleepSelectedTabs(BrowserWindowInterface* browser) {
++  TabStripModel* const model = browser->GetTabStripModel();
++  std::vector<int> indices;
++  for (int index = 0; index < model->count(); ++index) {
++    if (model->IsTabSelected(index)) {
++      indices.push_back(index);
++    }
++  }
++  SleepTabs(browser, indices);
++}
++
+ bool CanCopyUrl(BrowserWindowInterface* browser) {
+   return IsWebAppOrCustomTab(browser) ||
+          !sharing_hub::SharingIsDisabledByPolicy(browser->GetProfile());
+diff --git a/chrome/browser/ui/browser_commands.h b/chrome/browser/ui/browser_commands.h
+--- a/chrome/browser/ui/browser_commands.h
++++ b/chrome/browser/ui/browser_commands.h
+@@ -224,6 +224,13 @@
+ void MergeAllWindows(BrowserWindowInterface* browser);
+ // Tantalum: keeps the window above other apps' windows, or stops.
+ void ToggleKeepWindowOnTop(BrowserWindowInterface* browser);
++// Tantalum: puts the tabs at `indices` to sleep (discards them) to free
++// memory; each loads again when shown. If the active tab is one of them,
++// the other tab used last is shown first; if there is none, the active tab
++// stays awake.
++void SleepTabs(BrowserWindowInterface* browser, const std::vector<int>& indices);
++// Tantalum: SleepTabs() for the selected tabs.
++void SleepSelectedTabs(BrowserWindowInterface* browser);
+ // Tantalum: starts the timers that run Clean Up Tabs and Group Tabs by Site
+ // over every ordinary window, for the switches that are on. Safe to call for
+ // each new window: the timers start once.
+diff --git a/chrome/browser/ui/browser_tab_strip_model_delegate.cc b/chrome/browser/ui/browser_tab_strip_model_delegate.cc
+--- a/chrome/browser/ui/browser_tab_strip_model_delegate.cc
++++ b/chrome/browser/ui/browser_tab_strip_model_delegate.cc
+@@ -343,6 +343,10 @@
+   return chrome::CanReload(browser_);
+ }
+ 
++void BrowserTabStripModelDelegate::SleepTabs(const std::vector<int>& indices) {
++  chrome::SleepTabs(browser_, indices);
++}
++
+ void BrowserTabStripModelDelegate::AddToReadLater(
+     std::vector<content::WebContents*> web_contentses) {
+   ReadingListModel* model =
+diff --git a/chrome/browser/ui/browser_tab_strip_model_delegate.h b/chrome/browser/ui/browser_tab_strip_model_delegate.h
+--- a/chrome/browser/ui/browser_tab_strip_model_delegate.h
++++ b/chrome/browser/ui/browser_tab_strip_model_delegate.h
+@@ -74,6 +74,7 @@
+       content::WebContents* contents) override;
+   bool IsTabClosable(const tabs::TabInterface* tab) const override;
+   bool CanReload() const override;
++  void SleepTabs(const std::vector<int>& indices) override;
+   void AddToReadLater(
+       std::vector<content::WebContents*> web_contentses) override;
+   bool SupportsReadLater() override;
+diff --git a/chrome/browser/ui/cocoa/main_menu_builder.mm b/chrome/browser/ui/cocoa/main_menu_builder.mm
+--- a/chrome/browser/ui/cocoa/main_menu_builder.mm
++++ b/chrome/browser/ui/cocoa/main_menu_builder.mm
+@@ -556,6 +556,8 @@
+                   .command_id(IDC_TANTALUM_SORT_TABS_BY_TITLE),
+               Item(IDS_TANTALUM_GROUP_TABS_BY_SITE_MAC)
+                   .command_id(IDC_TANTALUM_GROUP_TABS_BY_SITE),
++              Item(IDS_TANTALUM_SLEEP_TABS_MAC)
++                  .command_id(IDC_TANTALUM_SLEEP_TABS),
+               Item(IDS_TANTALUM_COPY_TAB_ADDRESSES_MAC)
+                   .command_id(IDC_TANTALUM_COPY_TAB_ADDRESSES),
+               Item(IDS_TANTALUM_COPY_TAB_ADDRESSES_AS_MARKDOWN_MAC)
+diff --git a/chrome/browser/ui/tabs/tab_menu_model.cc b/chrome/browser/ui/tabs/tab_menu_model.cc
+--- a/chrome/browser/ui/tabs/tab_menu_model.cc
++++ b/chrome/browser/ui/tabs/tab_menu_model.cc
+@@ -523,6 +523,9 @@
+   AddItemWithStringId(
+       TabStripModel::CommandTogglePinned,
+       will_pin ? IDS_TAB_CXMENU_PIN_TAB : IDS_TAB_CXMENU_UNPIN_TAB);
++  // Tantalum: sleep the tabs.
++  AddItemWithStringId(TabStripModel::CommandTantalumSleepTabs,
++                      IDS_TANTALUM_TAB_CXMENU_SLEEP);
+ 
+   if (features::IsMenuSimplificationEnabled()) {
+     SetIconForCommandId(
+diff --git a/chrome/browser/ui/tabs/tab_strip_model.cc b/chrome/browser/ui/tabs/tab_strip_model.cc
+--- a/chrome/browser/ui/tabs/tab_strip_model.cc
++++ b/chrome/browser/ui/tabs/tab_strip_model.cc
+@@ -206,6 +206,7 @@
+     case TabStripModel::CommandCloseOtherTabs:
+     case TabStripModel::CommandCloseTabsToRight:
+     case TabStripModel::CommandCloseAllTabs:
++    case TabStripModel::CommandTantalumSleepTabs:
+       return false;
+     case TabStripModel::CommandNewTabToRight:
+     case TabStripModel::CommandReload:
+@@ -2949,6 +2950,9 @@
+     case CommandRemoveFromGroup:
+       return SupportsTabGroups();
+ 
++    case CommandTantalumSleepTabs:
++      return true;
++
+     case CommandToggleFocusGroup: {
+       if (!SupportsTabGroups() ||
+           !base::FeatureList::IsEnabled(features::kTabGroupsFocusing)) {
+@@ -3412,6 +3416,12 @@
+       break;
+     }
+ 
++    case CommandTantalumSleepTabs: {
++      delegate()->SleepTabs(
++          GetSortedIndicesForTabs(GetTabsForCommand(context_tab)));
++      break;
++    }
++
+     case CommandMoveToExistingWindow: {
+       base::UmaHistogramCounts1000(
+           "Tab.ContextMenu.MoveToExistingWindow.SelectedTabsCount",
+diff --git a/chrome/browser/ui/tabs/tab_strip_model_delegate.h b/chrome/browser/ui/tabs/tab_strip_model_delegate.h
+--- a/chrome/browser/ui/tabs/tab_strip_model_delegate.h
++++ b/chrome/browser/ui/tabs/tab_strip_model_delegate.h
+@@ -186,6 +186,9 @@
+   // Returns whether the delegate allows reloading of WebContents.
+   virtual bool CanReload() const = 0;
+ 
++  // Tantalum: puts the tabs at `indices` to sleep (discards them).
++  virtual void SleepTabs(const std::vector<int>& indices) {}
++
+   // Adds the vector of WebContents to read later.
+   virtual void AddToReadLater(
+       std::vector<content::WebContents*> web_contentses) = 0;
+diff --git a/components/tabs/public/tab_context_menu_command.h b/components/tabs/public/tab_context_menu_command.h
+--- a/components/tabs/public/tab_context_menu_command.h
++++ b/components/tabs/public/tab_context_menu_command.h
+@@ -42,6 +42,8 @@
+   CommandAiModeCreateNewThread,
+   CommandAiModeUnshare,
+   CommandToggleFocusGroup,
++  // Tantalum: puts the tabs to sleep (discards them) to free memory.
++  CommandTantalumSleepTabs,
+ };
+ // LINT.ThenChange(//tools/metrics/histograms/metadata/tab/histograms.xml:TabContextMenuCommand)
+ 

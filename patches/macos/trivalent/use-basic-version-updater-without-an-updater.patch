@@ -1,0 +1,80 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+
+Show no update error on the About page of a build without an updater.
+
+On macOS the About page asks Chromium's app updater for updates
+(version_updater_mac.mm). The updater exists only in Google-branded
+builds (enable_updater); in any other the request goes to a stub, and
+Settings > About shows "An error occurred while checking for updates: 0
+(error code 0)". Windows already uses version_updater_basic.cc when the
+build is not Google-branded; do the same on macOS, where the basic
+updater also needs the Mac-only PromoteUpdater(), empty without an
+updater. Tantalum is updated by installing a new release.
+
+macOS build only: patches/macos/ is applied by tantalum-build and never by
+the Linux RPM.
+---
+diff --git a/chrome/browser/ui/webui/help/BUILD.gn b/chrome/browser/ui/webui/help/BUILD.gn
+index 45aa604..d873b8a 100644
+--- a/chrome/browser/ui/webui/help/BUILD.gn
++++ b/chrome/browser/ui/webui/help/BUILD.gn
+@@ -40,16 +40,23 @@ source_set("help") {
+   }
+ 
+   if (is_mac) {
+-    sources = [ "version_updater_mac.mm" ]
+-    deps += [
+-      "//base:i18n",
+-      "//chrome/app:branded_strings",
+-      "//chrome/app:generated_resources_grit",
+-      "//chrome/browser/updater",
+-      "//chrome/updater:browser_sources",
+-      "//ui/base",
+-    ]
+-    frameworks = [ "Foundation.framework" ]
++    # Tantalum: as on Windows, only a Google-branded build has an app updater
++    # for the About page to ask. Without one, version_updater_mac.mm reports
++    # "An error occurred while checking for updates: 0".
++    if (is_chrome_branded) {
++      sources = [ "version_updater_mac.mm" ]
++      deps += [
++        "//base:i18n",
++        "//chrome/app:branded_strings",
++        "//chrome/app:generated_resources_grit",
++        "//chrome/browser/updater",
++        "//chrome/updater:browser_sources",
++        "//ui/base",
++      ]
++      frameworks = [ "Foundation.framework" ]
++    } else {
++      sources = [ "version_updater_basic.cc" ]
++    }
+   }
+ 
+   if (is_win) {
+diff --git a/chrome/browser/ui/webui/help/version_updater_basic.cc b/chrome/browser/ui/webui/help/version_updater_basic.cc
+index ebcef56..5960f0c 100644
+--- a/chrome/browser/ui/webui/help/version_updater_basic.cc
++++ b/chrome/browser/ui/webui/help/version_updater_basic.cc
+@@ -25,6 +25,11 @@ class VersionUpdaterBasic : public VersionUpdater {
+                               : DISABLED;
+     callback.Run(status, 0, false, false, std::string(), 0, std::u16string());
+   }
++
++#if BUILDFLAG(IS_MAC)
++  // Tantalum: without an app updater there is nothing to promote.
++  void PromoteUpdater() override {}
++#endif
+ };
+ 
+ }  // namespace

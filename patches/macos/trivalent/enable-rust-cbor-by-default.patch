@@ -1,0 +1,49 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+
+Parse and write CBOR with Chromium's Rust implementation.
+
+kUseRustCborParser and kUseRustCborWriter select the memory-safe Rust CBOR
+code for WebAuthn and CTAP messages, which come from web pages and from
+security keys. Chromium 159 compiles it into the desktop browser but leaves
+it off; upstream turns both on by default from 160, so this patch is dropped
+when the series moves to 160 or later.
+
+macOS build only: patches/macos/ is applied by tantalum-build and never by
+the Linux RPM.
+---
+diff --git a/components/cbor/reader.cc b/components/cbor/reader.cc
+index 1d710e5..e66b916 100644
+--- a/components/cbor/reader.cc
++++ b/components/cbor/reader.cc
+@@ -48,7 +48,7 @@
+ 
+ namespace cbor {
+ 
+-BASE_FEATURE(kUseRustCborParser, base::FEATURE_DISABLED_BY_DEFAULT);
++BASE_FEATURE(kUseRustCborParser, base::FEATURE_ENABLED_BY_DEFAULT);
+ 
+ #if BUILDFLAG(USE_CBOR_RUST)
+ #define ASSERT_DECODER_ERROR_EQ(cpp_err, rust_err)                   \
+diff --git a/components/cbor/writer.cc b/components/cbor/writer.cc
+index b7ce9ef..e580fd0 100644
+--- a/components/cbor/writer.cc
++++ b/components/cbor/writer.cc
+@@ -28,7 +28,7 @@
+ 
+ namespace cbor {
+ 
+-BASE_FEATURE(kUseRustCborWriter, base::FEATURE_DISABLED_BY_DEFAULT);
++BASE_FEATURE(kUseRustCborWriter, base::FEATURE_ENABLED_BY_DEFAULT);
+ 
+ namespace {
+ 

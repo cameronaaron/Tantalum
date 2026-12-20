@@ -1,0 +1,95 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+
+Name translation components to the update server only on demand.
+
+With on-device translation on, the periodic background update check named
+TranslateKit and every registered language pack, so the update server
+(Google, through the Vanadium proxy) learned which languages were
+installed. Background checks now leave them out; they are checked only
+when translation asks for one. Installed packs therefore don't update by
+themselves: switching translation off and on deletes them and fetches them
+afresh.
+
+Chromium relied on the background check to finish installing a component
+registered at startup but not yet downloaded: asking for it again was a
+no-op that dropped the request. Now asking for an already registered
+TranslateKit or pack runs the request, so it is fetched on demand.
+
+macOS build only: patches/macos/ is applied by tantalum-build and never by
+the Linux RPM.
+---
+diff --git a/components/component_updater/component_updater_service.cc b/components/component_updater/component_updater_service.cc
+--- a/components/component_updater/component_updater_service.cc
++++ b/components/component_updater/component_updater_service.cc
+@@ -107,6 +107,17 @@
+          base::FeatureList::IsEnabled(kWidevineComponentUpdates);
+ }
+ 
++// Tantalum: whether the periodic background check may name `id`. TranslateKit
++// and its language packs are left out: they are checked only when on-device
++// translation asks for one (OnDemandUpdate), so a background check never
++// tells the update server which languages are installed. Installed packs do
++// not update by themselves; switching translation off and on fetches them
++// afresh.
++bool MayCheckInBackground(std::string_view id) {
++  return MayUpdate(id) && id != kTranslateKitId &&
++         !OnDeviceTranslationPacks().contains(id);
++}
++
+ }  // namespace
+ 
+ namespace component_updater {
+@@ -537,8 +548,9 @@
+                             UPDATE_TYPE_COUNT);
+ 
+   std::vector<std::string> ids;
+-  std::ranges::copy_if(components_order_, std::back_inserter(ids),
+-                       [](const std::string& id) { return MayUpdate(id); });
++  std::ranges::copy_if(
++      components_order_, std::back_inserter(ids),
++      [](const std::string& id) { return MayCheckInBackground(id); });
+   if (ids.empty()) {
+     base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+         FROM_HERE, std::move(on_finished));
+diff --git a/chrome/browser/component_updater/translate_kit_component_installer.cc b/chrome/browser/component_updater/translate_kit_component_installer.cc
+--- a/chrome/browser/component_updater/translate_kit_component_installer.cc
++++ b/chrome/browser/component_updater/translate_kit_component_installer.cc
+@@ -220,6 +220,12 @@
+   if (std::find(component_ids.begin(), component_ids.end(),
+                 TranslateKitComponentInstallerPolicy::GetExtensionId()) !=
+       component_ids.end()) {
++    // Tantalum: background update checks leave TranslateKit and its packs
++    // out, so one registered at startup but not yet downloaded is fetched
++    // here, when translation asks for it.
++    if (registered_callback) {
++      std::move(registered_callback).Run();
++    }
+     return;
+   }
+ 
+diff --git a/chrome/browser/component_updater/translate_kit_language_pack_component_installer.cc b/chrome/browser/component_updater/translate_kit_language_pack_component_installer.cc
+--- a/chrome/browser/component_updater/translate_kit_language_pack_component_installer.cc
++++ b/chrome/browser/component_updater/translate_kit_language_pack_component_installer.cc
+@@ -168,6 +168,12 @@
+               on_device_translation::GetLanguagePackComponentConfig(
+                   language_pack_key)
+                   .public_key_sha)) != component_ids.end()) {
++    // Tantalum: background update checks leave TranslateKit and its packs
++    // out, so one registered at startup but not yet downloaded is fetched
++    // here, when translation asks for it.
++    if (registered_callback) {
++      std::move(registered_callback).Run();
++    }
+     return;
+   }
+ 
