@@ -835,6 +835,13 @@ in, checks the installed copy once more, and puts the old app back if that
 fails. A stored token reaches `curl` on its standard input, never a
 command line.
 
+Files the launcher downloads and copies carry no quarantine flag, even
+though the app sets `LSFileQuarantineEnabled`: a probe app with that key,
+started through Launch Services from an approved quarantined copy, wrote
+files with `curl`, `ditto` and the shell, and none were flagged. So an
+update should not bring back the first-open warning; build 2 will be the
+first end-to-end check.
+
 Known limits: with ad hoc signing there is no Team ID, so the signatures
 and the hash are the whole of the check; a program running as
 the same user could still race the owner-only directory between the write

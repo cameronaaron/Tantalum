@@ -29,11 +29,44 @@ macOS 13 or later.
 1. Download the `.dmg` from the latest
    [release](https://github.com/cameronaaron/Tantalum/releases/latest), open
    it, and drag Tantalum to Applications.
-2. The app is not notarized by Apple yet, so macOS blocks it the first time.
-   Try to open it once, then go to System Settings > Privacy & Security and
-   click **Open Anyway** next to the Tantalum message.
+2. Open Tantalum. macOS will refuse the first time (see below). Click
+   **Done**, open System Settings > Privacy & Security, scroll down to the
+   message about Tantalum and click **Open Anyway**, then confirm with your
+   password or Touch ID. You only do this once: updates install without it.
 3. To bring your bookmarks and tabs along, use Settings > Tantalum >
    Move in from another browser.
+
+### Why macOS warns about it
+
+Apps from outside the App Store normally carry two things from Apple: a
+Developer ID signature, which says which paid Apple developer account
+made the app, and notarization, which means Apple scanned that copy for
+known malware. Tantalum has neither yet, because both need a paid Apple
+Developer membership. So the first time you open it, macOS says it can't
+verify that Tantalum is free of malware and offers only **Done** or **Move
+to Trash**. That message means Apple hasn't checked this app; it is not a
+sign that anything harmful was found.
+
+What you can check instead:
+
+- The source is all here. Each release is tagged at the commit it was built
+  from, and `Tantalum.app/Contents/Resources/Licenses/SOURCE.txt` names it
+  too.
+- Each release's `manifest.json` lists the disk image's size and SHA-256,
+  and `manifest.json.sig` signs it twice, with ML-DSA-87 and
+  SLH-DSA-SHAKE-256s. A GitHub workflow re-checks every published release.
+- You can build Tantalum yourself from this repository instead.
+
+If you would rather not use Open Anyway, this Terminal command clears the
+download flag on the copy in Applications, which has the same effect:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/Tantalum.app
+```
+
+Once Tantalum has a Developer ID and notarization, these steps go away.
+
+### Updates and checking a download
 
 Tantalum updates itself from this repository's releases. It installs a
 build only when both of its post-quantum signatures check out and the app
