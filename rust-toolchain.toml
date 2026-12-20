@@ -1,0 +1,8 @@
+# The Rust release CI and local builds use, so a build can be repeated.
+# Raise it on purpose (crates/patchset/tests/workspace_policy.rs requires an
+# exact version). Super-linter's Linux job installs Rust from Alpine's packages
+# and does not read this file.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+components = ["clippy", "rustfmt"]

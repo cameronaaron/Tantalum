@@ -1,0 +1,13 @@
+# Advisories CI accepts in Cargo.lock (osv-scanner, .github/workflows/macos.yml).
+# Every other advisory fails the build. Each entry needs a reason and a date by
+# which to look again; crates/patchset/tests/workspace_policy.rs enforces both.
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2024-0436"
+ignoreUntil = 2027-06-18
+reason = "paste is unmaintained, not vulnerable. It is a build-time proc-macro reached only through rav1e, the AV1 encoder in GPUI's image stack, so only Trivalent Control uses it and nothing of it runs at run time. Drop the entry when GPUI no longer pulls it in."
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0192"
+ignoreUntil = 2027-06-18
+reason = "ttf-parser is unmaintained, not vulnerable. GPUI's font stack (fontdb, cosmic-text) uses it to read the system fonts Trivalent Control draws with, not fonts from the web. The launcher and the browser do not link it. Drop the entry when GPUI moves off it."

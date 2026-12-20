@@ -1,0 +1,45 @@
+# Rust tooling for Tantalum, the macOS port of Trivalent.
+#
+# Every crate here forbids `unsafe` code. The lint below is the enforcement;
+# `crates/patchset/tests/workspace_policy.rs` fails the build if a crate
+# opts out of it or drops the `#![forbid(unsafe_code)]` crate attribute.
+# Dependencies (gpui, objc2, rustix, ...) contain unsafe code internally; that
+# is outside what a lint on our own crates can govern, and is documented in
+# docs/MACOS.md.
+[workspace]
+resolver = "3"
+members = ["crates/patchset"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+repository = "https://github.com/cameronaaron/Tantalum"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+unsafe_op_in_unsafe_fn = "forbid"
+missing_debug_implementations = "warn"
+
+[workspace.lints.clippy]
+undocumented_unsafe_blocks = "deny"
+unwrap_used = "warn"
+expect_used = "warn"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = true
+overflow-checks = true
+
+# SLH-DSA signing is seconds per signature unoptimized; tests sign often.
+[profile.dev.package.slh-dsa]
+opt-level = 3
+[profile.dev.package.ml-dsa]
+opt-level = 3
+[profile.dev.package.keccak]
+opt-level = 3
+[profile.dev.package.shake]
+opt-level = 3
