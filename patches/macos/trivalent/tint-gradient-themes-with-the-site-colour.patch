@@ -72,7 +72,7 @@ diff --git a/chrome/browser/themes/theme_service.cc b/chrome/browser/themes/them
 +++ b/chrome/browser/themes/theme_service.cc
 @@ -335,6 +335,7 @@
    registry->RegisterBooleanPref(prefs::kGrayscaleThemeEnabled, false);
-   registry->RegisterBooleanPref(prefs::kTantalumGradientTheme, false);
+   registry->RegisterBooleanPref(prefs::kTantalumGradientTheme, true);
    registry->RegisterBooleanPref(prefs::kTantalumGradientGrain, true);
 +  registry->RegisterBooleanPref(prefs::kTantalumGradientSiteColour, false);
    registry->RegisterIntegerPref(prefs::kTantalumGradientSpread, 35);

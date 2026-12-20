@@ -99,6 +99,13 @@ try {
   const missing = labels.filter((l) => !(state?.text ?? "").includes(l));
   check(labels.length > 0 && missing.length === 0, `every switch in settings.toml is listed (${labels.length})`, missing);
   check(strayBrowsers().length === 0, "the page ran the launcher, not a second browser");
+  // New profiles start with the gradient theme on.
+  const gradient = (await send("Runtime.evaluate", {
+    expression: `new Promise((r) => chrome.settingsPrivate.getPref(
+      'tantalum.theme.gradient_enabled', (p) => r(p?.value ?? null)))`,
+    awaitPromise: true, returnByValue: true,
+  }, sessionId)).result?.result?.value;
+  check(gradient === true, "a new profile has the gradient theme on", gradient);
   await send("Target.closeTarget", { targetId });
 
   // Settings > Languages: the display-language choice needs the page's

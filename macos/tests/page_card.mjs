@@ -98,7 +98,10 @@ async function checkCard(label, prefs) {
 }
 
 try {
-    const { png, top, bottom } = await checkCard("plain");
+    // Gradient themes are on by default; plain is the glass path.
+    const { png, top, bottom } = await checkCard("plain", {
+        tantalum: { theme: { gradient_enabled: false } },
+    });
 
     // The sidebar's own colour, a few pixels in from the window's left edge:
     // once level with the toolbar's second row (the address bar), once well

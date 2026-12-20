@@ -11,7 +11,7 @@ distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, e
 See the License for the specific language governing permissions and limitations under the License.
 Paint the sidebar and window frame as a gradient of the profile's colour.
 
-A gradient tells profiles apart at a glance. Settings > Appearance > Gradient theme (off by
+A gradient tells profiles apart at a glance. Settings > Appearance > Gradient theme (on by
 default) paints the sidebar and the window frame of every window of that
 profile as a diagonal gradient through three stops, mixed in OKLab. The
 stops keep the lightness of the frame colour, so text drawn for the frame
@@ -32,7 +32,8 @@ back to a flat frame colour, laid out in BrowserView coordinates so the
 sidebar and the frame line up. A theme image still wins. macOS glass draws
 the frame natively, so, as upstream does for extension themes, glass is
 turned off for windows of a profile with a gradient theme. ThemeService
-repaints windows when either setting changes.
+repaints windows when either setting changes. New profiles start with
+the gradient on; turning it off brings the glass back.
 
 The colour maths is standard-library-only C++ in
 tantalum_gradient_colors.h; crates/patchset/tests/gradient_colors.rs builds
@@ -224,7 +225,7 @@ diff --git a/chrome/browser/themes/theme_service.cc b/chrome/browser/themes/them
        prefs::kBrowserColorVariant,
        static_cast<int>(ui::mojom::BrowserColorVariant::kSystem));
    registry->RegisterBooleanPref(prefs::kGrayscaleThemeEnabled, false);
-+  registry->RegisterBooleanPref(prefs::kTantalumGradientTheme, false);
++  registry->RegisterBooleanPref(prefs::kTantalumGradientTheme, true);
 +  registry->RegisterBooleanPref(prefs::kTantalumGradientGrain, true);
 +  registry->RegisterIntegerPref(prefs::kTantalumGradientSpread, 35);
 +  registry->RegisterIntegerPref(prefs::kTantalumGradientIntensity, 100);
