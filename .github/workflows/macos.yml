@@ -21,7 +21,7 @@ name: macOS port
 
 on:
   push:
-    branches: ["live", "macos-port"]
+    branches: ["main"]
   pull_request:
     branches: ["**"]
 
