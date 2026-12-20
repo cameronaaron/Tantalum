@@ -32,6 +32,9 @@ pub const REPOSITORY: &str = "cameronaaron/Tantalum";
 pub const TAG_PREFIX: &str = "tantalum-b";
 pub const MANIFEST: &str = "manifest.json";
 pub const SIGNATURE: &str = "manifest.json.sig";
+/// The release's checksums, in `shasum -a 512` format.
+pub const CHECKSUMS: &str = "SHA512SUMS";
+pub const CHECKSUMS_SIGNATURE: &str = "SHA512SUMS.sig";
 /// Inside the app: the build number, written by `tantalum-build package`.
 pub const BUILD_FILE: &str = "Contents/Resources/tantalum-build";
 /// Keychain item holding the read-only GitHub token updates are fetched with.
@@ -41,6 +44,9 @@ pub const TOKEN_ACCOUNT: &str = "github";
 /// Both signatures cover this context too, so they can't be reused from any
 /// other thing the keys might sign.
 const CONTEXT: &[u8] = b"tantalum-update-manifest-v1";
+/// The context for a release's `SHA512SUMS`, so neither signature can stand
+/// in for the other.
+const CHECKSUMS_CONTEXT: &[u8] = b"tantalum-release-checksums-v1";
 const ML_DSA: &str = "ml-dsa-87";
 const SLH_DSA: &str = "slh-dsa-shake-256s";
 
@@ -219,9 +225,20 @@ fn two_lines(text: &str) -> Option<(Vec<u8>, Vec<u8>)> {
 /// # Errors
 /// [`UpdateError::SigningFailed`], which a fixed short context never causes.
 pub fn sign(manifest: &[u8], keys: &ReleaseKeys) -> Result<String, UpdateError> {
-    let ml =
-        keys.ml_dsa.expanded_key().sign_deterministic(manifest, CONTEXT).map_err(|_| UpdateError::SigningFailed)?;
-    let slh = keys.slh_dsa.try_sign_with_context(manifest, CONTEXT, None).map_err(|_| UpdateError::SigningFailed)?;
+    sign_with(manifest, CONTEXT, keys)
+}
+
+/// Signs a release's `SHA512SUMS`; returns the `.sig` file's contents.
+///
+/// # Errors
+/// As for [`sign`].
+pub fn sign_checksums(checksums: &[u8], keys: &ReleaseKeys) -> Result<String, UpdateError> {
+    sign_with(checksums, CHECKSUMS_CONTEXT, keys)
+}
+
+fn sign_with(bytes: &[u8], context: &[u8], keys: &ReleaseKeys) -> Result<String, UpdateError> {
+    let ml = keys.ml_dsa.expanded_key().sign_deterministic(bytes, context).map_err(|_| UpdateError::SigningFailed)?;
+    let slh = keys.slh_dsa.try_sign_with_context(bytes, context, None).map_err(|_| UpdateError::SigningFailed)?;
     Ok(format!("{ML_DSA} {}\n{SLH_DSA} {}\n", b64(&ml.to_bytes()), b64(&slh.to_vec())))
 }
 
@@ -242,22 +259,7 @@ pub fn public_key_text(keys: &ReleaseKeys) -> String {
 /// # Errors
 /// Any [`UpdateError`] about the keys, the signatures or the manifest.
 pub fn verify(manifest: &[u8], signature: &str, public_key: &str) -> Result<Manifest, UpdateError> {
-    let (ml_key, slh_key) = two_lines(public_key).ok_or(UpdateError::BadPublicKey)?;
-    let ml_key = ml_dsa::EncodedVerifyingKey::<MlDsa87>::try_from(ml_key.as_slice())
-        .map(|k| ml_dsa::VerifyingKey::decode(&k))
-        .map_err(|_| UpdateError::BadPublicKey)?;
-    let slh_key =
-        slh_dsa::VerifyingKey::<Shake256s>::try_from(slh_key.as_slice()).map_err(|_| UpdateError::BadPublicKey)?;
-    let (ml_sig, slh_sig) = two_lines(signature).ok_or(UpdateError::BadSignatureEncoding)?;
-    let ml_sig =
-        ml_dsa::Signature::<MlDsa87>::try_from(ml_sig.as_slice()).map_err(|_| UpdateError::BadSignatureEncoding)?;
-    let slh_sig =
-        slh_dsa::Signature::<Shake256s>::try_from(slh_sig.as_slice()).map_err(|_| UpdateError::BadSignatureEncoding)?;
-    let ml_ok = ml_key.verify_with_context(manifest, CONTEXT, &ml_sig);
-    let slh_ok = slh_key.try_verify_with_context(manifest, CONTEXT, &slh_sig).is_ok();
-    if !(ml_ok && slh_ok) {
-        return Err(UpdateError::SignatureMismatch);
-    }
+    verify_with(manifest, signature, public_key, CONTEXT)?;
     let m: Manifest = serde_json::from_slice(manifest).map_err(|e| UpdateError::BadManifest(e.to_string()))?;
     if m.product != product::NAME {
         return Err(UpdateError::WrongProduct(m.product));
@@ -270,6 +272,32 @@ pub fn verify(manifest: &[u8], signature: &str, public_key: &str) -> Result<Mani
         return Err(UpdateError::BadManifest(format!("image {:?}", m.image)));
     }
     Ok(m)
+}
+
+/// Verifies a release's `SHA512SUMS` against its `.sig` text; both
+/// signatures must verify.
+///
+/// # Errors
+/// As for [`verify`], before any manifest is read.
+pub fn verify_checksums(checksums: &[u8], signature: &str, public_key: &str) -> Result<(), UpdateError> {
+    verify_with(checksums, signature, public_key, CHECKSUMS_CONTEXT)
+}
+
+fn verify_with(bytes: &[u8], signature: &str, public_key: &str, context: &[u8]) -> Result<(), UpdateError> {
+    let (ml_key, slh_key) = two_lines(public_key).ok_or(UpdateError::BadPublicKey)?;
+    let ml_key = ml_dsa::EncodedVerifyingKey::<MlDsa87>::try_from(ml_key.as_slice())
+        .map(|k| ml_dsa::VerifyingKey::decode(&k))
+        .map_err(|_| UpdateError::BadPublicKey)?;
+    let slh_key =
+        slh_dsa::VerifyingKey::<Shake256s>::try_from(slh_key.as_slice()).map_err(|_| UpdateError::BadPublicKey)?;
+    let (ml_sig, slh_sig) = two_lines(signature).ok_or(UpdateError::BadSignatureEncoding)?;
+    let ml_sig =
+        ml_dsa::Signature::<MlDsa87>::try_from(ml_sig.as_slice()).map_err(|_| UpdateError::BadSignatureEncoding)?;
+    let slh_sig =
+        slh_dsa::Signature::<Shake256s>::try_from(slh_sig.as_slice()).map_err(|_| UpdateError::BadSignatureEncoding)?;
+    let ml_ok = ml_key.verify_with_context(bytes, context, &ml_sig);
+    let slh_ok = slh_key.try_verify_with_context(bytes, context, &slh_sig).is_ok();
+    if ml_ok && slh_ok { Ok(()) } else { Err(UpdateError::SignatureMismatch) }
 }
 
 /// Whether a verified manifest is an update for `installed_build`.
@@ -492,6 +520,11 @@ mod tests {
         tampered[i] = b'9';
         assert_eq!(verify(&tampered, &sig, &public_key_text(&k)), Err(UpdateError::SignatureMismatch));
         assert_eq!(verify(&bytes, &sig, &public_key_text(&key(2))), Err(UpdateError::SignatureMismatch));
+        // Each context only verifies its own kind of file.
+        let sums = sign_checksums(&bytes, &k).unwrap();
+        assert_eq!(verify(&bytes, &sums, &public_key_text(&k)), Err(UpdateError::SignatureMismatch));
+        assert_eq!(verify_checksums(&bytes, &sig, &public_key_text(&k)), Err(UpdateError::SignatureMismatch));
+        verify_checksums(&bytes, &sums, &public_key_text(&k)).unwrap();
         assert_eq!(verify(&bytes, "not base64!", &public_key_text(&k)), Err(UpdateError::BadSignatureEncoding));
         assert_eq!(verify(&bytes, &sig, "AAAA"), Err(UpdateError::BadPublicKey));
     }
