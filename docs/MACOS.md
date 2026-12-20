@@ -732,6 +732,13 @@ refuses any app whose bundle ID lacks the suffix. Remake the copy after
 each `package`. `crates/patchset/tests/headless_checks.rs` fails if a check
 picks its app any other way.
 
+`sh macos/tests/reopen_from_dock.sh` starts the test copy with no window
+and sends it the Dock's reopen event three times. Opening that first window
+rebuilds the History menu, and Chromium crashes on any History menu item
+missing from `HistoryMenuBridge::ShouldMenuItemBeVisible`; build 1 crashed
+there. `crates/patchset/tests/history_menu.rs` checks the same list in the
+patches.
+
 `node macos/tests/page_switches.mjs` checks adaptive
 dark mode and middle-click autoscroll with each switch on and off. Set the
 browser's mode explicitly in such checks: with the Mac in Dark Mode, a
