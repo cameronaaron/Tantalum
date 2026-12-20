@@ -1,3 +1,13 @@
 # build artifacts
 dist
 *.rpm
+# Rust build output
+/target
+# tantalum-build work tree (depot_tools, Chromium checkout, output)
+/work
+# local tooling and notes that stay on this machine
+.claude/
+.remember/
+.DS_Store
+# drafts of messages to other projects, sent by hand
+GRAPHENEOS-REQUEST-DRAFT.md
