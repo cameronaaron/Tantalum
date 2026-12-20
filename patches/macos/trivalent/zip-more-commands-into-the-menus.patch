@@ -16,7 +16,9 @@ More commands, each in a Mac menu and so in the command bar:
   another pinned tab (the active copy stays; copies playing sound, being
   captured or in picture-in-picture stay too) and moves pinned tabs from one
   site next to each other. tantalum_tab_tidy.h decides.
-- History > Clear Recently Closed empties the Recently Closed list.
+- History > Clear Recently Closed empties the Recently Closed list. It is
+  on the History menu's allowlist, which crashes on any item it does not
+  know when the menu is rebuilt for a profile.
 - Tab > Go to Other Side of Split and Swap Sides of Split, for the split
   view the active tab is in.
 - File > Capture Area turns on Chromium's own region screenshot
@@ -374,6 +376,19 @@ diff --git a/chrome/browser/ui/browser_commands.h b/chrome/browser/ui/browser_co
  // Tantalum: reopens the tabs at `indices` in the profile at `profile_path`
  // (its last window, or a new one) and then closes them here, so they land
  // in Recently Closed. Pages reload in the other profile with its cookies
+diff --git a/chrome/browser/ui/cocoa/history_menu_bridge.mm b/chrome/browser/ui/cocoa/history_menu_bridge.mm
+index 5e4555f..3b46eba 100644
+--- a/chrome/browser/ui/cocoa/history_menu_bridge.mm
++++ b/chrome/browser/ui/cocoa/history_menu_bridge.mm
+@@ -774,6 +774,8 @@
+     case kVisitedTitle:
+     case kShowFullSeparator:
+     case IDC_SHOW_HISTORY:
++    // Tantalum: clears the Recently Closed list, which incognito hides.
++    case IDC_TANTALUM_CLEAR_RECENTLY_CLOSED:
+       return !profile_->IsOffTheRecord();
+   }
+ 
 diff --git a/chrome/browser/ui/cocoa/main_menu_builder.mm b/chrome/browser/ui/cocoa/main_menu_builder.mm
 --- a/chrome/browser/ui/cocoa/main_menu_builder.mm
 +++ b/chrome/browser/ui/cocoa/main_menu_builder.mm
