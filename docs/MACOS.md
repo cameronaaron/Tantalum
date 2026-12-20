@@ -739,6 +739,12 @@ missing from `HistoryMenuBridge::ShouldMenuItemBeVisible`; build 1 crashed
 there. `crates/patchset/tests/history_menu.rs` checks the same list in the
 patches.
 
+`node macos/tests/toolbar_row.mjs` reads the sidebar's toolbar row in a
+fresh profile through Chromium's UI DevTools (`--enable-ui-devtools`), in
+a window opened by a background reopen, and fails if forward or the menu
+is missing or anything sits behind the overflow chevron. At Chromium's
+240-point default only four buttons fit beside the window controls.
+
 `node macos/tests/page_switches.mjs` checks adaptive
 dark mode and middle-click autoscroll with each switch on and off. Set the
 browser's mode explicitly in such checks: with the Mac in Dark Mode, a

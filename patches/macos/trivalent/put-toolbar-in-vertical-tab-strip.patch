@@ -29,6 +29,11 @@ the full width of a second row. The layout tells the toolbar which mode it
 is in before anything measures it, and the Mac title bar, which centres
 the window controls on the toolbar's height, counts the first row only.
 
+The first row holds back, forward, reload, the profile button and the
+menu. At Chromium's default sidebar width (240) only four fit beside the
+window controls, so forward went behind an overflow chevron; the default
+is 280. A sidebar the user narrows still overflows as before.
+
 It applies only with the strip expanded, outside fullscreen and while
 the toolbar is visible; otherwise the toolbar is laid out above the page
 on one row as before. --disable-features=TantalumToolbarInSidebar turns it
@@ -568,3 +573,17 @@ index be29078..6a2ea95 100644
    // A chevron button that indicates some toolbar elements have overflowed
    // due to small toolbar view width. Visibility controlled by
    // `toolbar_controller_`.
+diff --git a/chrome/browser/ui/tabs/vertical_tab_strip_state.h b/chrome/browser/ui/tabs/vertical_tab_strip_state.h
+index 1cc98a4df8..7a1bc58dc6 100644
+--- a/chrome/browser/ui/tabs/vertical_tab_strip_state.h
++++ b/chrome/browser/ui/tabs/vertical_tab_strip_state.h
+@@ -7,7 +7,8 @@
+ 
+ namespace tabs {
+ 
+-inline constexpr int kVerticalTabStripDefaultUncollapsedWidth = 240;
++// Tantalum: wide enough for the toolbar row beside the window controls.
++inline constexpr int kVerticalTabStripDefaultUncollapsedWidth = 280;
+ // TODO(crbug.com/465833741): Replace constant with derived value based on
+ // caption buttons.
+ inline constexpr int kVerticalTabStripUncollapsedMinWidth = 126;
