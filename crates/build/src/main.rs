@@ -259,14 +259,19 @@ enum ReleaseAction {
     /// Create the release-signing key, once, and write its public half to
     /// macos/update-public-key.txt for the apps to trust.
     Keygen,
+    /// Write macos/update-keys/*.pem from macos/update-public-key.txt, for
+    /// checking releases with `openssl pkeyutl`.
+    PemKeys,
     /// Check a downloaded release (manifest.json, its signature and the disk
-    /// image in DIR) exactly as an installed app would.
+    /// image in DIR) exactly as an installed app would, then its signed
+    /// SHA512SUMS.
     Verify {
         /// Folder holding the release's assets.
         dir: PathBuf,
     },
-    /// Package the compiled app with the next build number, sign its
-    /// manifest and publish it as a release of the repository.
+    /// Package the compiled app with the next version and build number, sign
+    /// its manifest and SHA512SUMS, tag the commit with a signed tag named
+    /// for the version, and publish it as a release of the repository.
     Publish {
         /// What changed, shown in the release.
         #[arg(long, default_value = "")]
@@ -1404,6 +1409,7 @@ fn main() -> ExitCode {
             )
         }
         Step::Release { action: ReleaseAction::Keygen } => release_keygen_step(&layout),
+        Step::Release { action: ReleaseAction::PemKeys } => release_pem_keys_step(&layout),
         Step::Release { action: ReleaseAction::Verify { dir } } => tantalum_build::release::verify_dir(&dir).map(|m| {
             println!("{} build {} ({}) verifies: {}", m.product, m.build, m.version, m.image.name);
         }),
@@ -1433,6 +1439,17 @@ fn release_keygen_step(l: &Layout) -> Result {
     Ok(())
 }
 
+fn release_pem_keys_step(l: &Layout) -> Result {
+    let (ml, slh) = tantalum_build::release::public_keys_pem(tantalum_launcher::update::PUBLIC_KEY)?;
+    let dir = l.repo.join("macos/update-keys");
+    fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    for (name, pem) in [("ml-dsa-87.pem", ml), ("slh-dsa-shake-256s.pem", slh)] {
+        fs::write(dir.join(name), pem).map_err(|e| format!("{name}: {e}"))?;
+    }
+    println!("wrote {}", dir.display());
+    Ok(())
+}
+
 fn release_publish_step(l: &Layout, notes: &str, identity: &str) -> Result {
     use tantalum_build::release;
     use tantalum_launcher::update;
@@ -1443,7 +1460,7 @@ fn release_publish_step(l: &Layout, notes: &str, identity: &str) -> Result {
     if built_in != update::public_key_text(&key) {
         return Err("the signing key does not match macos/update-public-key.txt; apps would refuse this release".into());
     }
-    let tags = capture(Command::new("gh").args([
+    let listed = capture(Command::new("gh").args([
         "release",
         "list",
         "--repo",
@@ -1451,11 +1468,17 @@ fn release_publish_step(l: &Layout, notes: &str, identity: &str) -> Result {
         "--limit",
         "1000",
         "--json",
-        "tagName",
+        "tagName,name",
         "--jq",
-        ".[].tagName",
+        ".[] | [.tagName, .name] | @tsv",
     ]))?;
-    let build = release::next_build(tags.lines());
+    let published = release::parse_published(&listed);
+    let build = release::next_build(&published);
+    let version = release::next_version(&l.current_version()?, &published);
+    // The signed tag goes to the remote the release lives on.
+    let remotes = capture(Command::new("git").arg("-C").arg(&l.repo).args(["remote", "-v"]))?;
+    let remote = release::remote_for(&remotes, update::REPOSITORY)
+        .ok_or_else(|| format!("no git remote points at github.com/{}", update::REPOSITORY))?;
     let policy = Policy { ad_hoc: identity == "-", ..Policy::default() };
     // Never --allow-dirty: a release's commit must be its source.
     package_step(
@@ -1472,10 +1495,9 @@ fn release_publish_step(l: &Layout, notes: &str, identity: &str) -> Result {
         },
     )?;
     let commit = capture(Command::new("git").arg("-C").arg(&l.repo).args(["rev-parse", "HEAD"]))?.trim().to_owned();
-    let version = l.current_version()?;
-    let dir = l.dist().join(release::tag(build));
+    let dir = l.dist().join(&version);
     fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    let image = dir.join(format!("{}-{version}-b{build}.dmg", tantalum_patchset::product::NAME));
+    let image = dir.join(format!("{}-{version}.dmg", tantalum_patchset::product::NAME));
     fs::rename(l.dist().join(format!("{}.dmg", tantalum_patchset::product::NAME)), &image)
         .map_err(|e| format!("{}: {e}", image.display()))?;
     let codesign = Command::new("/usr/bin/codesign")
@@ -1491,17 +1513,30 @@ fn release_publish_step(l: &Layout, notes: &str, identity: &str) -> Result {
     let sig_path = dir.join(update::SIGNATURE);
     fs::write(&manifest_path, &bytes).map_err(|e| e.to_string())?;
     fs::write(&sig_path, update::sign(&bytes, &key).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-    // Check what will be published, exactly as an app will.
-    let sig = fs::read_to_string(&sig_path).map_err(|e| e.to_string())?;
-    let checked = update::verify(&bytes, &sig, update::PUBLIC_KEY).map_err(|e| e.to_string())?;
-    update::check_image(&image, &checked.image).map_err(|e| e.to_string())?;
-    let title = format!("{} {version} (build {build})", tantalum_patchset::product::NAME);
+    let sums = release::checksums(&[&image, &manifest_path])?;
+    let sums_path = dir.join(update::CHECKSUMS);
+    let sums_sig_path = dir.join(update::CHECKSUMS_SIGNATURE);
+    fs::write(&sums_path, &sums).map_err(|e| e.to_string())?;
+    fs::write(&sums_sig_path, update::sign_checksums(sums.as_bytes(), &key).map_err(|e| e.to_string())?)
+        .map_err(|e| e.to_string())?;
+    // Check what will be published, exactly as an app and `release verify` will.
+    let checked = release::verify_dir(&dir)?;
+    if checked.build != build {
+        return Err(format!("verified build {} where {build} was signed", checked.build));
+    }
+    let title = release::title(&version, build);
+    // A signed tag, as Vanadium's releases are; the SSH key signs it, so the
+    // post-quantum guarantee stays with the manifest.
+    sh(Command::new("git").arg("-C").arg(&l.repo).args(["tag", "-s", &version, &commit, "-m", &title]))?;
+    sh(Command::new("git").arg("-C").arg(&l.repo).args(["push", &remote, &format!("refs/tags/{version}")]))?;
     sh(Command::new("gh")
-        .args(["release", "create", &release::tag(build), "--repo", update::REPOSITORY, "--target", &commit])
+        .args(["release", "create", &version, "--repo", update::REPOSITORY, "--verify-tag"])
         .args(["--title", &title, "--notes", if notes.is_empty() { "No notes." } else { notes }])
         .arg(&image)
         .arg(&manifest_path)
-        .arg(&sig_path))?;
+        .arg(&sig_path)
+        .arg(&sums_path)
+        .arg(&sums_sig_path))?;
     println!("published {title}");
     Ok(())
 }
