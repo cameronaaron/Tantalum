@@ -156,20 +156,59 @@ pub fn verify(app: &Path, policy: &Policy) -> Result<(), PackageError> {
     Ok(())
 }
 
-/// Builds a compressed disk image of `app`.
+/// Lays out what the disk image shows: the app, and a link to
+/// /Applications to drag it onto. `staging` is replaced.
 ///
 /// # Errors
-/// A failing `hdiutil`.
+/// A failing copy or link.
+pub fn stage_dmg(app: &Path, staging: &Path) -> Result<(), PackageError> {
+    if staging.exists() {
+        fs::remove_dir_all(staging).map_err(|e| PackageError::Io(staging.to_owned(), e))?;
+    }
+    fs::create_dir_all(staging).map_err(|e| PackageError::Io(staging.to_owned(), e))?;
+    let name =
+        app.file_name().ok_or_else(|| PackageError::Io(app.to_owned(), std::io::ErrorKind::InvalidInput.into()))?;
+    // ditto keeps the signature's extended attributes and clones on APFS.
+    run(Command::new("/usr/bin/ditto").arg(app).arg(staging.join(name)))?;
+    let link = staging.join("Applications");
+    std::os::unix::fs::symlink("/Applications", &link).map_err(|e| PackageError::Io(link, e))
+}
+
+/// Builds a compressed disk image of `app`, with a link to /Applications
+/// beside it. The updater reads only the app.
+///
+/// # Errors
+/// A failing copy or `hdiutil`.
 pub fn dmg(app: &Path, out: &Path) -> Result<(), PackageError> {
-    run(Command::new("/usr/bin/hdiutil")
+    let staging = out.with_extension("dmg-staging");
+    stage_dmg(app, &staging)?;
+    let made = run(Command::new("/usr/bin/hdiutil")
         .args(["create", "-volname", tantalum_patchset::product::NAME, "-format", "UDZO", "-ov", "-srcfolder"])
-        .arg(app)
-        .arg(out))
-    .map(|_| ())
+        .arg(&staging)
+        .arg(out));
+    let _ = fs::remove_dir_all(&staging);
+    made.map(|_| ())
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn disk_image_holds_the_app_and_an_applications_link() {
+        let tmp = tempfile::tempdir().unwrap();
+        let app = tmp.path().join("Tantalum.app");
+        std::fs::create_dir_all(app.join("Contents/MacOS")).unwrap();
+        std::fs::write(app.join("Contents/MacOS/Tantalum"), b"bin").unwrap();
+        let staging = tmp.path().join("stage");
+        std::fs::create_dir_all(staging.join("leftover")).unwrap();
+        super::stage_dmg(&app, &staging).unwrap();
+        let mut names: Vec<_> =
+            std::fs::read_dir(&staging).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        names.sort();
+        assert_eq!(names, ["Applications", "Tantalum.app"]);
+        assert_eq!(std::fs::read(staging.join("Tantalum.app/Contents/MacOS/Tantalum")).unwrap(), b"bin");
+        assert_eq!(std::fs::read_link(staging.join("Applications")).unwrap(), std::path::Path::new("/Applications"));
+    }
+
     #[test]
     fn finds_only_processes_whose_executable_is_inside_the_app() {
         let app = std::path::Path::new("/w/dist/Tantalum.app");
