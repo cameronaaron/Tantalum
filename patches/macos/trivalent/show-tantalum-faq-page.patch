@@ -1,0 +1,294 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+
+Show a Tantalum FAQ instead of Trivalent's on macOS.
+
+Trivalent's chrome://trivalent-faq answers questions about its Linux
+packages and points to secureblue's FAQ. On macOS, chrome://tantalum-faq
+takes its place: what Tantalum is, where its settings live, the first-open
+warning, blocking, extensions, JavaScript optimization, protected media,
+translation, what reaches Google, a few shortcuts, and where to report
+problems. It opens on first run, as Trivalent's does on Linux, and keeps
+the same strict content security policy: no scripts, no remote loads.
+chrome://trivalent-faq is not registered on macOS.
+
+macOS build only: patches/macos/ is applied by tantalum-build and never by
+the Linux RPM.
+---
+diff --git a/chrome/browser/chrome_browser_main.cc b/chrome/browser/chrome_browser_main.cc
+--- a/chrome/browser/chrome_browser_main.cc
++++ b/chrome/browser/chrome_browser_main.cc
+@@ -1363,9 +1363,12 @@
+   if (first_run::IsChromeFirstRun()) {
+     if (!base::CommandLine::ForCurrentProcess()->HasSwitch(switches::kApp) &&
+         !base::CommandLine::ForCurrentProcess()->HasSwitch(switches::kAppId)) {
+-#if !BUILDFLAG(IS_MAC)
++#if BUILDFLAG(IS_MAC)
++      // Tantalum: its own FAQ; Trivalent's is about its Linux packages.
++      browser_creator_->AddFirstRunTabs({GURL("chrome://tantalum-faq")});
++#else
+       browser_creator_->AddFirstRunTabs({GURL("chrome://trivalent-faq")});
+-#endif  // Tantalum: Trivalent's FAQ is about its Linux packages.
++#endif
+       browser_creator_->AddFirstRunTabs(master_prefs_->new_tabs);
+     }
+   }
+diff --git a/chrome/browser/ui/webui/chrome_web_ui_configs.cc b/chrome/browser/ui/webui/chrome_web_ui_configs.cc
+--- a/chrome/browser/ui/webui/chrome_web_ui_configs.cc
++++ b/chrome/browser/ui/webui/chrome_web_ui_configs.cc
+@@ -57,6 +57,7 @@
+ #include "chrome/browser/ui/webui/suggest_internals/suggest_internals_ui.h"
+ #include "chrome/browser/ui/webui/sync_internals/sync_internals_ui.h"
+ #include "chrome/browser/ui/webui/translate_internals/translate_internals_ui.h"
++#include "chrome/browser/ui/webui/tantalum_faq.h"
+ #include "chrome/browser/ui/webui/trivalent_faq.h"
+ #include "chrome/browser/ui/webui/usb_internals/usb_internals_ui.h"
+ #include "chrome/browser/ui/webui/version/version_ui.h"
+@@ -332,7 +333,12 @@
+   map.AddWebUIConfig(std::make_unique<SuggestInternalsUIConfig>());
+   map.AddWebUIConfig(std::make_unique<SyncInternalsUIConfig>());
+   map.AddWebUIConfig(std::make_unique<TranslateInternalsUIConfig>());
++#if BUILDFLAG(IS_MAC)
++  // Tantalum: chrome://tantalum-faq replaces Trivalent's Linux FAQ.
++  map.AddWebUIConfig(std::make_unique<TantalumFAQUIConfig>());
++#else
+   map.AddWebUIConfig(std::make_unique<TrivalentFAQUIConfig>());
++#endif
+   map.AddWebUIConfig(std::make_unique<UsbInternalsUIConfig>());
+   map.AddWebUIConfig(std::make_unique<user_actions_ui::UserActionsUIConfig>());
+   map.AddWebUIConfig(std::make_unique<VersionUIConfig>());
+diff --git a/chrome/common/webui_url_constants.cc b/chrome/common/webui_url_constants.cc
+--- a/chrome/common/webui_url_constants.cc
++++ b/chrome/common/webui_url_constants.cc
+@@ -82,7 +82,11 @@
+ // Add hosts here to be suggested by BuiltinProvider.
+ base::span<const base::cstring_view> ChromeURLHosts() {
+   static constexpr auto kChromeURLHosts = std::to_array<base::cstring_view>({
++#if BUILDFLAG(IS_MAC)
++      "tantalum-faq",
++#else
+       "trivalent-faq",
++#endif
+       kChromeUIAboutHost,
+       kChromeUIAccessibilityHost,
+       kChromeUIActorInternalsHost,
+diff --git a/chrome/browser/ui/webui/tantalum_faq.h b/chrome/browser/ui/webui/tantalum_faq.h
+new file mode 100644
+--- /dev/null
++++ b/chrome/browser/ui/webui/tantalum_faq.h
+@@ -0,0 +1,206 @@
++// Copyright 2026 The Tantalum Authors
++// Use of this source code is governed by the Apache License, Version 2.0.
++
++#ifndef CHROME_BROWSER_UI_WEBUI_TANTALUM_FAQ_H_
++#define CHROME_BROWSER_UI_WEBUI_TANTALUM_FAQ_H_
++
++#include "base/memory/ref_counted_memory.h"
++#include "chrome/browser/profiles/profile.h"
++#include "content/public/browser/url_data_source.h"
++#include "content/public/browser/web_ui.h"
++#include "content/public/browser/web_ui_controller.h"
++#include "content/public/browser/webui_config.h"
++#include "services/network/public/mojom/content_security_policy.mojom.h"
++
++// chrome://tantalum-faq: a static page, shown on first run, that answers
++// the questions new users of Tantalum on macOS ask. Same strict CSP as
++// Trivalent's FAQ: no scripts, no remote loads.
++class TantalumFAQDataSource : public content::URLDataSource {
++ public:
++  TantalumFAQDataSource() = default;
++  TantalumFAQDataSource(const TantalumFAQDataSource&) = delete;
++  TantalumFAQDataSource& operator=(const TantalumFAQDataSource&) = delete;
++  std::string GetSource() override { return "tantalum-faq"; }
++  std::string GetMimeType(const GURL& url) override { return "text/html"; }
++  bool AllowCaching() override { return false; }
++  std::string GetContentSecurityPolicy(
++      network::mojom::CSPDirectiveName directive) override {
++    switch (directive) {
++      case network::mojom::CSPDirectiveName::DefaultSrc:
++        return "default-src 'none';";
++      case network::mojom::CSPDirectiveName::StyleSrc:
++        return "style-src-elem chrome: 'unsafe-inline';";
++      case network::mojom::CSPDirectiveName::FontSrc:
++        return "font-src chrome:;";
++      case network::mojom::CSPDirectiveName::FormAction:
++        return "form-action 'none';";
++      case network::mojom::CSPDirectiveName::FrameAncestors:
++        return "frame-ancestors 'none';";
++      case network::mojom::CSPDirectiveName::BaseURI:
++        return "base-uri 'none';";
++      default:
++        return std::string();
++    }
++  }
++  void StartDataRequest(const GURL& url,
++                        const content::WebContents::Getter& wc_getter,
++                        GotDataCallback callback) override {
++    std::string source = R"html(<!doctype html>
++<meta charset="utf-8">
++<meta name="color-scheme" content="light dark">
++<title>Welcome to Tantalum</title>
++<style>
++  @import url(//resources/css/text_defaults_md.css);
++  html { color: #1d2327; background: #eef1f3; line-height: 1.5 }
++  a { color: #2b5f7a }
++  h1 { font-size: 1.6em; margin: 0 0 .25em }
++  h2 { font-size: 1.15em; margin: 0; padding: 1em 1.5em .5em }
++  p, details, ul.keys { margin: 0; padding: .6em 1.5em }
++  details { border-top: 1px solid #e3e7ea }
++  summary { cursor: pointer; font-weight: 600 }
++  details > div { padding: .5em 0 .25em }
++  code, kbd {
++    background: rgba(120 130 140 / .18); padding: 0 .4em; border-radius: .3em
++  }
++  ul.keys { list-style: none }
++  ul.keys li { padding: .2em 0 }
++  header { width: 52em; margin: 3em auto 1em }
++  section {
++    width: 52em; margin: 1em auto; padding-bottom: .8em; border-radius: .8em;
++    background: white; box-shadow: 0 1px 3px rgba(20 30 40 / .15)
++  }
++  .lede { color: #4a5660; padding: 0 }
++  @media (prefers-color-scheme: dark) {
++    html { color: #e4e8eb; background: #1b2024 }
++    a { color: #8cc3dd }
++    details { border-top-color: #2f363b }
++    section { background: #242a2f; box-shadow: none }
++    .lede { color: #a9b3ba }
++  }
++</style>
++<base target="_blank">
++<header>
++  <h1>Welcome to Tantalum</h1>
++  <p class="lede">Tantalum is a hardened, private Chromium for the Mac. It
++  carries the security patches of
++  <a href="https://github.com/secureblue/Trivalent">Trivalent</a> and
++  <a href="https://github.com/GrapheneOS/Vanadium">Vanadium</a>, plus its
++  own for macOS. You can come back to this page any time at
++  <a href="chrome://tantalum-faq" target="_self">chrome://tantalum-faq</a>.</p>
++</header>
++<section>
++  <h2>Getting started</h2>
++  <p><a href="chrome://settings/tantalum">Settings &gt; Tantalum</a> holds
++  everything Tantalum adds: hardening switches, the ad and tracker block
++  lists, tab tidying, and <b>Move in from another browser</b>, which
++  brings over bookmarks, pinned tabs and open tabs in one click.</p>
++  <p>Tantalum keeps itself up to date. It checks this project's releases
++  once a day and installs a new build only if both of its signatures check
++  out.</p>
++</section>
++<section>
++  <h2>Questions</h2>
++  <details><summary>Why did macOS warn me when I first opened Tantalum?</summary><div>
++    Tantalum isn't notarized by Apple yet; that needs a paid Apple
++    Developer ID. The warning means Apple hasn't checked this app, not
++    that anything harmful was found. After you choose Open Anyway once,
++    updates install without it. The
++    <a href="https://github.com/cameronaaron/Tantalum#why-macos-warns-about-it">README</a>
++    explains what you can check instead.
++  </div></details>
++  <details><summary>Which ads and trackers are blocked?</summary><div>
++    Tantalum comes with a large set of ad, tracker, annoyance and regional
++    filter lists, built into the app. Switch lists on or off in
++    <a href="chrome://settings/tantalum">Settings &gt; Tantalum</a>. To
++    suggest a new list, open an
++    <a href="https://github.com/cameronaaron/Tantalum/issues">issue</a>.
++  </div></details>
++  <details><summary>Why are YouTube ads still shown?</summary><div>
++    The built-in blocking works on network requests. It can't change the
++    scripts inside YouTube's player, which is where those ads come from.
++    A separate profile with a content-blocking extension handles that,
++    while your main profile stays extension-free.
++  </div></details>
++  <details><summary>Why don't extensions work?</summary><div>
++    Extensions are blocked by default, because each one can read the pages
++    you visit. To use them in a profile, turn off <b>Block Extensions</b>
++    under Hardening in
++    <a href="chrome://settings/security">Settings &gt; Privacy and security</a>
++    and restart Tantalum. If an extension still fails, it may need
++    JavaScript optimization: in
++    <a href="chrome://extensions">chrome://extensions</a>, open its
++    Details, then Site settings, and allow JavaScript optimization.
++  </div></details>
++  <details><summary>Why is a site slow or broken?</summary><div>
++    JavaScript optimization (the JIT) is off by default, which removes a
++    common route for attacks but slows heavy sites and can stop
++    WebAssembly. Allow it for a site you trust in
++    <a href="chrome://settings/content/v8">Site settings &gt; JavaScript
++    optimization</a>. Close and reopen the tab for it to take effect.
++  </div></details>
++  <details><summary>Why won't Netflix or Spotify play?</summary><div>
++    Copy-protected video and music are blocked by default. Allow them in
++    <a href="chrome://settings/content/protectedContent">Site settings
++    &gt; Protected content</a>. They need Widevine, Google's
++    copy-protection module, which comes from Google's servers;
++    <b>Play protected video and music</b> in Settings &gt; Tantalum
++    switches its downloads off.
++  </div></details>
++  <details><summary>Are there AI features? Can pages be translated?</summary><div>
++    There are no AI features, and no telemetry. Translation is off until
++    you turn on <b>Translate pages on this Mac</b> in Settings &gt;
++    Tantalum; pages are then translated on your Mac and the text never
++    leaves it.
++  </div></details>
++  <details><summary>Does Tantalum talk to Google?</summary><div>
++    As little as possible. Security data such as certificate revocation
++    lists is fetched through GrapheneOS's Vanadium proxies, so Google
++    doesn't see your address. The search engine is DuckDuckGo. Widevine,
++    if you use it, comes from Google directly.
++  </div></details>
++</section>
++<section>
++  <h2>Handy shortcuts</h2>
++  <ul class="keys">
++    <li><kbd>Option-Command-K</kbd> closes tabs you haven't used for 12 hours</li>
++    <li><kbd>Shift-Command-K</kbd> clears all unpinned tabs</li>
++    <li><kbd>Command-Z</kbd>, outside a text field, reopens the tab you just closed</li>
++    <li><kbd>Control-Tab</kbd> goes back through tabs in the order you used them</li>
++    <li><kbd>Option-Shift-Command-N</kbd> opens a little window for a quick look</li>
++    <li><kbd>Shift-Command-C</kbd> copies the page address without tracking parameters</li>
++    <li>Type <code>&gt;</code> in the address bar to run any menu command by name</li>
++  </ul>
++</section>
++<section>
++  <h2>Help and source</h2>
++  <p>Report problems and ideas as
++  <a href="https://github.com/cameronaaron/Tantalum/issues">issues</a>,
++  and security problems
++  <a href="https://github.com/cameronaaron/Tantalum/security/advisories/new">privately</a>.
++  The source code is at
++  <a href="https://github.com/cameronaaron/Tantalum">github.com/cameronaaron/Tantalum</a>.</p>
++</section>
++)html";
++    std::move(callback).Run(
++        base::MakeRefCounted<base::RefCountedString>(std::move(source)));
++  }
++};
++
++class TantalumFAQ;
++class TantalumFAQUIConfig : public content::DefaultWebUIConfig<TantalumFAQ> {
++ public:
++  TantalumFAQUIConfig() : DefaultWebUIConfig("chrome", "tantalum-faq") {}
++};
++
++class TantalumFAQ : public content::WebUIController {
++ public:
++  explicit TantalumFAQ(content::WebUI* web_ui)
++      : content::WebUIController(web_ui) {
++    content::URLDataSource::Add(Profile::FromWebUI(web_ui),
++                                std::make_unique<TantalumFAQDataSource>());
++  }
++  TantalumFAQ(const TantalumFAQ&) = delete;
++  TantalumFAQ& operator=(const TantalumFAQ&) = delete;
++};
++
++#endif  // CHROME_BROWSER_UI_WEBUI_TANTALUM_FAQ_H_
