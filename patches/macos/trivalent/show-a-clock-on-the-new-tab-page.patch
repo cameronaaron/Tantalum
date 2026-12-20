@@ -1,0 +1,156 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+
+Show a clock and the date on the new tab page.
+
+Trivalent's new tab page is Chromium's third-party one: the most visited
+tiles on a flat theme colour, so a fresh profile opened to an empty slate
+card. It now shows the time and date, large and light, over a soft falloff
+of light on the profile's colour. Both are formatted on the Mac with Intl
+in the UI language; nothing is fetched. A theme with its own image keeps
+that image and its placement, and the most visited tiles stay below the
+clock.
+
+macOS build only: patches/macos/ is applied by tantalum-build and never by
+the Linux RPM.
+---
+diff --git a/chrome/browser/resources/new_tab_page_third_party/new_tab_page_third_party.html b/chrome/browser/resources/new_tab_page_third_party/new_tab_page_third_party.html
+index 1044c32c43..d2dfe8d8e8 100644
+--- a/chrome/browser/resources/new_tab_page_third_party/new_tab_page_third_party.html
++++ b/chrome/browser/resources/new_tab_page_third_party/new_tab_page_third_party.html
+@@ -29,14 +29,61 @@
+             url(chrome://theme/IDR_THEME_NTP_BACKGROUND@2x?$i18n{themeId}) 2x);
+       }
+ 
++      /* Tantalum: light falls from the top over the profile's colour. */
++      html:not([has-custom-background]) {
++        background-image:
++            radial-gradient(120% 70% at 50% -10%, rgba(255, 255, 255, .08),
++                            transparent 65%),
++            radial-gradient(90% 50% at 50% 115%, rgba(0, 0, 0, .16),
++                            transparent 70%);
++        /* The theme's image offsets (-64px) would shift the gradient. */
++        background-position: 0 0;
++        background-repeat: no-repeat;
++      }
++
+       body {
+         align-items: center;
+         display: flex;
++        flex-direction: column;
++        gap: 44px;
+         height: 100vh;
+         justify-content: center;
+         margin: 0;
+       }
+ 
++      #clock {
++        color: var(--ntp-theme-text-color);
++        font-family: system-ui, sans-serif;
++        text-align: center;
++        user-select: none;
++      }
++
++      #time {
++        font-size: 96px;
++        font-variant-numeric: tabular-nums;
++        font-weight: 200;
++        letter-spacing: -0.03em;
++        line-height: 1;
++      }
++
++      #period {
++        font-size: 22px;
++        font-weight: 400;
++        letter-spacing: 0;
++        margin-inline-start: 8px;
++        opacity: .6;
++      }
++
++      #date {
++        font-size: 17px;
++        margin-top: 14px;
++        opacity: .62;
++      }
++
++      html[has-custom-background] #clock {
++        text-shadow: 0 0 16px rgba(0, 0, 0, .3);
++      }
++
+       cr-most-visited {
+         --most-visited-focus-shadow: 0 0 0 2px var(--ntp-focus-shadow-color);
+         --most-visited-text-color: var(--ntp-theme-text-color);
+@@ -50,6 +97,10 @@
+   </head>
+   <body>
+     <script type="module" src="strings.m.js"></script>
++    <div id="clock">
++      <div id="time"><span id="hours"></span><span id="period"></span></div>
++      <div id="date"></div>
++    </div>
+     <cr-most-visited></cr-most-visited>
+     <script type="module" src="new_tab_page_third_party.js"></script>
+     <link rel="stylesheet" href="chrome://resources/css/text_defaults_md.css">
+diff --git a/chrome/browser/resources/new_tab_page_third_party/new_tab_page_third_party.ts b/chrome/browser/resources/new_tab_page_third_party/new_tab_page_third_party.ts
+index 8cfc7a0c15..fab6e075ca 100644
+--- a/chrome/browser/resources/new_tab_page_third_party/new_tab_page_third_party.ts
++++ b/chrome/browser/resources/new_tab_page_third_party/new_tab_page_third_party.ts
+@@ -6,6 +6,7 @@ import 'chrome://resources/cr_components/most_visited/most_visited.js';
+ 
+ import {assert} from 'chrome://resources/js/assert.js';
+ import {skColorToRgba} from 'chrome://resources/js/color_utils.js';
++import {getRequiredElement} from 'chrome://resources/js/util.js';
+ 
+ import {browserProxyFactory} from './new_tab_page_third_party.mojom-webui.js';
+ 
+@@ -20,9 +21,16 @@ callbackRouter.setTheme.addListener(theme => {
+   const backgroundImage = `image-set(
+       url(chrome://theme/IDR_THEME_NTP_BACKGROUND?${theme.id}) 1x,
+       url(chrome://theme/IDR_THEME_NTP_BACKGROUND@2x?${theme.id}) 2x)`;
+-  style.backgroundImage = theme.hasCustomBackground ? backgroundImage : 'unset';
+-  style.backgroundRepeat = theme.backgroundTiling;
+-  style.backgroundPosition = theme.backgroundPosition;
++  // Tantalum: without a theme image the stylesheet's gradient shows.
++  if (theme.hasCustomBackground) {
++    style.backgroundImage = backgroundImage;
++    style.backgroundRepeat = theme.backgroundTiling;
++    style.backgroundPosition = theme.backgroundPosition;
++  } else {
++    style.removeProperty('background-image');
++    style.removeProperty('background-repeat');
++    style.removeProperty('background-position');
++  }
+   style.setProperty('--ntp-theme-text-color', skColorToRgba(theme.textColor));
+ 
+   const mostVisitedElement = document.querySelector('cr-most-visited');
+@@ -30,3 +38,21 @@ callbackRouter.setTheme.addListener(theme => {
+   mostVisitedElement.theme = theme.mostVisited;
+ });
+ handler.updateTheme();
++
++// Tantalum: a clock and the date, formatted on the Mac in the UI language.
++const timeFormat =
++    new Intl.DateTimeFormat(undefined, {hour: 'numeric', minute: '2-digit'});
++const dateFormat = new Intl.DateTimeFormat(
++    undefined, {weekday: 'long', month: 'long', day: 'numeric'});
++
++function showTime() {
++  const now = new Date();
++  const parts = timeFormat.formatToParts(now);
++  getRequiredElement('hours').textContent =
++      parts.filter(p => p.type !== 'dayPeriod').map(p => p.value).join('').trim();
++  getRequiredElement('period').textContent =
++      parts.find(p => p.type === 'dayPeriod')?.value ?? '';
++  getRequiredElement('date').textContent = dateFormat.format(now);
++  setTimeout(showTime, 60_000 - now.getTime() % 60_000);
++}
++showTime();

@@ -682,6 +682,7 @@ Chromium's subresource filter, and there is no second engine.
 | Translation on the Mac               | Settings > Tantalum > Translate pages on this Mac (off by default): Translate in the page menu runs Google's TranslateKit in a network-less sandbox; the engine and each language pack download the first time they're needed, and background update checks never name them (`use-on-device-translation-only-when-switched-on.patch` and the patches after it; see On-device translation below) |
 | Reader                               | Chromium's reading mode, with fonts from the Mac rather than Google Fonts (`keep-reading-mode-off-google-servers.patch`)                                                                                                                                                                                                                                                                        |
 | Unread counts                        | A pinned tab whose title shows a count ("(3) Chat", "Inbox (12) - ...") gets a badge on its icon (`show-unread-counts-on-pinned-tabs.patch`)                                                                                                                                                                                                                                                    |
+| Clock on the new tab                 | The time and date over a soft light on the profile's colour, formatted on the Mac (`show-a-clock-on-the-new-tab-page.patch`)                                                                                                                                                                                                                                                                    |
 | Hide the sidebar                     | Chromium's collapsed sidebar, which expands while the pointer is over it (Settings > Appearance > Auto expand tabs on hover)                                                                                                                                                                                                                                                                    |
 
 Not built, and why:
@@ -744,6 +745,8 @@ fresh profile through Chromium's UI DevTools (`--enable-ui-devtools`), in
 a window opened by a background reopen, and fails if forward or the menu
 is missing or anything sits behind the overflow chevron. At Chromium's
 240-point default only four buttons fit beside the window controls.
+`node macos/tests/new_tab_clock.mjs` checks that a new tab shows the
+current time and date and loads nothing from the network.
 
 `node macos/tests/page_switches.mjs` checks adaptive
 dark mode and middle-click autoscroll with each switch on and off. Set the
