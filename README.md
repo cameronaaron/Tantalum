@@ -49,12 +49,12 @@ sign that anything harmful was found.
 
 What you can check instead:
 
-- The source is all here. Each release is tagged at the commit it was built
-  from, and `Tantalum.app/Contents/Resources/Licenses/SOURCE.txt` names it
-  too.
-- Each release's `manifest.json` lists the disk image's size and SHA-256,
-  and `manifest.json.sig` signs it twice, with ML-DSA-87 and
-  SLH-DSA-SHAKE-256s. A GitHub workflow re-checks every published release.
+- The source is all here. Each release has a signed tag at the commit it
+  was built from, and `Tantalum.app/Contents/Resources/Licenses/SOURCE.txt`
+  names that commit too.
+- Each release's files are listed with their SHA-512 in `SHA512SUMS`, which
+  is signed twice, with ML-DSA-87 and SLH-DSA-SHAKE-256s. A GitHub workflow
+  re-checks every published release.
 - You can build Tantalum yourself from this repository instead.
 
 If you would rather not use Open Anyway, this Terminal command clears the
@@ -68,13 +68,39 @@ Once Tantalum has a Developer ID and notarization, these steps go away.
 
 ### Updates and checking a download
 
-Tantalum updates itself from this repository's releases. It installs a
-build only when both of its post-quantum signatures check out and the app
-inside matches the signed manifest; see [Updates](docs/MACOS.md#updates).
-To check a download yourself before opening it, put the release's `.dmg`,
-`manifest.json` and `manifest.json.sig` in one folder and run
-`cargo run -p tantalum-build -- release verify <folder>` from a clone of
-this repository.
+Versions follow Vanadium's: Chromium's version plus a Tantalum revision, so
+`159.0.8154.112.1` is the second Tantalum release on Chromium
+159.0.8154.112. Tantalum updates itself from this repository's releases. It
+installs a build only when both of its post-quantum signatures check out
+and the app inside matches the signed manifest; see
+[Updates](docs/MACOS.md#updates).
+
+To check a download yourself, put the release's files in one folder. Check
+the files against the list:
+
+```sh
+shasum -a 512 -c SHA512SUMS
+```
+
+Then check the list's two signatures with OpenSSL 3.5 or later
+(`brew install openssl@3`; macOS's own `openssl` is too old), using the
+keys in [macos/update-keys](macos/update-keys):
+
+```sh
+openssl=$(brew --prefix openssl@3)/bin/openssl
+keys=path/to/Tantalum/macos/update-keys
+while read -r scheme signature; do
+  echo "$signature" | base64 -d > "$scheme.sig"
+  "$openssl" pkeyutl -verify -rawin -pubin -inkey "$keys/$scheme.pem" \
+    -in SHA512SUMS -sigfile "$scheme.sig" \
+    -pkeyopt context-string:tantalum-release-checksums-v1
+done < SHA512SUMS.sig
+```
+
+Both lines must say `Signature Verified Successfully`. From a clone,
+`cargo run -p tantalum-build -- release verify <folder>` runs every check
+the app runs. Build 1 predates `SHA512SUMS`; its `manifest.json` is signed
+the same way, under the context `tantalum-update-manifest-v1`.
 
 Bugs and ideas: [issues](https://github.com/cameronaaron/Tantalum/issues).
 

@@ -23,7 +23,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to check, e.g. tantalum-b1"
+        description: "Release tag to check, e.g. 159.0.8154.112.1"
         required: true
         type: string
 
@@ -50,5 +50,5 @@ jobs:
           TAG: ${{ github.event.release.tag_name || inputs.tag }}
         run: gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir release
 
-      - name: Verify signatures and image
+      - name: Verify signatures, image and checksums
         run: cargo run --locked -p tantalum-build -- release verify release

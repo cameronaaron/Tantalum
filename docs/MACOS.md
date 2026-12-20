@@ -794,14 +794,37 @@ What it does not do, on purpose:
 
 ## Updates
 
-Updates are GitHub releases of the repository, tagged `tantalum-b<build>`: a disk
-image, `manifest.json` (build number, Chromium version, commit, the image's
+Updates are GitHub releases of the repository. A release is versioned the
+way Vanadium's are: Chromium's version plus a revision counted from 0 for
+each Chromium version (`159.0.8154.112.1`; build 1, tagged `tantalum-b1`,
+counts as `.0`). Its git tag is that version, signed with the maintainer's
+SSH key, as GrapheneOS signs Vanadium's tags. Underneath, a build number
+only ever grows, and it is all an installed app compares. A release holds a
+disk image, `manifest.json` (build number, version, commit, the image's
 name, size and SHA-256) and `manifest.json.sig`, which holds two
 post-quantum signatures of the manifest: ML-DSA-87 (FIPS 204) and
 SLH-DSA-SHAKE-256s (FIPS 205). An app accepts a release only if both
 verify, so a forgery would need to break a lattice scheme and a hash-based
 one. `crates/launcher/src/update.rs` holds every rule; the launcher applies
 them.
+
+Every release after build 1 also carries `SHA512SUMS` (the image and the
+manifest, in `shasum -a 512 -c` format) and `SHA512SUMS.sig`, signed by
+the same two keys under its own context string, so neither signature can
+stand in for the other. That is for people checking a download by hand:
+`macos/update-keys/*.pem` are the public keys in the form OpenSSL 3.5
+reads, and the README shows the commands. `release pem-keys` rewrites them
+from `macos/update-public-key.txt`, and a test fails if they differ.
+
+What GrapheneOS does that Tantalum doesn't, and why: its App Store
+metadata carries a timestamp, and the client refuses metadata older than
+the newest it has seen. A Tantalum manifest covers one app, so an
+installed app's own build number already refuses anything older. The
+manifest can't gain fields without stranding build 1, whose parser
+rejects unknown fields, so there is no key version in it yet; rotating the
+keys would mean shipping the new public keys in an update signed by the
+old ones. The tag signature is Ed25519, which a quantum computer could
+forge; the post-quantum guarantee is the manifest's and the checksums'.
 
 Publishing, on the Mac that holds the signing key:
 
@@ -812,8 +835,11 @@ $B release publish --notes "What changed"
 
 `publish` refuses unless the tree is clean and the commit is pushed (as
 `package` without `--allow-dirty`), numbers the build one past the highest
-release, records it in the app, signs the manifest, checks the result
-exactly as an app will, and creates the release with `gh`. Back up the
+release and the version one past the last revision on this Chromium
+version, records the build in the app, signs the manifest and
+`SHA512SUMS`, checks the result as `release verify` will, pushes a signed
+tag to the remote that points at the repository, and creates the release
+with `gh` from that tag. Back up the
 private key: apps already shipped trust only it.
 
 A public repository needs no token. For a private fork, or to lift
