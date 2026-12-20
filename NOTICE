@@ -1,0 +1,39 @@
+Tantalum
+https://github.com/cameronaaron/Tantalum
+
+Tantalum is a hardened Chromium-based browser for macOS. It is a modified
+version of Trivalent (https://github.com/secureblue/Trivalent), secureblue's
+hardened Chromium for Linux, which itself carries patches from GrapheneOS's
+Vanadium (https://github.com/GrapheneOS/Vanadium).
+
+Copyright The Chromium Authors, for Chromium.
+Copyright The Trivalent Authors, for Trivalent's patches, build files and
+documentation.
+Copyright GrapheneOS, for the Vanadium patches.
+Copyright The Tantalum Authors, for the changes described below.
+
+Changes made for Tantalum, from December 2026:
+
+* Builds for macOS: the Rust tools under crates/ (Apache-2.0) fetch,
+  patch, brand, build, sign and package Chromium for macOS; the patches
+  under patches/macos/ are new, or copied from Vanadium and marked
+  "modified-" where they were changed; macos/ holds the macOS build's
+  configuration.
+* Renamed: the macOS app is called Tantalum, with its own bundle ID,
+  Keychain item, profile directory and icon, so that it is not mistaken
+  for Trivalent or Chromium. Trivalent's own files (patches/trivalent/,
+  build/, the Linux RPM files) keep Trivalent's names and are not changed
+  except where the macOS port's commits say so.
+
+Licences: Trivalent is distributed under the GNU General Public License,
+version 2 only (LICENSE.GPL-2.0), with the exceptions in LICENSE.Apache-2.0-note,
+LICENSE.FTL-note and LICENSE.Webview-note; see LICENSE. The same terms cover
+Tantalum as a whole. Trivalent's own patches and scripts, and Tantalum's
+Rust tools and macOS patches, are Apache-2.0
+(patches/trivalent/LICENSE and the "license" field of each crate). The
+Vanadium patches keep GrapheneOS's licence files beside them in
+patches/third_party/vanadium/.
+
+"Trivalent" and its logo are secureblue's; "Vanadium" is GrapheneOS's.
+Tantalum uses neither as its own name or logo, and is not endorsed by
+either project.

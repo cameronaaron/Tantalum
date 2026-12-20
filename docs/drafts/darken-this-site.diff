@@ -1,0 +1,298 @@
+diff --git a/chrome/app/chrome_command_ids.h b/chrome/app/chrome_command_ids.h
+--- a/chrome/app/chrome_command_ids.h
++++ b/chrome/app/chrome_command_ids.h
+@@ -89,6 +89,8 @@
+ #define IDC_TANTALUM_CAPTURE_VISIBLE_PAGE 34095
+ #define IDC_TANTALUM_COPY_DIAGNOSTICS   34096
+ #define IDC_TANTALUM_REPORT_PROBLEM     34097
++// Tantalum: turn adaptive dark mode off or on for the page's site (View menu).
++#define IDC_TANTALUM_DARKEN_SITE        34098
+ #define IDC_SEARCH                      34035
+ #define IDC_MINIMIZE_WINDOW             34046
+ #define IDC_MAXIMIZE_WINDOW             34047
+diff --git a/chrome/app/generated_resources.grd b/chrome/app/generated_resources.grd
+--- a/chrome/app/generated_resources.grd
++++ b/chrome/app/generated_resources.grd
+@@ -15103,6 +15103,9 @@
+         <message name="IDS_TANTALUM_REPORT_PROBLEM_MAC" desc="In Title Case: The Mac Help menu item that opens a new bug report on the browser's project page, with the browser and system versions filled in.">
+           Report a Problem...
+         </message>
++        <message name="IDS_TANTALUM_DARKEN_SITE_MAC" desc="In Title Case: The Mac View menu item, with a check mark, that says whether adaptive dark mode darkens the current site; choosing it turns darkening off or on for that site only.">
++          Darken This Site
++        </message>
+         <message name="IDS_TANTALUM_KEEP_WINDOW_ON_TOP_MAC" desc="In Title Case: The Mac Window menu item, with a check mark, that keeps this window above the windows of other apps.">
+           Keep Window on Top
+         </message>
+diff --git a/chrome/browser/BUILD.gn b/chrome/browser/BUILD.gn
+--- a/chrome/browser/BUILD.gn
++++ b/chrome/browser/BUILD.gn
+@@ -1007,6 +1007,7 @@
+     "chrome_browser_interface_binders_webui_parts_features.cc",
+     "chrome_browser_main.cc",
+     "chrome_content_browser_client.cc",
++    "tantalum_adaptive_dark_mode.h",
+     "chrome_content_browser_client_binder_policies.cc",
+     "chrome_content_browser_client_binder_policies.h",
+     "chrome_content_browser_client_navigation_throttles.cc",
+diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
+--- a/chrome/browser/chrome_content_browser_client.cc
++++ b/chrome/browser/chrome_content_browser_client.cc
+@@ -84,6 +84,7 @@
+ #include "chrome/browser/chrome_content_browser_client_parts.h"
+ #include "chrome/browser/content_settings/cookie_settings_factory.h"
+ #include "chrome/browser/content_settings/host_content_settings_map_factory.h"
++#include "chrome/browser/tantalum_adaptive_dark_mode.h"
+ #include "chrome/browser/contextual_tasks/contextual_tasks_ui_service.h"
+ #include "chrome/browser/contextual_tasks/contextual_tasks_ui_service_factory.h"
+ #include "chrome/browser/contextual_tasks/contextual_tasks_url_loader_factory_interceptor.h"
+@@ -4197,14 +4198,30 @@
+ // light pages are darkened by Blink's auto dark mode; pages that declare a
+ // dark color-scheme of their own keep it, because Blink only forces a scheme
+ // on pages without one. Off by default; Settings > Tantalum turns it on.
++// Declared in tantalum_adaptive_dark_mode.h, so outside this namespace.
++}  // namespace
+ BASE_FEATURE(kTantalumAdaptiveDarkMode, base::FEATURE_DISABLED_BY_DEFAULT);
++namespace {
+ 
+-bool TantalumForceDarkMode(const PrefService& prefs,
+-                           const WebPreferences& web_prefs) {
+-  return prefs.GetBoolean(prefs::kWebKitForceDarkModeEnabled) ||
+-         (base::FeatureList::IsEnabled(kTantalumAdaptiveDarkMode) &&
+-          web_prefs.preferred_color_scheme ==
+-              blink::mojom::PreferredColorScheme::kDark);
++// View > Darken This Site turns adaptive dark mode off for one site by
++// blocking AUTO_DARK_WEB_CONTENT there.
++bool TantalumForceDarkMode(Profile* profile,
++                           const WebPreferences& web_prefs,
++                           WebContents* web_contents) {
++  if (profile->GetPrefs()->GetBoolean(prefs::kWebKitForceDarkModeEnabled)) {
++    return true;
++  }
++  if (!base::FeatureList::IsEnabled(kTantalumAdaptiveDarkMode) ||
++      web_prefs.preferred_color_scheme !=
++          blink::mojom::PreferredColorScheme::kDark) {
++    return false;
++  }
++  const GURL& url = web_contents->GetLastCommittedURL();
++  return !url.is_valid() ||
++         HostContentSettingsMapFactory::GetForProfile(profile)
++                 ->GetContentSetting(
++                     url, url, ContentSettingsType::AUTO_DARK_WEB_CONTENT) !=
++             CONTENT_SETTING_BLOCK;
+ }
+ #endif  // BUILDFLAG(IS_MAC)
+ 
+@@ -5073,7 +5090,7 @@
+                               web_contents, *profile);
+ #if BUILDFLAG(IS_MAC)
+   web_prefs->force_dark_mode_enabled =
+-      TantalumForceDarkMode(*profile->GetPrefs(), *web_prefs);
++      TantalumForceDarkMode(profile, *web_prefs, web_contents);
+ #endif
+ 
+   web_prefs->root_scrollbar_theme_color =
+@@ -5222,7 +5239,7 @@
+ #if BUILDFLAG(IS_MAC)
+   // Recomputed here too, so a page darkens or lightens with the appearance.
+   const bool tantalum_force_dark =
+-      TantalumForceDarkMode(*profile->GetPrefs(), *web_prefs);
++      TantalumForceDarkMode(profile, *web_prefs, web_contents);
+   prefs_changed |= web_prefs->force_dark_mode_enabled != tantalum_force_dark;
+   web_prefs->force_dark_mode_enabled = tantalum_force_dark;
+ #endif
+diff --git a/chrome/browser/tantalum_adaptive_dark_mode.h b/chrome/browser/tantalum_adaptive_dark_mode.h
+new file mode 100644
+--- /dev/null
++++ b/chrome/browser/tantalum_adaptive_dark_mode.h
+@@ -0,0 +1,16 @@
++// Copyright 2026 The Tantalum Authors
++// Licensed under the Apache License, Version 2.0; see
++// http://www.apache.org/licenses/LICENSE-2.0
++
++#ifndef CHROME_BROWSER_TANTALUM_ADAPTIVE_DARK_MODE_H_
++#define CHROME_BROWSER_TANTALUM_ADAPTIVE_DARK_MODE_H_
++
++#include "base/feature_list.h"
++
++// Tantalum: adaptive dark mode (darken-light-sites-in-dark-mode.patch),
++// defined in chrome_content_browser_client.cc. View > Darken This Site turns
++// it off for one site by blocking ContentSettingsType::AUTO_DARK_WEB_CONTENT
++// there.
++BASE_DECLARE_FEATURE(kTantalumAdaptiveDarkMode);
++
++#endif  // CHROME_BROWSER_TANTALUM_ADAPTIVE_DARK_MODE_H_
+diff --git a/chrome/browser/ui/actions/chrome_action_id.h b/chrome/browser/ui/actions/chrome_action_id.h
+--- a/chrome/browser/ui/actions/chrome_action_id.h
++++ b/chrome/browser/ui/actions/chrome_action_id.h
+@@ -392,6 +392,7 @@
+   E(kActionTantalumCaptureVisiblePage, IDC_TANTALUM_CAPTURE_VISIBLE_PAGE) \
+   E(kActionTantalumCopyDiagnostics, IDC_TANTALUM_COPY_DIAGNOSTICS) \
+   E(kActionTantalumReportProblem, IDC_TANTALUM_REPORT_PROBLEM) \
++  E(kActionTantalumDarkenSite, IDC_TANTALUM_DARKEN_SITE) \
+   E(kActionShowTranslate, IDC_SHOW_TRANSLATE) \
+   E(kActionSendTabToSelf, IDC_SEND_TAB_TO_SELF) \
+   E(kActionQrCodeGenerator, IDC_QRCODE_GENERATOR) \
+diff --git a/chrome/browser/ui/browser_actions.cc b/chrome/browser/ui/browser_actions.cc
+--- a/chrome/browser/ui/browser_actions.cc
++++ b/chrome/browser/ui/browser_actions.cc
+@@ -473,6 +473,7 @@
+            {kActionTantalumCaptureVisiblePage, IDC_TANTALUM_CAPTURE_VISIBLE_PAGE},
+            {kActionTantalumCopyDiagnostics, IDC_TANTALUM_COPY_DIAGNOSTICS},
+            {kActionTantalumReportProblem, IDC_TANTALUM_REPORT_PROBLEM},
++           {kActionTantalumDarkenSite, IDC_TANTALUM_DARKEN_SITE},
+   };
+   for (const auto& [action_id, command_id] : kCommands) {
+     root_action_item_->AddChild(
+diff --git a/chrome/browser/ui/browser_command_controller.cc b/chrome/browser/ui/browser_command_controller.cc
+--- a/chrome/browser/ui/browser_command_controller.cc
++++ b/chrome/browser/ui/browser_command_controller.cc
+@@ -62,6 +62,7 @@
+ #include "chrome/browser/ui/actions/chrome_action_properties.h"
+ #include "chrome/browser/ui/actions/command_action_updater.h"
+ #include "chrome/browser/ui/browser_actions.h"
++#include "chrome/browser/tantalum_adaptive_dark_mode.h"
+ #include "chrome/browser/ui/browser_commands.h"
+ #include "chrome/browser/ui/browser_element_identifiers.h"
+ #include "chrome/browser/ui/browser_select_file_dialog_controller.h"
+@@ -944,6 +945,9 @@
+     case IDC_TANTALUM_REPORT_PROBLEM:
+       ReportProblem(browser_);
+       break;
++    case IDC_TANTALUM_DARKEN_SITE:
++      ToggleDarkenSite(browser_);
++      break;
+     case IDC_RESTORE_TAB:
+       RestoreTab(browser_);
+       break;
+@@ -2185,6 +2189,10 @@
+                                          true);
+   command_updater_->UpdateCommandEnabled(IDC_TANTALUM_COPY_DIAGNOSTICS, true);
+   command_updater_->UpdateCommandEnabled(IDC_TANTALUM_REPORT_PROBLEM, true);
++  // Only while adaptive dark mode is on; the item does nothing otherwise.
++  command_updater_->UpdateCommandEnabled(
++      IDC_TANTALUM_DARKEN_SITE,
++      base::FeatureList::IsEnabled(kTantalumAdaptiveDarkMode));
+   command_updater_->UpdateCommandEnabled(IDC_TAB_SCROLL_BUTTONS_TOGGLE_PIN,
+                                          supports_tabs);
+ 
+diff --git a/chrome/browser/ui/browser_commands.cc b/chrome/browser/ui/browser_commands.cc
+--- a/chrome/browser/ui/browser_commands.cc
++++ b/chrome/browser/ui/browser_commands.cc
+@@ -65,6 +65,7 @@
+ #include "chrome/browser/sessions/session_service_factory.h"
+ #include "chrome/browser/sessions/session_service_lookup.h"
+ #include "chrome/browser/sessions/tab_restore_service_factory.h"
++#include "chrome/browser/tantalum_adaptive_dark_mode.h"
+ #include "chrome/browser/sharing_hub/sharing_hub_features.h"
+ #include "chrome/browser/tab_group_sync/tab_group_sync_service_factory.h"
+ #include "chrome/browser/translate/chrome_translate_client.h"
+@@ -2131,6 +2132,52 @@
+       .WriteText(base::UTF8ToUTF16(TantalumDiagnostics()));
+ }
+ 
++namespace {
++
++// Tantalum: the active page, if it is a web page adaptive dark mode can
++// darken.
++content::WebContents* TantalumDarkenableContents(
++    BrowserWindowInterface* browser) {
++  if (!base::FeatureList::IsEnabled(kTantalumAdaptiveDarkMode)) {
++    return nullptr;
++  }
++  content::WebContents* contents =
++      browser->GetTabStripModel()->GetActiveWebContents();
++  return contents && contents->GetLastCommittedURL().SchemeIsHTTPOrHTTPS()
++             ? contents
++             : nullptr;
++}
++
++}  // namespace
++
++bool IsSiteDarkened(BrowserWindowInterface* browser) {
++  content::WebContents* contents = TantalumDarkenableContents(browser);
++  if (!contents) {
++    return false;
++  }
++  const GURL& url = contents->GetLastCommittedURL();
++  return HostContentSettingsMapFactory::GetForProfile(browser->GetProfile())
++             ->GetContentSetting(url, url,
++                                 ContentSettingsType::AUTO_DARK_WEB_CONTENT) !=
++         CONTENT_SETTING_BLOCK;
++}
++
++void ToggleDarkenSite(BrowserWindowInterface* browser) {
++  content::WebContents* contents = TantalumDarkenableContents(browser);
++  if (!contents) {
++    return;
++  }
++  // Turning darkening back on removes the exception, so the default (on)
++  // applies again.
++  HostContentSettingsMapFactory::GetForProfile(browser->GetProfile())
++      ->SetContentSettingDefaultScope(
++          contents->GetLastCommittedURL(), GURL(),
++          ContentSettingsType::AUTO_DARK_WEB_CONTENT,
++          IsSiteDarkened(browser) ? CONTENT_SETTING_BLOCK
++                                  : CONTENT_SETTING_DEFAULT);
++  contents->OnWebPreferencesChanged();
++}
++
+ void ReportProblem(BrowserWindowInterface* browser) {
+   browser->OpenGURL(
+       GURL(base::StrCat({chrome::kChromeHelpViaMenuURL, "/new?body=",
+diff --git a/chrome/browser/ui/browser_commands.h b/chrome/browser/ui/browser_commands.h
+--- a/chrome/browser/ui/browser_commands.h
++++ b/chrome/browser/ui/browser_commands.h
+@@ -253,6 +253,13 @@
+ // Tantalum: opens a new issue on Tantalum's project page in a new tab, with
+ // TantalumDiagnostics() filled in. Nothing is sent until the user submits it.
+ void ReportProblem(BrowserWindowInterface* browser);
++// Tantalum: whether adaptive dark mode darkens the active page's site: it is
++// on, the page is a web page, and View > Darken This Site was not turned off
++// there.
++bool IsSiteDarkened(BrowserWindowInterface* browser);
++// Tantalum: turns adaptive dark mode off for the active page's site, or back
++// on, and applies it to the page at once.
++void ToggleDarkenSite(BrowserWindowInterface* browser);
+ // Tantalum: reopens the tabs at `indices` in the profile at `profile_path`
+ // (its last window, or a new one) and then closes them here, so they land
+ // in Recently Closed. Pages reload in the other profile with its cookies
+diff --git a/chrome/browser/ui/cocoa/main_menu_builder.mm b/chrome/browser/ui/cocoa/main_menu_builder.mm
+--- a/chrome/browser/ui/cocoa/main_menu_builder.mm
++++ b/chrome/browser/ui/cocoa/main_menu_builder.mm
+@@ -314,6 +314,9 @@
+                   .command_id(IDC_TOGGLE_FULLSCREEN_TOOLBAR),
+               Item(IDS_CONTEXT_MENU_SHOW_FULL_URLS)
+                   .command_id(IDC_SHOW_FULL_URLS),
++              Item(IDS_TANTALUM_DARKEN_SITE_MAC)
++                  .command_id(IDC_TANTALUM_DARKEN_SITE)
++                  .remove_if(is_pwa),
+               Item(IDS_CONTEXT_MENU_SHOW_GOOGLE_LENS_SHORTCUT)
+                   .command_id(IDC_SHOW_GOOGLE_LENS_SHORTCUT),
+                Item(IDS_AI_MODE_ENTRYPOINT_CONTEXT_MENU_SHOW)
+diff --git a/chrome/browser/ui/views/frame/browser_native_widget_mac.mm b/chrome/browser/ui/views/frame/browser_native_widget_mac.mm
+--- a/chrome/browser/ui/views/frame/browser_native_widget_mac.mm
++++ b/chrome/browser/ui/views/frame/browser_native_widget_mac.mm
+@@ -514,6 +514,9 @@
+       result->new_toggle_state = browser->GetWindow()->GetZOrderLevel() ==
+                                  ui::ZOrderLevel::kFloatingWindow;
+       break;
++    case IDC_TANTALUM_DARKEN_SITE:
++      result->new_toggle_state = chrome::IsSiteDarkened(browser);
++      break;
+     case IDC_TOGGLE_FULLSCREEN_TOOLBAR: {
+       web_app::AppBrowserController* app_controller =
+           web_app::AppBrowserController::From(browser);
+diff --git a/components/content_settings/core/browser/content_settings_registry.cc b/components/content_settings/core/browser/content_settings_registry.cc
+--- a/components/content_settings/core/browser/content_settings_registry.cc
++++ b/components/content_settings/core/browser/content_settings_registry.cc
+@@ -582,7 +582,9 @@
+            /*allowlisted_primary_schemes=*/{},
+            /*valid_settings=*/{CONTENT_SETTING_ALLOW, CONTENT_SETTING_BLOCK},
+            WebsiteSettingsInfo::TOP_ORIGIN_ONLY_SCOPE,
+-           WebsiteSettingsRegistry::PLATFORM_ANDROID
++           // Tantalum: on the Mac too, for View > Darken This Site.
++           WebsiteSettingsRegistry::PLATFORM_ANDROID |
++               WebsiteSettingsRegistry::PLATFORM_MAC
+ #if BUILDFLAG(USE_BLINK)
+                | WebsiteSettingsRegistry::PLATFORM_IOS
+ #endif
