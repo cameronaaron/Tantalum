@@ -576,6 +576,13 @@ patch = "macos/trivalent/return-to-the-most-recent-tab-on-close.patch"
 description = "Tantalum: when the active tab closes, go back to the tab used most recently, instead of a tab it opened, its opener or its neighbour. A Settings > Tantalum switch."
 
 [[feature]]
+name = "TantalumMouseGestures"
+ident = "kTantalumMouseGestures"
+kind = "introduced"
+default = "disabled"
+patch = "macos/trivalent/run-commands-with-mouse-gestures.patch"
+
+[[feature]]
 name = "TantalumMiddleClickAutoscroll"
 ident = "kTantalumMiddleClickAutoscroll"
 kind = "introduced"

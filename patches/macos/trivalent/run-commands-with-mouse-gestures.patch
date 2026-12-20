@@ -1,0 +1,416 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+
+Add mouse gestures, off by default (Settings > Tantalum). Hold the right
+button over a page and drag: left goes back, right goes forward, up then
+down reloads, down opens a new tab, and down then right closes the tab.
+The command runs when the button comes up.
+
+While gestures are on, the page's menu opens when the right button comes
+up instead of when it goes down, so a drag can turn into a gesture first.
+A drag that makes no known gesture opens nothing. Control-click has no
+drag and still opens the menu on press.
+
+The gesture is read from the tab's main frame. A drag that starts over a
+frame from another site goes to that frame and opens its menu as usual.
+---
+diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
+index 1d446fbfbb..4ede0df2c1 100644
+--- a/chrome/browser/chrome_content_browser_client.cc
++++ b/chrome/browser/chrome_content_browser_client.cc
+@@ -219,6 +219,7 @@
+ #include "chrome/browser/ui/startup/google_chrome_scheme_util.h"
+ #include "chrome/browser/ui/startup/url_util.h"
+ #include "chrome/browser/ui/tab_contents/chrome_web_contents_view_delegate.h"
++#include "chrome/browser/ui/tabs/tantalum_mouse_gestures.h"
+ #include "chrome/browser/ui/ui_features.h"
+ #include "chrome/browser/ui/webid/identity_dialog_controller.h"
+ #include "chrome/browser/ui/webui/chrome_web_ui_controller_factory.h"
+@@ -4756,6 +4757,14 @@ void ChromeContentBrowserClient::OverrideWebPreferences(
+   Profile* profile = GetProfileForWebPreferences(web_contents);
+   PrefService* prefs = profile->GetPrefs();
+ 
++#if BUILDFLAG(IS_MAC)
++  // Tantalum: a right-button drag may be a mouse gesture, so the page's
++  // menu waits for the button to come up.
++  if (base::FeatureList::IsEnabled(tantalum::kTantalumMouseGestures)) {
++    web_prefs->context_menu_on_mouse_up = true;
++  }
++#endif
++
+ // Fill font preferences. These are not registered on Android unless we're built
+ // with extensions (the chrome.fontSettings API can change these).
+ // - http://crbug.com/40337093, http://crbug.com/41304476.
+diff --git a/chrome/browser/ui/tabs/BUILD.gn b/chrome/browser/ui/tabs/BUILD.gn
+index ef685bab09..261aef2bb9 100644
+--- a/chrome/browser/ui/tabs/BUILD.gn
++++ b/chrome/browser/ui/tabs/BUILD.gn
+@@ -526,6 +526,9 @@ if (!is_android) {
+       "tab_metrics_provider.cc",
+       "tab_style.cc",
+       "tab_utils.cc",
++      "tantalum_gesture_strokes.h",
++      "tantalum_mouse_gestures.cc",
++      "tantalum_mouse_gestures.h",
+       "vertical_tab_iph_controller.cc",
+       "vertical_tab_strip_metrics.cc",
+       "vertical_tab_strip_state_controller.cc",
+diff --git a/chrome/browser/ui/tabs/tab_features.cc b/chrome/browser/ui/tabs/tab_features.cc
+index aaef65951a..cf683b2746 100644
+--- a/chrome/browser/ui/tabs/tab_features.cc
++++ b/chrome/browser/ui/tabs/tab_features.cc
+@@ -177,6 +177,7 @@
+ #include "chrome/browser/ui/tabs/tab_model.h"
+ #include "chrome/browser/ui/tabs/tab_strip_model.h"
+ #include "chrome/browser/ui/tabs/tab_strip_model_delegate.h"
++#include "chrome/browser/ui/tabs/tantalum_mouse_gestures.h"
+ #include "chrome/browser/ui/thumbnails/thumbnail_tab_helper.h"
+ #include "chrome/browser/ui/toolbar/pinned_toolbar/pinned_toolbar_actions_model.h"
+ #include "chrome/browser/ui/toolbar/pinned_toolbar/pinned_translate_action_listener.h"
+@@ -438,6 +439,10 @@ void TabFeatures::Init(TabInterface& tab, Profile* profile) {
+ 
+   zoom::ZoomController::CreateForWebContents(tab.GetContents());
+ 
++  if (base::FeatureList::IsEnabled(tantalum::kTantalumMouseGestures)) {
++    tantalum::MouseGestures::CreateForWebContents(tab.GetContents());
++  }
++
+   infobars::ContentInfoBarManager::CreateForWebContents(tab.GetContents());
+ 
+   autofill::AutofillClientProvider& autofill_client_provider =
+@@ -1528,6 +1533,10 @@ void TabFeatures::WillDiscardContents(tabs::TabInterface* tab,
+ 
+   zoom::ZoomController::CreateForWebContents(new_contents);
+ 
++  if (base::FeatureList::IsEnabled(tantalum::kTantalumMouseGestures)) {
++    tantalum::MouseGestures::CreateForWebContents(new_contents);
++  }
++
+   infobars::ContentInfoBarManager::CreateForWebContents(new_contents);
+ 
+   autofill::AutofillClientProvider& autofill_client_provider =
+diff --git a/chrome/browser/ui/tabs/tantalum_gesture_strokes.h b/chrome/browser/ui/tabs/tantalum_gesture_strokes.h
+new file mode 100644
+index 0000000000..bc3bff552a
+--- /dev/null
++++ b/chrome/browser/ui/tabs/tantalum_gesture_strokes.h
+@@ -0,0 +1,86 @@
++// Copyright 2026 The Tantalum Authors
++// Licensed under the Apache License, Version 2.0; see
++// http://www.apache.org/licenses/LICENSE-2.0
++
++// Tantalum: reads a right-button drag as a short list of strokes (left,
++// right, up, down) and names the gesture they make. Only the standard
++// library is used, so the same file compiles in Tantalum's `cargo test`.
++
++#ifndef CHROME_BROWSER_UI_TABS_TANTALUM_GESTURE_STROKES_H_
++#define CHROME_BROWSER_UI_TABS_TANTALUM_GESTURE_STROKES_H_
++
++#include <cmath>
++#include <string>
++#include <string_view>
++
++namespace tantalum::gestures {
++
++// How far the pointer must travel, in points, to count as a stroke.
++inline constexpr float kStrokeLength = 30;
++
++enum class Gesture { kNone, kBack, kForward, kReload, kCloseTab, kNewTab };
++
++// The gesture a stroke list makes: L back, R forward, U then D reload,
++// D then R close tab, D new tab. Anything else is no gesture.
++inline Gesture GestureFor(std::string_view strokes) {
++  if (strokes == "L") {
++    return Gesture::kBack;
++  }
++  if (strokes == "R") {
++    return Gesture::kForward;
++  }
++  if (strokes == "UD") {
++    return Gesture::kReload;
++  }
++  if (strokes == "DR") {
++    return Gesture::kCloseTab;
++  }
++  if (strokes == "D") {
++    return Gesture::kNewTab;
++  }
++  return Gesture::kNone;
++}
++
++// Follows one drag. Screen y grows downward.
++class StrokeTracker {
++ public:
++  void Start(float x, float y) {
++    x_ = x;
++    y_ = y;
++    strokes_.clear();
++  }
++
++  // Adds a stroke once the pointer has moved kStrokeLength from where the
++  // last one ended; a repeat of the last direction extends it.
++  void Move(float x, float y) {
++    const float dx = x - x_;
++    const float dy = y - y_;
++    if (std::fabs(dx) < kStrokeLength && std::fabs(dy) < kStrokeLength) {
++      return;
++    }
++    const char direction = std::fabs(dx) >= std::fabs(dy)
++                               ? (dx < 0 ? 'L' : 'R')
++                               : (dy < 0 ? 'U' : 'D');
++    if (strokes_.empty() || strokes_.back() != direction) {
++      strokes_.push_back(direction);
++    }
++    x_ = x;
++    y_ = y;
++  }
++
++  // True once the pointer has made any stroke: the drag was not a click.
++  bool Moved() const { return !strokes_.empty(); }
++
++  Gesture Result() const { return GestureFor(strokes_); }
++
++  const std::string& strokes() const { return strokes_; }
++
++ private:
++  float x_ = 0;
++  float y_ = 0;
++  std::string strokes_;
++};
++
++}  // namespace tantalum::gestures
++
++#endif  // CHROME_BROWSER_UI_TABS_TANTALUM_GESTURE_STROKES_H_
+diff --git a/chrome/browser/ui/tabs/tantalum_mouse_gestures.cc b/chrome/browser/ui/tabs/tantalum_mouse_gestures.cc
+new file mode 100644
+index 0000000000..8f34a1fcac
+--- /dev/null
++++ b/chrome/browser/ui/tabs/tantalum_mouse_gestures.cc
+@@ -0,0 +1,136 @@
++// Copyright 2026 The Tantalum Authors
++// Licensed under the Apache License, Version 2.0; see
++// http://www.apache.org/licenses/LICENSE-2.0
++
++#include "chrome/browser/ui/tabs/tantalum_mouse_gestures.h"
++
++#include "base/functional/bind.h"
++#include "base/location.h"
++#include "base/task/sequenced_task_runner.h"
++#include "chrome/app/chrome_command_ids.h"
++#include "chrome/browser/ui/browser_commands.h"
++#include "components/tabs/public/tab_interface.h"
++#include "content/public/browser/render_frame_host.h"
++#include "content/public/browser/web_contents.h"
++#include "third_party/blink/public/common/input/web_mouse_event.h"
++
++namespace tantalum {
++
++BASE_FEATURE(kTantalumMouseGestures, base::FEATURE_DISABLED_BY_DEFAULT);
++
++namespace {
++
++int CommandFor(gestures::Gesture gesture) {
++  switch (gesture) {
++    case gestures::Gesture::kBack:
++      return IDC_BACK;
++    case gestures::Gesture::kForward:
++      return IDC_FORWARD;
++    case gestures::Gesture::kReload:
++      return IDC_RELOAD;
++    case gestures::Gesture::kCloseTab:
++      return IDC_CLOSE_TAB;
++    case gestures::Gesture::kNewTab:
++      return IDC_NEW_TAB;
++    case gestures::Gesture::kNone:
++      return 0;
++  }
++  return 0;
++}
++
++// Runs after the mouse event returns: closing the tab inside the event
++// would destroy the widget that is delivering it.
++void RunCommand(base::WeakPtr<content::WebContents> contents, int command) {
++  if (!contents) {
++    return;
++  }
++  tabs::TabInterface* tab = tabs::TabInterface::MaybeGetFromContents(
++      contents.get());
++  if (!tab || !tab->IsActivated() || !tab->GetBrowserWindowInterface()) {
++    return;
++  }
++  chrome::ExecuteCommand(tab->GetBrowserWindowInterface(), command);
++}
++
++}  // namespace
++
++MouseGestures::MouseGestures(content::WebContents* web_contents)
++    : content::WebContentsObserver(web_contents),
++      content::WebContentsUserData<MouseGestures>(*web_contents) {
++  callback_ = base::BindRepeating(&MouseGestures::OnMouseEvent,
++                                  base::Unretained(this));
++  web_contents->GetPrimaryMainFrame()->GetRenderWidgetHost()
++      ->AddMouseEventCallback(callback_);
++}
++
++MouseGestures::~MouseGestures() {
++  if (web_contents()) {
++    Detach();
++  }
++}
++
++void MouseGestures::RenderFrameHostChanged(content::RenderFrameHost* old_host,
++                                           content::RenderFrameHost* new_host) {
++  if (new_host != web_contents()->GetPrimaryMainFrame() || !old_host) {
++    return;
++  }
++  old_host->GetRenderWidgetHost()->RemoveMouseEventCallback(callback_);
++  new_host->GetRenderWidgetHost()->AddMouseEventCallback(callback_);
++  tracking_ = false;
++}
++
++void MouseGestures::WebContentsDestroyed() {
++  Detach();
++  Observe(nullptr);
++}
++
++void MouseGestures::Detach() {
++  web_contents()->GetPrimaryMainFrame()->GetRenderWidgetHost()
++      ->RemoveMouseEventCallback(callback_);
++}
++
++bool MouseGestures::OnMouseEvent(const blink::WebMouseEvent& event) {
++  using Button = blink::WebPointerProperties::Button;
++  const gfx::PointF point = event.PositionInScreen();
++  switch (event.GetType()) {
++    case blink::WebInputEvent::Type::kMouseDown:
++      tracking_ = event.button == Button::kRight;
++      if (tracking_) {
++        tracker_.Start(point.x(), point.y());
++      }
++      return false;
++    case blink::WebInputEvent::Type::kMouseMove:
++      if (tracking_) {
++        if (event.GetModifiers() & blink::WebInputEvent::kRightButtonDown) {
++          tracker_.Move(point.x(), point.y());
++        } else {
++          tracking_ = false;
++        }
++      }
++      return false;
++    case blink::WebInputEvent::Type::kMouseUp: {
++      if (!tracking_ || event.button != Button::kRight) {
++        return false;
++      }
++      tracking_ = false;
++      if (!tracker_.Moved()) {
++        return false;  // A plain right click: the page's menu opens.
++      }
++      if (int command = CommandFor(tracker_.Result())) {
++        base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
++            FROM_HERE,
++            base::BindOnce(&RunCommand, web_contents()->GetWeakPtr(),
++                           command));
++      }
++      // A drag is never a menu, gesture or not. Blink already recovers from
++      // a press without a release, as when a menu takes the release.
++      return true;
++    }
++    default:
++      return false;
++  }
++}
++
++WEB_CONTENTS_USER_DATA_KEY_IMPL(MouseGestures);
++
++}  // namespace tantalum
+diff --git a/chrome/browser/ui/tabs/tantalum_mouse_gestures.h b/chrome/browser/ui/tabs/tantalum_mouse_gestures.h
+new file mode 100644
+index 0000000000..2507832eb3
+--- /dev/null
++++ b/chrome/browser/ui/tabs/tantalum_mouse_gestures.h
+@@ -0,0 +1,57 @@
++// Copyright 2026 The Tantalum Authors
++// Licensed under the Apache License, Version 2.0; see
++// http://www.apache.org/licenses/LICENSE-2.0
++
++// Tantalum: mouse gestures. Holding the right button and dragging over a
++// page runs a browser command when the button comes up, in place of the
++// page's menu. The page's menu opens on button-up while this is on.
++
++#ifndef CHROME_BROWSER_UI_TABS_TANTALUM_MOUSE_GESTURES_H_
++#define CHROME_BROWSER_UI_TABS_TANTALUM_MOUSE_GESTURES_H_
++
++#include "base/feature_list.h"
++#include "chrome/browser/ui/tabs/tantalum_gesture_strokes.h"
++#include "content/public/browser/render_widget_host.h"
++#include "content/public/browser/web_contents_observer.h"
++#include "content/public/browser/web_contents_user_data.h"
++
++namespace blink {
++class WebMouseEvent;
++}
++
++namespace tantalum {
++
++BASE_DECLARE_FEATURE(kTantalumMouseGestures);
++
++// Watches the mouse on a tab's main frame. Drags that start over a
++// cross-site frame go to that frame's own widget and are not seen.
++class MouseGestures : public content::WebContentsObserver,
++                      public content::WebContentsUserData<MouseGestures> {
++ public:
++  MouseGestures(const MouseGestures&) = delete;
++  MouseGestures& operator=(const MouseGestures&) = delete;
++  ~MouseGestures() override;
++
++ private:
++  friend class content::WebContentsUserData<MouseGestures>;
++  explicit MouseGestures(content::WebContents* web_contents);
++
++  // content::WebContentsObserver:
++  void RenderFrameHostChanged(content::RenderFrameHost* old_host,
++                              content::RenderFrameHost* new_host) override;
++  void WebContentsDestroyed() override;
++
++  void Detach();
++  // Returns true to keep the event from the page.
++  bool OnMouseEvent(const blink::WebMouseEvent& event);
++
++  content::RenderWidgetHost::MouseEventCallback callback_;
++  bool tracking_ = false;
++  gestures::StrokeTracker tracker_;
++
++  WEB_CONTENTS_USER_DATA_KEY_DECL();
++};
++
++}  // namespace tantalum
++
++#endif  // CHROME_BROWSER_UI_TABS_TANTALUM_MOUSE_GESTURES_H_
+diff --git a/third_party/blink/renderer/core/frame/web_frame_widget_impl.cc b/third_party/blink/renderer/core/frame/web_frame_widget_impl.cc
+index 61e0a27104..b78dbd41fc 100644
+--- a/third_party/blink/renderer/core/frame/web_frame_widget_impl.cc
++++ b/third_party/blink/renderer/core/frame/web_frame_widget_impl.cc
+@@ -1240,6 +1240,14 @@ void WebFrameWidgetImpl::HandleMouseDown(LocalFrame& local_root,
+     }
+ #endif
+   }
++#if BUILDFLAG(IS_MAC)
++  // Tantalum: with mouse gestures on, the right-button menu waits for the
++  // release, but Control-click is no drag and still opens it on press.
++  else if (event.button == WebMouseEvent::Button::kLeft &&
++           event.GetModifiers() & WebMouseEvent::kControlKey) {
++    MouseContextMenu(event);
++  }
++#endif
+ }
+ 
+ void WebFrameWidgetImpl::HandleMouseLeave(LocalFrame& local_root,

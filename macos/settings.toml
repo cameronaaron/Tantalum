@@ -196,3 +196,9 @@ name = "TantalumMiddleClickAutoscroll"
 section = "browsing"
 label = "Scroll pages by clicking the scroll wheel"
 summary = "Click the wheel on an empty part of a page, then point above or below that spot: the page scrolls that way, faster the further you point, until your next click. Clicking a link with the wheel still opens it in a new tab."
+
+[[feature]]
+name = "TantalumMouseGestures"
+section = "browsing"
+label = "Mouse gestures"
+summary = "Hold the right button over a page and drag: left goes back, right goes forward, up then down reloads, down opens a new tab, down then right closes the tab. While this is on, the page's menu opens when you let go of the button."
