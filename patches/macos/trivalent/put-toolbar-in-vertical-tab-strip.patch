@@ -32,7 +32,10 @@ the window controls on the toolbar's height, counts the first row only.
 The first row holds back, forward, reload, the profile button and the
 menu. At Chromium's default sidebar width (240) only four fit beside the
 window controls, so forward went behind an overflow chevron; the default
-is 280. A sidebar the user narrows still overflows as before.
+is 280. Chromium saves the width with every window, so a profile from an
+older build has 240 stored; 240 was also the resize snap point, so a
+stored 240 reads as the new default. A sidebar the user narrows further
+still overflows as before.
 
 It applies only with the strip expanded, outside fullscreen and while
 the toolbar is visible; otherwise the toolbar is laid out above the page
@@ -573,6 +576,26 @@ index be29078..6a2ea95 100644
    // A chevron button that indicates some toolbar elements have overflowed
    // due to small toolbar view width. Visibility controlled by
    // `toolbar_controller_`.
+diff --git a/chrome/browser/ui/tabs/vertical_tab_strip_state_controller_impl.cc b/chrome/browser/ui/tabs/vertical_tab_strip_state_controller_impl.cc
+index 4eb92203f6..05f1e8d1a0 100644
+--- a/chrome/browser/ui/tabs/vertical_tab_strip_state_controller_impl.cc
++++ b/chrome/browser/ui/tabs/vertical_tab_strip_state_controller_impl.cc
+@@ -78,7 +78,14 @@ VerticalTabStripStateControllerImpl::VerticalTabStripStateControllerImpl(
+     SetCollapsed(restored_state_collapsed.value());
+   }
+   if (restored_state_uncollapsed_width.has_value()) {
+-    SetUncollapsedWidth(restored_state_uncollapsed_width.value());
++    // Tantalum: 240 was Chromium's default and its resize snap point, so a
++    // saved 240 means "the default"; it now reads as Tantalum's wider one.
++    constexpr int kChromiumDefaultUncollapsedWidth = 240;
++    int width = restored_state_uncollapsed_width.value();
++    if (width == kChromiumDefaultUncollapsedWidth) {
++      width = kVerticalTabStripDefaultUncollapsedWidth;
++    }
++    SetUncollapsedWidth(width);
+   }
+ 
+   UpdateCollapseActionItem();
 diff --git a/chrome/browser/ui/tabs/vertical_tab_strip_state.h b/chrome/browser/ui/tabs/vertical_tab_strip_state.h
 index 1cc98a4df8..7a1bc58dc6 100644
 --- a/chrome/browser/ui/tabs/vertical_tab_strip_state.h

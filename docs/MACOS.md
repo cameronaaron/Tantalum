@@ -744,7 +744,9 @@ patches.
 fresh profile through Chromium's UI DevTools (`--enable-ui-devtools`), in
 a window opened by a background reopen, and fails if forward or the menu
 is missing or anything sits behind the overflow chevron. At Chromium's
-240-point default only four buttons fit beside the window controls.
+240-point default only four buttons fit beside the window controls. It runs
+again on a profile that saved 240, as every profile from builds 1 and 2
+did.
 `node macos/tests/new_tab_clock.mjs` checks that a new tab shows the
 current time and date and loads nothing from the network.
 
