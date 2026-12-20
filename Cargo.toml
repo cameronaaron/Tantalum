@@ -8,7 +8,7 @@
 # docs/MACOS.md.
 [workspace]
 resolver = "3"
-members = ["crates/branding", "crates/build", "crates/import", "crates/launcher", "crates/macos", "crates/patchset"]
+members = ["crates/branding", "crates/build", "crates/control", "crates/import", "crates/launcher", "crates/macos", "crates/patchset"]
 
 [workspace.package]
 version = "0.1.0"

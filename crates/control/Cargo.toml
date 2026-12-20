@@ -1,0 +1,29 @@
+[package]
+name = "tantalum-control"
+description = "Tantalum Control: a GPUI app for Tantalum's hardening settings"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "tantalum-control"
+path = "src/main.rs"
+
+[dependencies]
+tantalum-import = { path = "../import" }
+tantalum-launcher = { path = "../launcher" }
+tantalum-patchset = { path = "../patchset" }
+
+# The window is macOS-only: this is the macOS port's control app. Elsewhere the
+# binary is a stub, so the workspace still builds and lints on Linux CI.
+[target.'cfg(target_os = "macos")'.dependencies]
+gpui = "0.3"
+gpui_platform = { version = "0.3", features = ["runtime_shaders", "font-kit"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true
