@@ -1,0 +1,198 @@
+# How Tantalum's Settings page presents each feature a user may switch.
+#
+# Every feature the catalog (features.toml) marks `introduced` must appear
+# here exactly once, either with a section, label and summary, or with
+# `hidden` and the reason it is not offered. crates/launcher/src/labels.rs
+# enforces that, so a new feature cannot reach users unlabelled.
+#
+# Sections: "privacy", "security", "browsing", "tabs", "look".
+# Write labels as a switch reads when on; summaries in one or two plain
+# sentences, saying what changes for the person, not how.
+
+[[feature]]
+name = "ShowPunycodeDomains"
+section = "security"
+label = "Show lookalike addresses in their raw form"
+summary = "International addresses appear as xn--… so a fake like аpple.com can't pass for the real site. Addresses in other alphabets become harder to read."
+
+[[feature]]
+name = "PdfJavaScript"
+section = "security"
+label = "Let PDF files run scripts"
+summary = "Scripts inside PDFs are rarely needed and often abused. Some forms in PDFs need them."
+
+[[feature]]
+name = "JITMitigation"
+hidden = "Does nothing without extra parameters. Settings › Privacy and security › Site settings › JavaScript optimization turns the optimiser off per site."
+
+[[feature]]
+name = "ClientHintsLowEntropyOnly"
+section = "privacy"
+label = "Tell sites only the basics about your device"
+summary = "Sites learn your browser and platform but not its exact version, model or architecture. A few sites use those details to pick downloads."
+
+[[feature]]
+name = "ClientHintsFromReducedUA"
+hidden = "Technical detail of the reduced user agent; on by default and best left so."
+
+[[feature]]
+name = "DisableCrossOriginReferrers"
+section = "privacy"
+label = "Don't tell other sites where you came from"
+summary = "Following a link to another site sends no referring address at all. A few sites check it and may refuse to load."
+
+[[feature]]
+name = "CapReferrerToOriginOnCrossOrigin"
+section = "privacy"
+label = "Tell other sites only which site you came from"
+summary = "Following a link to another site sends the site's address, never the page you were reading."
+
+[[feature]]
+name = "MiddleClickCopyPaste"
+hidden = "Linux only: macOS has no middle-click paste, and Tantalum leaves it out on Mac."
+
+[[feature]]
+name = "HideProfileIcon"
+section = "look"
+label = "Hide the profile button"
+summary = "Removes the profile picture from the toolbar."
+
+[[feature]]
+name = "TantalumLocalCalculator"
+section = "browsing"
+label = "Answer sums in the address bar"
+summary = "Type 2+2*3 and see the answer as you type. It's worked out on your Mac; nothing is sent anywhere."
+
+[[feature]]
+name = "Handoff"
+section = "privacy"
+label = "Hand off pages to your other Apple devices"
+summary = "Your iPhone or iPad can open the page you're on. macOS then keeps a record of every page you visit."
+
+[[feature]]
+name = "TantalumGroupTabsOnContact"
+section = "tabs"
+label = "Group tabs by dropping one onto another"
+summary = "Drag a tab onto the middle of another in the sidebar to put both in a group."
+
+[[feature]]
+name = "TantalumPopupsAsTabs"
+section = "tabs"
+label = "Open pop-ups as tabs"
+summary = "A pop-up window a site opens, once you've allowed that site's pop-ups, appears as a tab next to the page instead. Sign-in pop-ups still work and close themselves when done."
+
+[[feature]]
+name = "TantalumReturnToRecentTab"
+section = "tabs"
+label = "Go back to your last tab when you close one"
+summary = "Closing the tab you're on shows the tab you used just before it. Off, Tantalum picks the way Chromium does: a tab it opened, the tab that opened it, or the tab next to it."
+
+[[feature]]
+name = "TantalumOptionShiftClickSplitView"
+section = "tabs"
+label = "Option-Shift-click a link to open it beside the page"
+summary = "The link opens in split view next to the page you're on. Off, Option-Shift-click opens a new window, like Shift-click. Command-Option-click always opens a split."
+
+[[feature]]
+name = "TantalumSplitTabsOnContact"
+section = "tabs"
+label = "Split tabs you drop onto each other instead of grouping them"
+summary = "Holding a tab over another in the sidebar and letting go opens the two side by side. Drop on the right half of the row to put the dragged tab on the right."
+
+[[feature]]
+name = "TantalumUndoReopensClosedTab"
+section = "tabs"
+label = "Command-Z brings back a closed tab when you're not typing"
+summary = "On a page, with no text field selected, Command-Z reopens the tab you closed last, like Shift-Command-T. While you type, Command-Z undoes your typing as usual."
+
+[[feature]]
+name = "TantalumNewTabRowOnTop"
+section = "tabs"
+label = "Put the New Tab row above your tabs"
+summary = "The sidebar's New Tab row sits at the top of your tabs instead of below them. Takes effect in new windows."
+
+[[feature]]
+name = "TantalumKeepRestoredTabsUnloaded"
+section = "tabs"
+label = "Load reopened tabs only when you go to them"
+summary = "When Tantalum reopens your tabs, only the tab in front loads; each of the others loads when you switch to it. Off, the others load in the background a few at a time."
+
+[[feature]]
+name = "TantalumAutoCleanUpTabs"
+section = "tabs"
+label = "Close tabs you haven't used in 12 hours"
+summary = "Every ten minutes, runs Clean Up Tabs for you. The tab you're on, pinned tabs and tabs playing sound or sharing your screen stay. Closed tabs are in History > Recently Closed."
+
+[[feature]]
+name = "TantalumAutoGroupTabsBySite"
+section = "tabs"
+label = "Group tabs from the same site"
+summary = "Puts two or more loose tabs from one site into a group named for the site, and adds later tabs from that site to it. Pinned tabs and split views stay put, and a tab already in a group is never moved out of it."
+
+[[feature]]
+name = "TantalumFreezeOlderTabs"
+section = "tabs"
+label = "Freeze tabs you haven't used lately"
+summary = "Keeps your five most recent tabs running and pauses the rest, waking them briefly each minute. Tabs playing sound or sharing your screen keep running."
+
+[[feature]]
+name = "NetworkServiceUnsandboxedFallback"
+hidden = "Weakens the sandbox after a crash. Only a system administrator should turn this on, through the system configuration."
+
+[[feature]]
+name = "TantalumToolbarInSidebar"
+section = "look"
+label = "Address bar in the sidebar"
+summary = "Back, forward and the address bar sit at the top of the sidebar, and pages run to the top of the window."
+
+[[feature]]
+name = "TantalumSwipeBetweenProfiles"
+section = "tabs"
+label = "Swipe the sidebar to switch profiles"
+summary = "Swipe sideways with two fingers on the sidebar to bring your next or previous profile forward."
+
+[[feature]]
+name = "TantalumSwipeBetweenTabs"
+section = "tabs"
+label = "Swipe the sidebar to switch tabs"
+summary = "Swipe sideways with two fingers on the sidebar to move to the next or previous tab. Takes the swipe from profile switching."
+
+[[feature]]
+name = "WidevineComponentUpdates"
+section = "browsing"
+label = "Play protected video and music"
+summary = "Downloads Widevine, Google's copy-protection module, which paid video and music sites need. It comes from Google's servers."
+
+[[feature]]
+name = "TantalumBlockAutoplay"
+section = "browsing"
+label = "Never let sites start sound on their own"
+summary = "Video and audio with sound wait until you click or press a key on them, on every site. Off, a site may start sound once you've clicked anywhere on it, or straight away on sites where you often play media. Muted video still plays."
+
+[[feature]]
+name = "TantalumOnDeviceTranslation"
+section = "browsing"
+label = "Translate pages on this Mac"
+summary = "Downloads Google's translation engine and each language pack the first time you need it, through GrapheneOS's servers. Pages are translated on your Mac and their text is never sent anywhere, and Tantalum never checks in the background which languages you have. Packs don't update by themselves: turn this off and on to get fresh ones. Turning it off deletes the engine and the packs."
+
+[[feature]]
+name = "VanadiumComponentServers"
+section = "privacy"
+label = "Get security updates through GrapheneOS"
+summary = "Lists of revoked certificates and other security data come through GrapheneOS's servers, so Google doesn't see your address when Tantalum checks for them."
+
+[[feature]]
+name = "OptimizationGuideModelDownloading"
+hidden = "Downloads AI models from Google. Tantalum keeps AI features off."
+
+[[feature]]
+name = "TantalumAdaptiveDarkMode"
+section = "look"
+label = "Darken light websites in dark mode"
+summary = "While Tantalum is dark, pages without a dark design of their own are shown dark too. Sites that have their own dark look keep it."
+
+[[feature]]
+name = "TantalumMiddleClickAutoscroll"
+section = "browsing"
+label = "Scroll pages by clicking the scroll wheel"
+summary = "Click the wheel on an empty part of a page, then point above or below that spot: the page scrolls that way, faster the further you point, until your next click. Clicking a link with the wheel still opens it in a new tab."

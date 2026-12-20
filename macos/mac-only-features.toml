@@ -1,0 +1,183 @@
+# Features upstream turns on by default for macOS but not for Linux, and what
+# the macOS build does about each. Trivalent's patches were written for Linux,
+# so none of them was ever in their way.
+#
+# `tantalum-build mac-features` finds them in the checkout and fails while a
+# found feature is missing here, a listed one is no longer found, or an "off"
+# one is not turned off by a patch under patches/macos/ (per
+# macos/features.toml). Run it after every move to a new Chromium version.
+#
+#   decision = "off"   a macOS patch turns it off
+#   decision = "keep"  left as upstream ships it on macOS
+#
+# Reviewed against Chromium 159.0.8154.112 on 2026-12-18.
+
+[[feature]]
+name = "Glic"
+decision = "off"
+reason = "Gemini in Chrome. Only Trivalent's Gemini policy default kept it off on a Mac; upstream ships it off on Linux. disable-gemini-in-chrome-by-default.patch."
+
+[[feature]]
+name = "GlicWarming"
+decision = "off"
+reason = "Loads Gemini in Chrome in the background before it is opened. disable-gemini-in-chrome-by-default.patch."
+
+[[feature]]
+name = "SkillsEnabled"
+decision = "off"
+reason = "Gemini skills, which sign in to Google's skills service. disable-gemini-in-chrome-by-default.patch."
+
+[[feature]]
+name = "GlicLiveMode"
+decision = "keep"
+reason = "A mode inside Gemini in Chrome; it does nothing while Glic is off, which the Glic entry ensures."
+
+[[feature]]
+name = "GlicOSIconVariant"
+decision = "keep"
+reason = "Only changes Glic's icon; does nothing while Glic is off."
+
+[[feature]]
+name = "AudioServiceSandbox"
+decision = "keep"
+reason = "Runs the audio service in its own sandboxed process: a protection."
+
+[[feature]]
+name = "DeviceBoundSessionsForRestrictedSites"
+decision = "keep"
+reason = "Device Bound Session Credentials: binds a site's session cookies to a key that cannot leave the device, so stolen cookies stop working. A protection."
+
+[[feature]]
+name = "EnableChromeRefreshTokenBinding"
+decision = "keep"
+reason = "Binds a Google account's refresh token to a device key; only used when signed in to Google. A protection."
+
+[[feature]]
+name = "EnableOAuthMultiloginStandardCookiesBinding"
+decision = "keep"
+reason = "Binds Google account cookies to a device key; only used when signed in to Google. A protection."
+
+[[feature]]
+name = "EnableOAuthMultiloginStandardCookiesBindingForSecondaryPartitions"
+decision = "keep"
+reason = "As EnableOAuthMultiloginStandardCookiesBinding, for partitioned cookies. A protection."
+
+[[feature]]
+name = "UseUnexportableKeyServiceInBrowserProcess"
+decision = "keep"
+reason = "Creates the device-bound keys above in the browser process, backed by the Secure Enclave. Supports a protection."
+
+[[feature]]
+name = "UnexportableKeyDeletion"
+decision = "keep"
+reason = "Deletes device-bound keys that are no longer used, so they do not pile up in the Secure Enclave."
+
+[[feature]]
+name = "ClearUndecryptablePasswords"
+decision = "keep"
+reason = "Removes saved passwords the Keychain key can no longer decrypt; housekeeping for Chromium's password store on macOS."
+
+[[feature]]
+name = "OSCryptAsyncAvailabilityInfoBar"
+decision = "keep"
+reason = "Tells the user when the Keychain key for saved data is unavailable. Interface only."
+
+[[feature]]
+name = "SecurePaymentConfirmation"
+decision = "keep"
+reason = "A web API that confirms a payment with a platform authenticator. Web-exposed and off on Linux upstream; it only acts when a site asks and the user confirms. Reconsider if it is found to add fingerprinting surface."
+
+[[feature]]
+name = "MediaDevicesSystemMonitorCache"
+decision = "keep"
+reason = "Caches the list of cameras and microphones in the browser process; performance only, nothing new is exposed to pages."
+
+[[feature]]
+name = "PlatformAudioEncoder"
+decision = "keep"
+reason = "Encodes audio for WebCodecs and MediaRecorder with macOS's AudioToolbox instead of bundled code; same web API either way."
+
+[[feature]]
+name = "UseSequencedTaskRunnerForMojoVEAProvider"
+decision = "keep"
+reason = "Threading inside the hardware video encoder's IPC; no behaviour pages can see."
+
+[[feature]]
+name = "SkiaGraphite"
+decision = "keep"
+reason = "Skia's Graphite renderer on Metal, which upstream ships on macOS; the graphics path the Mac build is tested with."
+
+[[feature]]
+name = "CanvasResourceIsWebGPUCompatible"
+decision = "keep"
+reason = "Allocates canvas memory so WebGPU can share it without a copy; graphics performance only."
+
+[[feature]]
+name = "OneCopyCanvasCapture"
+decision = "keep"
+reason = "Captures a canvas to a video stream with one copy instead of two; performance only."
+
+[[feature]]
+name = "WebRtcThermalResource"
+decision = "keep"
+reason = "Lowers WebRTC video quality when the Mac runs hot; the thermal state is not given to pages."
+
+[[feature]]
+name = "UiCompositorScrollWithLayers"
+decision = "keep"
+reason = "Scrolls browser interface views with compositor layers; interface performance only."
+
+[[feature]]
+name = "AutofillEnableFpanRiskBasedAuthentication"
+decision = "keep"
+reason = "Starts retrieving a card saved in a Google account with Google's risk check. Needs Google sign-in with payments and autofill server communication, which Trivalent turns off (Vanadium 0096), so it has nothing to act on."
+
+[[feature]]
+name = "RestartToGainAccessToKeychain"
+decision = "keep"
+reason = "Offers a restart when the Keychain key for saved data could not be read. Interface only."
+
+[[feature]]
+name = "CollectWebGPUSupportMetrics"
+decision = "keep"
+reason = "Records WebGPU support in local histograms. Trivalent never uploads metrics, so they stay on the device."
+
+[[feature]]
+name = "PartitionAllocLargeEmptySlotSpanRing"
+decision = "keep"
+reason = "Keeps more empty allocator pages ready for reuse; memory and speed tuning in PartitionAlloc, no change to its protections."
+
+[[feature]]
+name = "PartitionAllocAdjustSizeWhenInForeground"
+decision = "keep"
+reason = "Changes PartitionAlloc's cache sizes while the browser is in the foreground; memory and speed tuning only."
+
+[[feature]]
+name = "BlinkUseLargeEmptySlotSpanRingForBufferRoot"
+decision = "keep"
+reason = "As PartitionAllocLargeEmptySlotSpanRing, for Blink's buffer partition; tuning only."
+
+[[feature]]
+name = "RunTasksByBatches"
+decision = "keep"
+reason = "Runs scheduled tasks in batches to cut scheduling overhead; performance only."
+
+[[feature]]
+name = "AllowUndamagedNonrootRenderPassToSkip"
+decision = "keep"
+reason = "Lets the compositor skip redrawing parts of the frame that did not change; graphics performance only."
+
+[[feature]]
+name = "FileDialogsTuckPictureInPicture"
+decision = "keep"
+reason = "Moves a picture-in-picture window aside while a file dialog is open. Interface only."
+
+[[feature]]
+name = "FadeInScrollbarWhenMouseWheelMayBegin"
+decision = "keep"
+reason = "Fades overlay scrollbars in when a scroll may begin, as macOS does. Interface only."
+
+[[feature]]
+name = "EGLDualGPURendering"
+decision = "keep"
+reason = "Lets ANGLE render on the discrete GPU of a dual-GPU Mac; graphics only."

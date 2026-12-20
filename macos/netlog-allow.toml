@@ -1,0 +1,20 @@
+# Google hosts a fresh Trivalent profile on macOS is expected to contact, and
+# why. `tantalum-build netlog <file>` fails on a connection to any other
+# Google host. Add an entry only with the reason the connection is wanted,
+# never to make a failing log pass.
+#
+# These come from reading Chromium 159's source, not from a NetLog: no
+# macOS build has run yet. The first audited run either confirms them or
+# shows which can go.
+
+# Update checks go to update.vanadium.app, GrapheneOS's proxy, not here
+# (use-vanadium-servers-for-component-updates.patch), so a connection to
+# update.googleapis.com in a default profile means that routing failed.
+
+[[allow]]
+host = "*.gvt1.com"
+reason = "Widevine component downloads, which stay on Google's hosts (use-vanadium-servers-for-component-updates.patch): the update answer names redirector.gvt1.com and *.gvt1.com mirrors. Security components download through dl.vanadium.app."
+
+[[allow]]
+host = "dl.google.com"
+reason = "Widevine component downloads: the other host the update answer names for them."

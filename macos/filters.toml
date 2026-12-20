@@ -1,0 +1,682 @@
+# Filter lists compiled into the macOS build's ad and tracker blocking.
+#
+# The Linux build gets the same blocking from secureblue/trivalent-subresource-filter,
+# whose copr_script.sh names the lists. `tantalum-build filters` reads that
+# script at `source.commit` and fails unless the `[[list]]` entries not marked
+# `macos_only` name the same URLs in the same order, so the two builds cannot
+# drift apart unnoticed. Those lists are on by default, as on Linux.
+#
+# The app carries every included list; Trivalent Control lets the user switch
+# each on or off. `id` names the list in the app and in the user's settings,
+# so it must never change. `default = false` makes a list opt-in.
+#
+# Every list is distributed inside the app (compiled into Chromium's ruleset),
+# so each needs a licence that allows it. `license` is what we found: the
+# list's own header where it has one, otherwise its repository. A list with no
+# licence found stays out of the macOS build (`include = false`) until its
+# author grants one; the Linux build still ships it.
+
+[source]
+repo = "https://github.com/secureblue/trivalent-subresource-filter"
+commit = "01eb66a21eb563966c1bf15011f2fc5c44f967f3"
+
+[[list]]
+id = "easylist"
+name = "EasyList"
+url = "https://easylist.to/easylist/easylist.txt"
+category = "ads"
+license = "GPL-3.0-or-later OR CC-BY-SA-3.0 (https://easylist.to/pages/licence.html)"
+
+[[list]]
+id = "easyprivacy"
+name = "EasyPrivacy"
+url = "https://easylist.to/easylist/easyprivacy.txt"
+category = "privacy"
+license = "GPL-3.0-or-later OR CC-BY-SA-3.0 (https://easylist.to/pages/licence.html)"
+
+[[list]]
+id = "fanboy-annoyance"
+name = "Fanboy's Annoyance List"
+url = "https://secure.fanboy.co.nz/fanboy-annoyance.txt"
+category = "annoyances"
+license = "CC-BY-3.0 (http://creativecommons.org/licenses/by/3.0/)"
+
+[[list]]
+id = "abpindo"
+name = "ABPindo (Indonesian)"
+url = "https://raw.githubusercontent.com/heradhis/indonesianadblockrules/master/subscriptions/abpindo.txt"
+category = "regional"
+license = "GPL-3.0-or-later OR CC-BY-SA-3.0 (https://github.com/ABPindo/indonesianadblockrules/blob/master/LICENSE)"
+
+[[list]]
+id = "abpvn"
+name = "ABPVN List (Vietnamese)"
+url = "https://abpvn.com/filter/abpvn-IPl6HE.txt"
+category = "regional"
+license = "GPL-3.0 (https://github.com/abpvn/abpvn/blob/master/LICENSE)"
+
+[[list]]
+id = "bulgarian"
+name = "Bulgarian Adblock list"
+url = "https://stanev.org/abp/adblock_bg.txt"
+category = "regional"
+include = false
+reason = "No licence in the list or on its homepage (https://stanev.org/abp); redistribution needs the author's permission."
+
+[[list]]
+id = "dandelion-nordic"
+name = "Dandelion Sprout's Nordic filters"
+url = "https://raw.githubusercontent.com/DandelionSprout/adfilt/master/NorwegianExperimentalList%20alternate%20versions/NordicFiltersABP-Inclusion.txt"
+category = "regional"
+license = "Dandelicence 1.4 (https://github.com/DandelionSprout/adfilt/blob/master/LICENSE.md); redistribution must link it"
+
+[[list]]
+id = "easylist-china"
+name = "EasyList China"
+url = "https://easylist-downloads.adblockplus.org/easylistchina.txt"
+category = "regional"
+license = "GPL-3.0-or-later OR CC-BY-SA-3.0 (https://easylist.to/pages/licence.html)"
+
+[[list]]
+id = "easylist-czech-slovak"
+name = "EasyList Czech and Slovak"
+url = "https://raw.githubusercontent.com/tomasko126/easylistczechandslovak/master/filters.txt"
+category = "regional"
+license = "CC-BY-SA-4.0 (https://github.com/tomasko126/easylistczechandslovak/blob/master/LICENSE)"
+
+[[list]]
+id = "adguard-dutch"
+name = "AdGuard Dutch"
+url = "https://raw.githubusercontent.com/AdguardTeam/FiltersRegistry/master/filters/filter_8_Dutch/filter.txt"
+category = "regional"
+license = "GPL-3.0 (https://github.com/AdguardTeam/AdguardFilters/blob/master/LICENSE)"
+
+[[list]]
+id = "easylist-germany"
+name = "EasyList Germany"
+url = "https://easylist.to/easylistgermany/easylistgermany.txt"
+category = "regional"
+license = "GPL-3.0-or-later OR CC-BY-SA-3.0 (https://easylist.to/pages/licence.html)"
+
+[[list]]
+id = "easylist-hebrew"
+name = "EasyList Hebrew"
+url = "https://raw.githubusercontent.com/easylist/EasyListHebrew/master/EasyListHebrew.txt"
+category = "regional"
+license = "GPL-3.0-or-later OR CC-BY-SA-3.0 (https://easylist.to/pages/licence.html)"
+
+[[list]]
+id = "easylist-italy"
+name = "EasyList Italy"
+url = "https://easylist-downloads.adblockplus.org/easylistitaly.txt"
+category = "regional"
+license = "GPL-3.0-or-later OR CC-BY-SA-3.0 (https://easylist.to/pages/licence.html)"
+
+[[list]]
+id = "easylist-lithuania"
+name = "EasyList Lithuania"
+url = "https://raw.githubusercontent.com/EasyList-Lithuania/easylist_lithuania/master/easylistlithuania.txt"
+category = "regional"
+license = "GPL-3.0 (https://github.com/EasyList-Lithuania/easylist_lithuania/blob/master/LICENSE)"
+
+[[list]]
+id = "easylist-polish"
+name = "EasyList Polish"
+url = "https://easylist-downloads.adblockplus.org/easylistpolish.txt"
+category = "regional"
+license = "GPL-3.0-or-later OR CC-BY-SA-3.0 (https://easylist.to/pages/licence.html)"
+
+[[list]]
+id = "easylist-portuguese"
+name = "EasyList Portuguese"
+url = "https://easylist-downloads.adblockplus.org/easylistportuguese.txt"
+category = "regional"
+license = "GPL-3.0-or-later OR CC-BY-SA-3.0 (https://easylist.to/pages/licence.html)"
+
+[[list]]
+id = "easylist-spanish"
+name = "EasyList Spanish"
+url = "https://easylist-downloads.adblockplus.org/easylistspanish.txt"
+category = "regional"
+license = "GPL-3.0-or-later OR CC-BY-SA-3.0 (https://easylist.to/pages/licence.html)"
+
+[[list]]
+id = "indianlist"
+name = "IndianList"
+url = "https://easylist-downloads.adblockplus.org/indianlist.txt"
+category = "regional"
+license = "GPL-3.0-or-later OR CC-BY-SA-3.0 (https://easylist.to/pages/licence.html)"
+
+[[list]]
+id = "koreanlist"
+name = "KoreanList"
+url = "https://easylist-downloads.adblockplus.org/koreanlist.txt"
+category = "regional"
+license = "GPL-3.0-or-later OR CC-BY-SA-3.0 (https://easylist.to/pages/licence.html)"
+
+[[list]]
+id = "latvian-list"
+name = "Latvian List"
+url = "https://raw.githubusercontent.com/Latvian-List/adblock-latvian/master/lists/latvian-list.txt"
+category = "regional"
+license = "CC-BY-SA-4.0 (https://creativecommons.org/licenses/by-sa/4.0/)"
+
+[[list]]
+id = "liste-ar"
+name = "Liste AR (Arabic)"
+url = "https://easylist-downloads.adblockplus.org/liste_ar.txt"
+category = "regional"
+license = "CC-BY-SA-3.0 (https://creativecommons.org/licenses/by-sa/3.0/)"
+
+[[list]]
+id = "liste-fr"
+name = "Liste FR (French)"
+url = "https://easylist-downloads.adblockplus.org/liste_fr.txt"
+category = "regional"
+license = "CC-BY-SA-3.0 (https://creativecommons.org/licenses/by-sa/3.0/)"
+
+[[list]]
+id = "rolist"
+name = "ROList (Romanian)"
+url = "https://zoso.ro/pages/rolist.txt"
+category = "regional"
+license = "CC-BY-3.0 (http://creativecommons.org/licenses/by/3.0/)"
+
+[[list]]
+id = "ruadlist"
+name = "RU AdList"
+url = "https://easylist-downloads.adblockplus.org/ruadlist.txt"
+category = "regional"
+include = false
+reason = "No licence in the list or in its repository (https://github.com/easylist/ruadlist); redistribution needs the authors' permission."
+
+[[list]]
+id = "anti-adblock"
+name = "Adblock Warning Removal List"
+url = "https://easylist-downloads.adblockplus.org/antiadblockfilters.txt"
+category = "annoyances"
+license = "GPL-3.0-or-later OR CC-BY-SA-3.0 (https://easylist.to/pages/licence.html)"
+
+[[list]]
+id = "dandelion-serbo-croatian"
+name = "Dandelion Sprout's Serbo-Croatian filters"
+url = "https://raw.githubusercontent.com/DandelionSprout/adfilt/refs/heads/master/SerboCroatianList.txt"
+category = "regional"
+license = "Dandelicence 1.4 (https://github.com/DandelionSprout/adfilt/blob/master/LICENSE.md); redistribution must link it"
+
+[[list]]
+id = "frellwit-swedish"
+name = "Frellwit's Swedish Filter"
+url = "https://raw.githubusercontent.com/lassekongo83/Frellwits-filter-lists/master/Frellwits-Swedish-Filter.txt"
+category = "regional"
+license = "GPL-3.0 (https://github.com/lassekongo83/Frellwits-filter-lists/blob/master/LICENSE)"
+
+[[list]]
+id = "adguard-japanese"
+name = "AdGuard Japanese"
+url = "https://raw.githubusercontent.com/AdguardTeam/FiltersRegistry/master/filters/filter_7_Japanese/filter.txt"
+category = "regional"
+license = "GPL-3.0 (https://github.com/AdguardTeam/AdguardFilters/blob/master/LICENSE)"
+
+# Extras the Linux build does not compile: carried in the app, off until the
+# user switches them on in Trivalent Control. Lists whose rules need uBlock
+# Origin lose those rules (Chromium's converter drops what it cannot parse)
+# but keep their network rules.
+
+# Malware and phishing
+
+[[list]]
+id = "urlhaus"
+name = "Malicious URL Blocklist (URLhaus)"
+url = "https://malware-filter.gitlab.io/urlhaus-filter/urlhaus-filter-agh-online.txt"
+category = "security"
+license = "CC0-1.0 and MIT (https://gitlab.com/malware-filter/urlhaus-filter#license)"
+default = false
+macos_only = true
+
+[[list]]
+id = "phishing"
+name = "Phishing URL Blocklist"
+url = "https://malware-filter.gitlab.io/phishing-filter/phishing-filter-agh.txt"
+category = "security"
+license = "CC-BY-SA-4.0 (https://gitlab.com/malware-filter/phishing-filter#license)"
+default = false
+macos_only = true
+
+[[list]]
+id = "ubo-badware"
+name = "uBlock filters – Badware risks"
+url = "https://ublockorigin.github.io/uAssets/filters/badware.txt"
+category = "security"
+license = "GPL-3.0 (https://github.com/uBlockOrigin/uAssets/blob/master/LICENSE)"
+default = false
+macos_only = true
+
+[[list]]
+id = "dandelion-anti-malware"
+name = "Dandelion Sprout's Anti-Malware List"
+url = "https://raw.githubusercontent.com/DandelionSprout/adfilt/master/Dandelion%20Sprout's%20Anti-Malware%20List.txt"
+category = "security"
+license = "Dandelicence 1.4 (https://github.com/DandelionSprout/adfilt/blob/master/LICENSE.md); redistribution must link it"
+default = false
+macos_only = true
+
+# Ads
+
+[[list]]
+id = "ubo-filters"
+name = "uBlock filters – Ads"
+url = "https://ublockorigin.github.io/uAssets/filters/filters.txt"
+category = "ads"
+license = "GPL-3.0 (https://github.com/uBlockOrigin/uAssets/blob/master/LICENSE)"
+default = false
+macos_only = true
+
+[[list]]
+id = "ubo-unbreak"
+name = "uBlock filters – Unbreak (exceptions for sites other lists break)"
+url = "https://ublockorigin.github.io/uAssets/filters/unbreak.txt"
+category = "ads"
+license = "GPL-3.0 (https://github.com/uBlockOrigin/uAssets/blob/master/LICENSE)"
+default = false
+macos_only = true
+
+[[list]]
+id = "adguard-base"
+name = "AdGuard Base"
+url = "https://raw.githubusercontent.com/AdguardTeam/FiltersRegistry/master/filters/filter_2_Base/filter.txt"
+category = "ads"
+license = "GPL-3.0 (https://github.com/AdguardTeam/AdguardFilters/blob/master/LICENSE)"
+default = false
+macos_only = true
+
+[[list]]
+id = "adguard-mobile"
+name = "AdGuard Mobile Ads"
+url = "https://raw.githubusercontent.com/AdguardTeam/FiltersRegistry/master/filters/filter_11_Mobile/filter.txt"
+category = "ads"
+license = "GPL-3.0 (https://github.com/AdguardTeam/AdguardFilters/blob/master/LICENSE)"
+default = false
+macos_only = true
+
+# Trackers and privacy
+
+[[list]]
+id = "ubo-privacy"
+name = "uBlock filters – Privacy"
+url = "https://ublockorigin.github.io/uAssets/filters/privacy.txt"
+category = "privacy"
+license = "GPL-3.0 (https://github.com/uBlockOrigin/uAssets/blob/master/LICENSE)"
+default = false
+macos_only = true
+
+[[list]]
+id = "adguard-tracking"
+name = "AdGuard Tracking Protection"
+url = "https://raw.githubusercontent.com/AdguardTeam/FiltersRegistry/master/filters/filter_3_Spyware/filter.txt"
+category = "privacy"
+license = "GPL-3.0 (https://github.com/AdguardTeam/AdguardFilters/blob/master/LICENSE)"
+default = false
+macos_only = true
+
+[[list]]
+id = "ubo-lan"
+name = "Block Outsider Intrusion into LAN"
+url = "https://ublockorigin.github.io/uAssets/filters/lan-block.txt"
+category = "privacy"
+license = "GPL-3.0 (https://github.com/uBlockOrigin/uAssets/blob/master/LICENSE)"
+default = false
+macos_only = true
+
+[[list]]
+id = "fanboy-antifacebook"
+name = "Fanboy's Anti-Facebook List"
+url = "https://secure.fanboy.co.nz/fanboy-antifacebook.txt"
+category = "privacy"
+license = "CC-BY-3.0 (http://creativecommons.org/licenses/by/3.0/)"
+default = false
+macos_only = true
+
+# Annoyances. The EasyList cookie, social, newsletter and notification lists are parts of
+# Fanboy's Annoyance List, offered alone for anyone who turns that off.
+
+[[list]]
+id = "ubo-annoyances"
+name = "uBlock filters – Annoyances"
+url = "https://ublockorigin.github.io/uAssets/filters/annoyances.txt"
+category = "annoyances"
+license = "GPL-3.0 (https://github.com/uBlockOrigin/uAssets/blob/master/LICENSE)"
+default = false
+macos_only = true
+
+[[list]]
+id = "ubo-cookies"
+name = "uBlock filters – Cookie Notices"
+url = "https://ublockorigin.github.io/uAssets/filters/annoyances-cookies.txt"
+category = "annoyances"
+license = "GPL-3.0 (https://github.com/uBlockOrigin/uAssets/blob/master/LICENSE)"
+default = false
+macos_only = true
+
+[[list]]
+id = "adguard-cookies"
+name = "AdGuard Cookie Notices"
+url = "https://raw.githubusercontent.com/AdguardTeam/FiltersRegistry/master/filters/filter_18_Annoyances_Cookies/filter.txt"
+category = "annoyances"
+license = "GPL-3.0 (https://github.com/AdguardTeam/AdguardFilters/blob/master/LICENSE)"
+default = false
+macos_only = true
+
+[[list]]
+id = "adguard-popups"
+name = "AdGuard Popups"
+url = "https://raw.githubusercontent.com/AdguardTeam/FiltersRegistry/master/filters/filter_19_Annoyances_Popups/filter.txt"
+category = "annoyances"
+license = "GPL-3.0 (https://github.com/AdguardTeam/AdguardFilters/blob/master/LICENSE)"
+default = false
+macos_only = true
+
+[[list]]
+id = "adguard-app-banners"
+name = "AdGuard Mobile App Banners"
+url = "https://raw.githubusercontent.com/AdguardTeam/FiltersRegistry/master/filters/filter_20_Annoyances_MobileApp/filter.txt"
+category = "annoyances"
+license = "GPL-3.0 (https://github.com/AdguardTeam/AdguardFilters/blob/master/LICENSE)"
+default = false
+macos_only = true
+
+[[list]]
+id = "adguard-other-annoyances"
+name = "AdGuard Other Annoyances"
+url = "https://raw.githubusercontent.com/AdguardTeam/FiltersRegistry/master/filters/filter_21_Annoyances_Other/filter.txt"
+category = "annoyances"
+license = "GPL-3.0 (https://github.com/AdguardTeam/AdguardFilters/blob/master/LICENSE)"
+default = false
+macos_only = true
+
+[[list]]
+id = "adguard-widgets"
+name = "AdGuard Widgets"
+url = "https://raw.githubusercontent.com/AdguardTeam/FiltersRegistry/master/filters/filter_22_Annoyances_Widgets/filter.txt"
+category = "annoyances"
+license = "GPL-3.0 (https://github.com/AdguardTeam/AdguardFilters/blob/master/LICENSE)"
+default = false
+macos_only = true
+
+[[list]]
+id = "adguard-social"
+name = "AdGuard Social Media"
+url = "https://raw.githubusercontent.com/AdguardTeam/FiltersRegistry/master/filters/filter_4_Social/filter.txt"
+category = "annoyances"
+license = "GPL-3.0 (https://github.com/AdguardTeam/AdguardFilters/blob/master/LICENSE)"
+default = false
+macos_only = true
+
+[[list]]
+id = "easylist-cookies"
+name = "EasyList Cookie List"
+url = "https://secure.fanboy.co.nz/fanboy-cookiemonster.txt"
+category = "annoyances"
+license = "CC-BY-3.0 (http://creativecommons.org/licenses/by/3.0/)"
+default = false
+macos_only = true
+
+[[list]]
+id = "fanboy-social"
+name = "Fanboy's Social Blocking List"
+url = "https://easylist.to/easylist/fanboy-social.txt"
+category = "annoyances"
+license = "GPL-3.0-or-later OR CC-BY-SA-3.0 (https://easylist.to/pages/licence.html)"
+default = false
+macos_only = true
+
+[[list]]
+id = "fanboy-newsletter"
+name = "Fanboy's Newsletter List"
+url = "https://secure.fanboy.co.nz/fanboy-newsletter.txt"
+category = "annoyances"
+license = "CC-BY-3.0 (http://creativecommons.org/licenses/by/3.0/)"
+default = false
+macos_only = true
+
+[[list]]
+id = "fanboy-notifications"
+name = "Fanboy's Notifications List"
+url = "https://secure.fanboy.co.nz/fanboy-notifications.txt"
+category = "annoyances"
+license = "CC-BY-3.0 (http://creativecommons.org/licenses/by/3.0/)"
+default = false
+macos_only = true
+
+[[list]]
+id = "easylist-chat"
+name = "EasyList – Chat Widgets"
+url = "https://ublockorigin.github.io/uAssets/thirdparties/easylist-chat.txt"
+category = "annoyances"
+license = "GPL-3.0-or-later OR CC-BY-SA-3.0 (https://easylist.to/pages/licence.html)"
+default = false
+macos_only = true
+
+[[list]]
+id = "easylist-ai"
+name = "EasyList – AI Widgets"
+url = "https://ublockorigin.github.io/uAssets/thirdparties/easylist-ai.txt"
+category = "annoyances"
+license = "GPL-3.0-or-later OR CC-BY-SA-3.0 (https://easylist.to/pages/licence.html)"
+default = false
+macos_only = true
+
+# Regional
+
+[[list]]
+id = "adguard-russian"
+name = "AdGuard Russian"
+url = "https://raw.githubusercontent.com/AdguardTeam/FiltersRegistry/master/filters/filter_1_Russian/filter.txt"
+category = "regional"
+license = "GPL-3.0 (https://github.com/AdguardTeam/AdguardFilters/blob/master/LICENSE)"
+default = false
+macos_only = true
+
+[[list]]
+id = "adguard-german"
+name = "AdGuard German"
+url = "https://raw.githubusercontent.com/AdguardTeam/FiltersRegistry/master/filters/filter_6_German/filter.txt"
+category = "regional"
+license = "GPL-3.0 (https://github.com/AdguardTeam/AdguardFilters/blob/master/LICENSE)"
+default = false
+macos_only = true
+
+[[list]]
+id = "adguard-spanish-portuguese"
+name = "AdGuard Spanish/Portuguese"
+url = "https://raw.githubusercontent.com/AdguardTeam/FiltersRegistry/master/filters/filter_9_Spanish/filter.txt"
+category = "regional"
+license = "GPL-3.0 (https://github.com/AdguardTeam/AdguardFilters/blob/master/LICENSE)"
+default = false
+macos_only = true
+
+[[list]]
+id = "adguard-turkish"
+name = "AdGuard Turkish"
+url = "https://raw.githubusercontent.com/AdguardTeam/FiltersRegistry/master/filters/filter_13_Turkish/filter.txt"
+category = "regional"
+license = "GPL-3.0 (https://github.com/AdguardTeam/AdguardFilters/blob/master/LICENSE)"
+default = false
+macos_only = true
+
+[[list]]
+id = "adguard-french"
+name = "AdGuard French"
+url = "https://raw.githubusercontent.com/AdguardTeam/FiltersRegistry/master/filters/filter_16_French/filter.txt"
+category = "regional"
+license = "GPL-3.0 (https://github.com/AdguardTeam/AdguardFilters/blob/master/LICENSE)"
+default = false
+macos_only = true
+
+[[list]]
+id = "adguard-ukrainian"
+name = "AdGuard Ukrainian"
+url = "https://raw.githubusercontent.com/AdguardTeam/FiltersRegistry/master/filters/filter_23_Ukrainian/filter.txt"
+category = "regional"
+license = "GPL-3.0 (https://github.com/AdguardTeam/AdguardFilters/blob/master/LICENSE)"
+default = false
+macos_only = true
+
+[[list]]
+id = "adguard-chinese"
+name = "AdGuard Chinese"
+url = "https://raw.githubusercontent.com/AdguardTeam/FiltersRegistry/master/filters/filter_224_Chinese/filter.txt"
+category = "regional"
+license = "GPL-3.0 (https://github.com/AdguardTeam/AdguardFilters/blob/master/LICENSE)"
+default = false
+macos_only = true
+
+[[list]]
+id = "albania"
+name = "Adblock List for Albania"
+url = "https://raw.githubusercontent.com/AnXh3L0/blocklist/master/albanian-easylist-addition/Albania.txt"
+category = "regional"
+license = "Unlicense (https://unlicense.org/)"
+default = false
+macos_only = true
+
+[[list]]
+id = "estonia"
+name = "Eesti saitidele kohandatud filter (Estonian)"
+url = "https://ubo-et.lepik.io/list.txt"
+category = "regional"
+license = "CC0-1.0 (http://creativecommons.org/publicdomain/zero/1.0/legalcode)"
+default = false
+macos_only = true
+
+[[list]]
+id = "finland"
+name = "Adblock List for Finland"
+url = "https://raw.githubusercontent.com/finnish-easylist-addition/finnish-easylist-addition/gh-pages/Finland_adb.txt"
+category = "regional"
+license = "Unlicense (https://unlicense.org/)"
+default = false
+macos_only = true
+
+[[list]]
+id = "greece"
+name = "Greek AdBlock Filter"
+url = "https://www.void.gr/kargig/void-gr-filters.txt"
+category = "regional"
+license = "CC-BY-SA-4.0 (https://creativecommons.org/licenses/by-sa/4.0/)"
+default = false
+macos_only = true
+
+[[list]]
+id = "hufilter"
+name = "hufilter (Hungarian)"
+url = "https://raw.githubusercontent.com/hufilter/hufilter/gh-pages/hufilter.txt"
+category = "regional"
+license = "CC-BY-4.0 (https://github.com/hufilter/hufilter/blob/master/LICENSE)"
+default = false
+macos_only = true
+
+[[list]]
+id = "iceland"
+name = "Icelandic ABP List"
+url = "https://raw.githubusercontent.com/brave/adblock-lists/master/custom/is.txt"
+category = "regional"
+license = "MPL-2.0 (https://github.com/brave/adblock-lists/blob/master/LICENSE)"
+default = false
+macos_only = true
+
+[[list]]
+id = "macedonia"
+name = "Macedonian adBlock Filters"
+url = "https://raw.githubusercontent.com/DeepSpaceHarbor/Macedonian-adBlock-Filters/master/Filters"
+category = "regional"
+license = "MIT (https://github.com/DeepSpaceHarbor/Macedonian-adBlock-Filters/blob/master/LICENSE)"
+default = false
+macos_only = true
+
+[[list]]
+id = "persian"
+name = "PersianBlocker"
+url = "https://raw.githubusercontent.com/PersianBlocker/PersianBlocker/main/PersianBlocker.txt"
+category = "regional"
+license = "AGPL-3.0 (https://github.com/PersianBlocker/PersianBlocker/blob/main/LICENSE)"
+default = false
+macos_only = true
+
+[[list]]
+id = "romania-road"
+name = "ROad Block List Light (Romanian)"
+url = "https://raw.githubusercontent.com/tcptomato/ROad-Block/master/road-block-filters-light.txt"
+category = "regional"
+license = "MIT (https://github.com/tcptomato/ROad-Block/blob/master/LICENSE)"
+default = false
+macos_only = true
+
+[[list]]
+id = "slovenia"
+name = "Slovenian List"
+url = "https://raw.githubusercontent.com/betterwebleon/slovenian-list/master/filters.txt"
+category = "regional"
+license = "Unlicense (http://unlicense.org/)"
+default = false
+macos_only = true
+
+[[list]]
+id = "thailand"
+name = "EasyList Thailand"
+url = "https://raw.githubusercontent.com/easylist-thailand/easylist-thailand/master/subscription/easylist-thailand.txt"
+category = "regional"
+license = "Apache-2.0 (https://github.com/easylist-thailand/easylist-thailand/blob/master/LICENSE)"
+default = false
+macos_only = true
+
+[[list]]
+id = "korean"
+name = "filterslists-KO (Korean)"
+url = "https://cdn.jsdelivr.net/npm/@filteringdev/filterslists-ko@latest/dist/filterslist-uBlockOrigin-classic.txt"
+category = "regional"
+license = "GPL-3.0 (https://github.com/FilteringDev/filterslists-KO/blob/master/LICENSE)"
+default = false
+macos_only = true
+
+# Candidates left out, so they are not proposed again without new facts.
+
+[[list]]
+id = "peter-lowe"
+name = "Peter Lowe's Ad and tracking server list"
+url = "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=adblockplus&showintro=1&mimetype=plaintext"
+category = "ads"
+default = false
+macos_only = true
+include = false
+reason = "No licence on the list or its site (https://pgl.yoyo.org/adservers/); redistribution needs the author's permission."
+
+[[list]]
+id = "certpl"
+name = "CERT.PL's Warning List"
+url = "https://hole.cert.pl/domains/v2/domains_ublock.txt"
+category = "security"
+default = false
+macos_only = true
+include = false
+reason = "No licence on the list or at https://cert.pl/lista-ostrzezen/; redistribution needs CERT.PL's permission."
+
+[[list]]
+id = "ru-adlist-counters"
+name = "RU AdList: Counters"
+url = "https://raw.githubusercontent.com/easylist/ruadlist/master/cntblock.txt"
+category = "regional"
+default = false
+macos_only = true
+include = false
+reason = "No licence in the list or in its repository (https://github.com/easylist/ruadlist); redistribution needs the authors' permission."
+
+[[list]]
+id = "polish-filters"
+name = "Oficjalne Polskie Filtry"
+url = "https://raw.githubusercontent.com/MajkiIT/polish-ads-filter/master/polish-adblock-filters/adblock.txt"
+category = "regional"
+default = false
+macos_only = true
+include = false
+reason = "Licence forbids it: CC-BY-NC-SA-4.0 would bind everyone who passes the app on to non-commercial use, which the app's other licences allow."

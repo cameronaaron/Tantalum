@@ -1,0 +1,104 @@
+# What each Trivalent patch means for the macOS build.
+#
+# Chromium's source tree is the same on every platform, so a patch that is not
+# listed here is applied on macOS exactly as on Linux. Listed patches are:
+#
+#   linux-only  applied, but the code it changes only builds for Linux;
+#               macos_equivalent says what covers the same ground on macOS
+#   partial     applied; some hunks matter on macOS, some are Linux-only
+#   skip        not applied on macOS: Fedora tarball and toolchain fixes, and
+#               Linux-only patches whose code does not compile for macOS
+#
+# crates/patchset/tests/real_patches.rs checks this file against patches/:
+# every path must exist, and a patch that touches only Linux-only sources
+# must be listed here.
+
+[[patch]]
+path = "trivalent/fixes/remove-sysroot-dependency.patch"
+status = "skip"
+note = "Turns off libc++ modules and links the system libffi so Fedora's clang can build without Chromium's Debian sysroot. The macOS build uses Chromium's own pinned clang and the macOS SDK, which need neither change."
+
+[[patch]]
+path = "trivalent/fixes/use-cwd-for-gclient-path.patch"
+status = "skip"
+note = "Lets depot_tools run inside a source tarball that has no .gclient file. The macOS build checks Chromium out with gclient, so the .gclient file exists."
+
+[[patch]]
+path = "third_party/vanadium/0233-Support-restriction-of-dynamic-code.patch"
+status = "linux-only"
+note = "Adds seccomp-bpf helpers that forbid creating executable memory."
+macos_equivalent = "Hardened runtime without com.apple.security.cs.allow-jit. tantalum-build signs the GPU helper without it (SwiftShader, the GPU process's only JIT user, is compiled out), so the kernel refuses MAP_JIT and writable+executable pages there. The renderer keeps allow-jit because Trivalent's per-site JIT setting needs it; `--renderer-jit=forbid` drops it too."
+
+[[patch]]
+path = "third_party/vanadium/modified-Restriction-of-dynamic-code-execution-via-seccomp-bp.patch"
+status = "linux-only"
+note = "Applies the dynamic-code restriction to the renderer, audio and service seccomp policies."
+macos_equivalent = "Same as 0233: per-helper hardened-runtime entitlements set by tantalum-build package."
+
+[[patch]]
+path = "trivalent/linux/linux-gpu-sandbox.patch"
+status = "skip"
+note = "Adds a GPU-process preference and a pre-sandbox hook so the Linux GPU process can run under a stricter seccomp policy. Not applied on macOS: its gpu_init.cc hunk defines IsGpuSandboxSupportedPlatform for every platform but includes the ANGLE header it calls only on Linux, so the macOS compile fails (angle::IsAMD undeclared, Chromium 159), and nothing on macOS reads the preference it adds."
+macos_equivalent = "Chromium already runs the macOS GPU process in its Seatbelt (sandbox_init) profile; nothing extra to port."
+
+[[patch]]
+path = "trivalent/linux/linux-gpu-sandbox-seccomp-adjustments.patch"
+status = "skip"
+note = "Adjusts the Linux GPU seccomp-bpf policies that linux-gpu-sandbox.patch sets up, so it is left out of the macOS series with it."
+macos_equivalent = "none: Seatbelt profiles are a different mechanism; the stock macOS GPU profile is used."
+
+[[patch]]
+path = "trivalent/linux/classic-theme-by-default.patch"
+status = "linux-only"
+note = "Defaults the GTK/Qt toolkit theme to the classic one."
+macos_equivalent = "none needed: macOS draws native Cocoa controls."
+
+[[patch]]
+path = "trivalent/linux/disable-global-shortcuts-portal.patch"
+status = "linux-only"
+note = "Turns off the XDG desktop-portal global-shortcuts listener on Ozone."
+macos_equivalent = "none needed: macOS has no XDG portal; global media keys go through MPRemoteCommandCenter."
+
+[[patch]]
+path = "trivalent/linux/build-hardening.patch"
+status = "partial"
+note = "Cross-platform and effective on macOS: -fstack-protector-strong, -ftrivial-auto-var-init=zero, -fwrapv, _FORTIFY_SOURCE=3. Linux-only: -fstack-clash-protection, -mharden-sls=all, CET shadow stacks (-fcf-protection, -z shstk). The arm64 -mbranch-protection change is in build/config/linux/BUILD.gn and does not reach macOS (checked in the generated 159 build: no compile has it; the other four flags reach every compile). Upstream sets arm_control_flow_integrity to none on Apple Silicon hosts, and the macOS form of PAC is the arm64e ABI, which Chromium does not build."
+
+[[patch]]
+path = "trivalent/linux/configure-gpu-features.patch"
+status = "partial"
+note = "Effective on macOS: GpuShaderDiskCache and GpuPersistentCache default to disabled, so compiled shaders are not written to disk. Linux-only: the VAAPI feature defaults."
+
+[[patch]]
+path = "trivalent/branding/trivalent-data-dir.patch"
+status = "linux-only"
+note = "Moves the profile to ~/.config/trivalent in chrome_paths_linux.cc."
+macos_equivalent = "tantalum-build package sets CrProductDirName=Trivalent in Info.plist, which chrome_paths_mac.mm reads, so the profile lives in ~/Library/Application Support/Trivalent and not in Chromium's folder."
+
+[[patch]]
+path = "trivalent/branding/trivalent-etc-dir.patch"
+status = "linux-only"
+note = "Moves /etc/chromium to /etc/trivalent for policies and master preferences; every hunk is behind !BUILDFLAG(IS_MAC)."
+macos_equivalent = "macOS reads managed policy from the preferences domain named by the bundle ID. tantalum-build brand sets MAC_BUNDLE_ID=dev.secureblue.Trivalent, so Chromium's policies (org.chromium.Chromium) no longer apply to Trivalent and vice versa."
+
+[[patch]]
+path = "trivalent/security/disable-gssapi-to-enable-network-service-sandbox.patch"
+status = "linux-only"
+note = "Turns off GSSAPI library loading, which blocked sandboxing the network service on Linux; the hunk is behind BUILDFLAG(IS_LINUX)."
+macos_equivalent = "Not needed in source: on macOS sandbox::policy::features::IsNetworkSandboxEnabled() always returns true (sandbox/policy/features.cc, Chromium 159), and the policy pref and the Kerberos check that can turn the sandbox off exist only for Windows, Linux and ChromeOS. The one remaining fallback, after a failed sandboxed launch, is closed by macos/trivalent/keep-network-service-sandboxed-after-failed-launch.patch. Not yet observed in a running build."
+
+[[patch]]
+path = "trivalent/security/network-service-sandbox-config.patch"
+status = "linux-only"
+note = "Registers the NetworkServiceSandboxEnabled policy pref, which add-new-prefs.patch exposes in Settings, with default false instead of true; the hunk is behind BUILDFLAG(IS_WIN) || BUILDFLAG(IS_LINUX)."
+macos_equivalent = "As for disable-gssapi-to-enable-network-service-sandbox.patch: macOS does not register the pref and always sandboxes the network service."
+
+[[patch]]
+path = "trivalent/add-feature-to-toggle-middlemouse-copypaste.patch"
+status = "partial"
+note = "Adds the MiddleClickCopyPaste feature to //ui/views and checks it in Views and in Blink. macOS has no selection clipboard, so neither check does anything there, and the Blink check breaks the links of build tools that use Blink without //ui/views; macos/trivalent/keep-views-feature-out-of-blink.patch leaves the Blink check out of the Mac build. The feature still appears in chrome://flags."
+
+[[patch]]
+path = "trivalent/ui/add-new-prefs.patch"
+status = "partial"
+note = "Lets Trivalent's Settings pages read and write its extra prefs. The network sandbox pref it allowlists exists only on Windows and Linux; macos/trivalent/allowlist-network-sandbox-pref-only-where-it-exists.patch guards that entry so the macOS build compiles. The other prefs apply on macOS."

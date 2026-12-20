@@ -1,0 +1,265 @@
+# What the macOS build does with each Chromium component, and why.
+#
+# update-only-security-components.patch lets every component load the copy
+# it already has, but only "allow" components are checked with the update
+# server, downloaded or updated. "switch" ones update while the feature
+# named is on; `default` says whether it starts on. "deny" ones are never checked, so their IDs and
+# versions never reach the update server.
+#
+# `tantalum-build components` finds the components in the checkout and
+# fails while one has no entry here, a listed one is gone, or the patch's
+# list differs from the "allow" and "switch" entries below. Run it after
+# every move to a new Chromium version.
+#
+# The bar for "allow" is security data: what the browser needs to judge
+# certificates, downloads and deceptive sites correctly, and that goes stale
+# between releases. Convenience is not enough.
+#
+# Reviewed against Chromium 159.0.8154.112 on 2026-12-18.
+
+[[component]]
+id = "hfnkpimlhhgieaddgfemjhofmfblmnib"
+name = "CRLSet"
+decision = "allow"
+reason = "Certificates revoked since the release (stolen keys, misissued certificates), so the browser stops trusting them without waiting for the next Trivalent build."
+
+[[component]]
+id = "efniojlnjndmcbiieegkicadnoecjjef"
+name = "PKI Metadata"
+decision = "allow"
+reason = "The Certificate Transparency log list and key pins. Certificate Transparency is enforced only while this data is recent (ChromeCTPolicyEnforcer's IsLogDataTimely), so without updates enforcement switches itself off a few weeks after a release."
+
+[[component]]
+id = "oaanfgijljhkdknnacjidbpmmgnghhjj"
+name = "PKI Metadata Fastpush"
+decision = "allow"
+reason = "The part of the certificate trust data that has to change faster than PKI Metadata, for example distrusting a misbehaving certificate authority."
+
+[[component]]
+id = "giekcmmlnklenlaomppkphknjmnnpneh"
+name = "Certificate Error Assistant"
+decision = "allow"
+reason = "Lets a certificate error page recognise captive portals and known interception software, so it explains the error instead of leaving the user to click through it."
+
+[[component]]
+id = "khaoiebndkojlmppeemjhbpbandiljpe"
+name = "File Type Policies"
+decision = "allow"
+reason = "How dangerous each download file type is: which types warn before they download and which may never open automatically. File System Access uses it to refuse writing dangerous extensions. Works with Safe Browsing off; the build carries a copy that only ages."
+
+[[component]]
+id = "jflookgnkcckhobaglndicnbbgbonegd"
+name = "Safety Tips"
+decision = "allow"
+reason = "Target and allow lists for lookalike-domain warnings (sites imitating well-known domains). The lookalike check runs on the device and does not need Safe Browsing."
+
+[[component]]
+id = "ggkkehgbnfjpeggfpleeakpidbkibbmn"
+name = "Crowd Deny"
+decision = "allow"
+reason = "Sites known to abuse notification prompts, which then get the quiet prompt instead of the full one. The list is read on the device."
+
+[[component]]
+id = "llkgjffcdpffmhiakmfcdcblohccpfmo"
+name = "Origin Trials"
+decision = "allow"
+reason = "Google's kill switch for experimental web features: it disables trial features and revokes trial tokens found to be broken or abused. It can also replace the trial signing key, which gives Google nothing it lacks: it can already sign tokens with the key built into the browser."
+
+[[component]]
+id = "oimompecagnajdejgnnjijobebaeigek"
+name = "Widevine Content Decryption Module"
+decision = "switch"
+feature = "WidevineComponentUpdates"
+default = "on"
+reason = "Google's closed-source DRM module, needed by paid video and music sites. Not security data, but it is downloaded by default so those sites play, as on Linux; the user can switch WidevineComponentUpdates off. While on, it must keep updating, because it is closed code that runs in a sandboxed process."
+
+[[component]]
+id = "gcmjkmgdlgnkkcocmoeiminaijmmjnii"
+name = "Subresource Filter Rules"
+decision = "deny"
+reason = "Trivalent ships its own ad and tracker blocking rules in the app, and they load without any update. Google's ruleset would only replace them with a weaker one, and checking it would tell Google the version of the user's rules."
+
+[[component]]
+id = "ihnlcenocehgdaegdmhbidjhnhdchfmm"
+name = "Chrome Improved Recovery"
+decision = "deny"
+reason = "Registers only in Google Chrome builds, and downloads and runs an executable to repair Google's updater. Trivalent has neither."
+
+[[component]]
+id = "binbghhnflgglfabhjocbobkiignbgfh"
+name = "Dynamic Patch"
+decision = "deny"
+reason = "Windows only: delivers patched child-process binaries for Google Chrome."
+
+[[component]]
+id = "jidecimafobogahglicpmeajcaaaibib"
+name = "Platform Runtime"
+decision = "deny"
+reason = "Windows Google Chrome builds only."
+
+[[component]]
+id = "aagaghndoahmfdbmfnajfklaomcanlnh"
+name = "Real-time URL Checks Allowlist"
+decision = "deny"
+reason = "Android only, and part of Safe Browsing, which Trivalent turns off."
+
+[[component]]
+id = "ghiclnejioiofblmbphpgbhaojnkempa"
+name = "Smart Dim"
+decision = "deny"
+reason = "ChromeOS only: a model for dimming the screen."
+
+[[component]]
+id = "imneddfbdipbgilndpnagjdolfgbbkdn"
+name = "Chrome Apps Deprecation Allowlist"
+decision = "deny"
+reason = "ChromeOS only: which Chrome Apps may still run."
+
+[[component]]
+id = "jamhcnnkihinmdlkakkaopbjbbcngflc"
+name = "Hyphenation"
+decision = "deny"
+reason = "Hyphenation dictionaries for platforms that use Minikin, which macOS does not (use_minikin_hyphenation = !is_apple); macOS hyphenates with its own dictionaries."
+
+[[component]]
+id = "ddkjpondgmdhgaiodldnoebnfcjbckih"
+name = "AI Embeddings"
+decision = "deny"
+reason = "Models for AI features, which Trivalent turns off."
+
+[[component]]
+id = "mfhmdacoffpmifoibamicehhklffanao"
+name = "Screen AI"
+decision = "deny"
+reason = "On-device models that read text out of images and PDFs for AI and accessibility features. Trivalent already stops registering it (disable-ai-features-and-components-by-default.patch)."
+
+[[component]]
+id = "ceofaddefefcbblgcgnibnonglccbfja"
+name = "Optimization Guide On-Device Model"
+decision = "deny"
+reason = "Google's on-device language model for AI features, which Trivalent turns off. Several gigabytes."
+
+[[component]]
+id = "ninodabcejpeglfjbkhdplaoglpcbffj"
+name = "Actor Safety Lists"
+decision = "deny"
+reason = "Lists of sites an AI agent may act on, for Gemini's browsing agent, which Trivalent turns off."
+
+[[component]]
+id = "pficcddpglkpaaihklmahepgjmefdnom"
+name = "Captcha Provider"
+decision = "deny"
+reason = "Data for recognising CAPTCHA providers on pages, for AI agent features. Not security data."
+
+[[component]]
+id = "kgejniifjbbpoocfeblcejfmmjffbfdb"
+name = "Indigo"
+decision = "deny"
+reason = "Image replacement data for an experimental feature (kIndigoComponent, off by default). Not security data."
+
+[[component]]
+id = "cocncanleafgejenidihemfflagifjic"
+name = "Commerce Heuristics"
+decision = "deny"
+reason = "Shopping-page heuristics for price tracking and shopping features. Not security data."
+
+[[component]]
+id = "hajigopbbjhghbfimgkfmpenfkclmohk"
+name = "Amount Extraction Heuristic Regexes"
+decision = "deny"
+reason = "Patterns for reading checkout totals for autofill payment features. Not security data."
+
+[[component]]
+id = "laoigpblnllgcgjnjnllmfolckpjlhki"
+name = "Media Engagement Preload"
+decision = "deny"
+reason = "A list of sites allowed to autoplay with sound. Without it, autoplay follows the user's own engagement only, which is the stricter choice."
+
+[[component]]
+id = "obedbbhbpmojnkanicioggnmelmoomoc"
+name = "On-Device Head Suggest"
+decision = "deny"
+reason = "A model for address bar suggestions. Not security data, and Trivalent turns search suggestions off."
+
+[[component]]
+id = "lmelglejhemejginpboagddgdfbepgmp"
+name = "Optimization Hints"
+decision = "deny"
+reason = "Hints for Google's optimization guide, which Trivalent turns off (Vanadium 0119)."
+
+[[component]]
+id = "kiabhabjdbkjdpjbpigfodbdjmbglcoo"
+name = "Trust Token Key Commitments"
+decision = "deny"
+reason = "Issuer keys for Private State Tokens, a Privacy Sandbox feature for advertising and anti-fraud. Not security data."
+
+[[component]]
+id = "opbecjondbhibnecdjlbkbcidflgdebf"
+name = "Private Verification Tokens"
+decision = "deny"
+reason = "Keys for another Privacy Sandbox token scheme. Not security data."
+
+[[component]]
+id = "icnkogojpkfjeajonkmlplionaamopkf"
+name = "Speech On-Device API (SODA)"
+decision = "deny"
+reason = "Speech recognition models for Live Caption. Not security data; users who want Live Caption lose its updates."
+
+[[component]]
+id = "lbimbicckdokpoicboneldipejkhjgdg"
+name = "TranslateKit"
+decision = "switch"
+feature = "TantalumOnDeviceTranslation"
+default = "off"
+reason = "Google's closed on-device translation engine. Not security data. Off by default; while the user has on-device translation on, it and each language pack they use download the first time they're needed (through the Vanadium proxy); background checks never name them, so packs refresh only when translation is switched off and on, and translation runs in a sandboxed process with no network access. Turning it off deletes them at the next start."
+
+[[component]]
+id = "bjbcblmdcnggnibecjikpoljcgkbgphl"
+name = "WASM TTS Engine"
+decision = "deny"
+reason = "A text-to-speech engine for Reading Mode. Not security data."
+
+[[component]]
+id = "kbglekiebdohdafflpmiejhbfdmjdbbe"
+name = "Dictation Connector"
+decision = "deny"
+reason = "An extension that connects dictation to Google's speech service. Not security data."
+
+[[component]]
+id = "ojhpjlocmbogdgmfpkhlaaeamibhnphh"
+name = "Zxcvbn Data Dictionaries"
+decision = "allow"
+reason = "Common-password and word lists for the password manager's weak-password check, which runs on the device. Chromium carries no built-in copy (zxcvbn's default_ranked_dicts is empty until this loads), so without it the check cannot recognise common passwords."
+
+[[component]]
+id = "iebhnlpddlcpcfpfalldikcoeakpeoah"
+name = "Isolated Web App Key Distribution"
+decision = "deny"
+reason = "Signing keys for Isolated Web Apps, which only managed (enterprise) installs use."
+
+[[component]]
+id = "kabpfonokkamggpgbldambnmkliehlbh"
+name = "AIM Eligibility (component extension)"
+decision = "deny"
+reason = "An extension component for Google's AI Mode, which Trivalent turns off."
+
+[[component]]
+id = "pkohanfffhahpakjbppgjidngeadjcfj"
+name = "New Tab Page (component extension)"
+decision = "deny"
+reason = "A component extension carrying Google's New Tab Page. Not security data."
+
+# Installers whose key comes from a table or the caller, so they have no
+# single ID. The patch never updates them.
+
+[[keyless]]
+file = "chrome/browser/component_updater/soda_language_pack_component_installer.cc"
+reason = "Speech recognition language packs for Live Caption, one key per language. Not security data."
+
+[[keyless]]
+file = "chrome/browser/component_updater/translate_kit_language_pack_component_installer.cc"
+reason = "On-device translation language packs, one key per language pair. Not security data. They update only while TantalumOnDeviceTranslation is on: registration.cc derives each pack's ID from the installer's own table and adds it to the allowlist."
+
+[[keyless]]
+file = "components/component_updater/installer_policies/prediction_model_component_installer.cc"
+reason = "Optimization guide prediction models, keys from a table. Google's optimization guide, which Trivalent turns off."
