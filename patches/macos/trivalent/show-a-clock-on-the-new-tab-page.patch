@@ -15,7 +15,8 @@ Show a clock and the date on the new tab page.
 Trivalent's new tab page is Chromium's third-party one: the most visited
 tiles on a flat theme colour, so a fresh profile opened to an empty slate
 card. It now shows the time and date, large and light, over a soft falloff
-of light on the profile's colour. Both are formatted on the Mac with Intl
+of light on the profile's colour; in dark mode the bottom of the page
+darkens too. Both are formatted on the Mac with Intl
 in the UI language; nothing is fetched. A theme with its own image keeps
 that image and its placement, and the most visited tiles stay below the
 clock.
@@ -24,23 +25,32 @@ macOS build only: patches/macos/ is applied by tantalum-build and never by
 the Linux RPM.
 ---
 diff --git a/chrome/browser/resources/new_tab_page_third_party/new_tab_page_third_party.html b/chrome/browser/resources/new_tab_page_third_party/new_tab_page_third_party.html
-index 1044c32c43..d2dfe8d8e8 100644
+index 1044c32c43..3db54c5024 100644
 --- a/chrome/browser/resources/new_tab_page_third_party/new_tab_page_third_party.html
 +++ b/chrome/browser/resources/new_tab_page_third_party/new_tab_page_third_party.html
-@@ -29,14 +29,61 @@
+@@ -29,14 +29,70 @@
              url(chrome://theme/IDR_THEME_NTP_BACKGROUND@2x?$i18n{themeId}) 2x);
        }
  
 +      /* Tantalum: light falls from the top over the profile's colour. */
 +      html:not([has-custom-background]) {
 +        background-image:
-+            radial-gradient(120% 70% at 50% -10%, rgba(255, 255, 255, .08),
-+                            transparent 65%),
-+            radial-gradient(90% 50% at 50% 115%, rgba(0, 0, 0, .16),
-+                            transparent 70%);
++            radial-gradient(120% 70% at 50% -10%, rgba(255, 255, 255, .5),
++                            transparent 65%);
 +        /* The theme's image offsets (-64px) would shift the gradient. */
 +        background-position: 0 0;
 +        background-repeat: no-repeat;
++      }
++
++      /* On a dark page the floor darkens too; on white it looked smudged. */
++      @media (prefers-color-scheme: dark) {
++        html:not([has-custom-background]) {
++          background-image:
++              radial-gradient(120% 70% at 50% -10%, rgba(255, 255, 255, .08),
++                              transparent 65%),
++              radial-gradient(90% 50% at 50% 115%, rgba(0, 0, 0, .16),
++                              transparent 70%);
++        }
 +      }
 +
        body {
@@ -89,7 +99,7 @@ index 1044c32c43..d2dfe8d8e8 100644
        cr-most-visited {
          --most-visited-focus-shadow: 0 0 0 2px var(--ntp-focus-shadow-color);
          --most-visited-text-color: var(--ntp-theme-text-color);
-@@ -50,6 +97,10 @@
+@@ -50,6 +106,10 @@
    </head>
    <body>
      <script type="module" src="strings.m.js"></script>

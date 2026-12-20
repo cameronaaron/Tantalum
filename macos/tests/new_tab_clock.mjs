@@ -123,6 +123,29 @@ try {
         "the gradient covers the page from its corner",
         page.background,
     );
+    // In light mode a dark floor shade looked like a smudge on white.
+    await send(
+        "Emulation.setEmulatedMedia",
+        { features: [{ name: "prefers-color-scheme", value: "light" }] },
+        sessionId,
+    );
+    const lightImage = (
+        await send(
+            "Runtime.evaluate",
+            {
+                expression:
+                    "getComputedStyle(document.documentElement).backgroundImage",
+                returnByValue: true,
+            },
+            sessionId,
+        )
+    ).result?.result?.value;
+    check(
+        typeof lightImage === "string" &&
+            !lightImage.includes("rgba(0, 0, 0, 0.16)"),
+        "in light mode the page has no dark shade",
+        lightImage,
+    );
     check(
         (page.remote ?? []).length === 0,
         "the page loads nothing from the network",
