@@ -32,8 +32,9 @@ back to a flat frame colour, laid out in BrowserView coordinates so the
 sidebar and the frame line up. A theme image still wins. macOS glass draws
 the frame natively, so, as upstream does for extension themes, glass is
 turned off for windows of a profile with a gradient theme. ThemeService
-repaints windows when either setting changes. New profiles start with
-the gradient on; turning it off brings the glass back.
+repaints windows when either setting changes. The gradient is on unless
+the profile turned it off, so profiles from builds without it switch to
+it too; turning it off brings the glass back.
 
 The colour maths is standard-library-only C++ in
 tantalum_gradient_colors.h; crates/patchset/tests/gradient_colors.rs builds
