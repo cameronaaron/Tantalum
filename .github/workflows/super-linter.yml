@@ -50,4 +50,7 @@ jobs:
           VALIDATE_BIOME_LINT: false # defaults that contradict other linters
           VALIDATE_BASH_EXEC: false # not relevant
           VALIDATE_EDITORCONFIG: false # all whitespace, not worth the effort to clean at this point
+          VALIDATE_RUST_2015: false # the Rust workspace is edition 2024 (Cargo.toml); RUST_2024 checks it
+          VALIDATE_RUST_2018: false
+          VALIDATE_RUST_2021: false
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

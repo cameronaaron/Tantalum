@@ -1,0 +1,80 @@
+# Copyright 2025 The Trivalent Authors
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software distributed under the License is
+# distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and limitations under the License.
+
+# Tests the macOS port's Rust crates (docs/MACOS.md). This does not build Chromium:
+# it checks the patch series against BSD patch, the catalog, that the series applies
+# with exact context to the real files it touches (fetched from Chromium's gitiles),
+# signing and entitlements on a miniature app, the launcher, and that Trivalent
+# Control opens a window. The dependencies job fails on any advisory for a crate
+# in Cargo.lock that osv-scanner.toml does not accept with a reason and a date.
+
+name: macOS port
+
+on:
+  push:
+    branches: ["live", "macos-port"]
+  pull_request:
+    branches: ["**"]
+
+permissions: {}
+
+jobs:
+  rust:
+    name: Rust crates
+    runs-on: macos-26
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Rust toolchain (the release in rust-toolchain.toml)
+        run: rustup toolchain install
+
+      - name: Format
+        run: cargo fmt --all -- --check
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Tests
+        run: cargo test --workspace --locked
+
+      - name: Feature catalog is current
+        run: cargo run --locked -p tantalum-build -- catalog --check
+
+      - name: Series applies with exact context
+        run: cargo run --locked -p tantalum-build -- refresh --check
+
+      - name: Trivalent Control opens a window
+        run: cargo test --locked -p tantalum-control -- --ignored
+
+  dependencies:
+    name: Dependency advisories
+    # The scanner action runs in a Docker container, which macOS runners lack.
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: No known advisories in Cargo.lock beyond osv-scanner.toml
+        uses: google/osv-scanner-action/osv-scanner-action@a2b667c3c1f146327c5e3ec33cc24173895ae77e # v2.8.0
+        with:
+          scan-args: |-
+            --config=osv-scanner.toml
+            --lockfile=Cargo.lock

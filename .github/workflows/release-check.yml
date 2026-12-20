@@ -1,0 +1,54 @@
+# Copyright 2026 The Tantalum Authors
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software distributed under the License is
+# distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and limitations under the License.
+
+# Releases are built and signed on a Mac (Chromium is too large for hosted
+# runners). This checks each published release independently: it downloads
+# the assets and verifies them against the keys committed in the repository,
+# exactly as an installed app would.
+
+name: Release check
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to check, e.g. tantalum-b1"
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  verify:
+    name: Verify release assets
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Rust toolchain (the release in rust-toolchain.toml)
+        run: rustup toolchain install
+
+      - name: Download the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir release
+
+      - name: Verify signatures and image
+        run: cargo run --locked -p tantalum-build -- release verify release
