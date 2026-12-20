@@ -210,8 +210,8 @@ id = "lbimbicckdokpoicboneldipejkhjgdg"
 name = "TranslateKit"
 decision = "switch"
 feature = "TantalumOnDeviceTranslation"
-default = "off"
-reason = "Google's closed on-device translation engine. Not security data. Off by default; while the user has on-device translation on, it and each language pack they use download the first time they're needed (through the Vanadium proxy); background checks never name them, so packs refresh only when translation is switched off and on, and translation runs in a sandboxed process with no network access. Turning it off deletes them at the next start."
+default = "on"
+reason = "Google's closed on-device translation engine. Not security data. On by default; while the user has on-device translation on, it and each language pack they use download the first time they're needed (through the Vanadium proxy); background checks never name them, so packs refresh only when translation is switched off and on, and translation runs in a sandboxed process with no network access. Turning it off deletes them at the next start."
 
 [[component]]
 id = "bjbcblmdcnggnibecjikpoljcgkbgphl"

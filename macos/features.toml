@@ -377,7 +377,7 @@ description = "Tantalum: answers the arithmetic the user types on the device. Up
 name = "TantalumBlockAutoplay"
 ident = "kTantalumBlockAutoplay"
 kind = "introduced"
-default = "disabled"
+default = "enabled"
 patch = "macos/trivalent/block-autoplay-with-sound-everywhere.patch"
 description = "Tantalum: every page needs a click or key press on the media itself before it may play sound. Without it a page may play sound once the user has interacted with it, or at once on a site where the user often plays media."
 
@@ -385,7 +385,7 @@ description = "Tantalum: every page needs a click or key press on the media itse
 name = "TantalumAdaptiveDarkMode"
 ident = "kTantalumAdaptiveDarkMode"
 kind = "introduced"
-default = "disabled"
+default = "enabled"
 patch = "macos/trivalent/darken-light-sites-in-dark-mode.patch"
 description = "Tantalum: adaptive dark mode. While Tantalum's preferred scheme is dark, light pages are darkened by Blink's auto dark mode; pages that declare a dark color-scheme of their own keep it, because Blink only forces a scheme on pages without one. Off by default; Settings > Tantalum turns it on."
 
@@ -522,7 +522,7 @@ description = "Tantalum: after a failed or crashed sandboxed launch, upstream la
 name = "TantalumKeepRestoredTabsUnloaded"
 ident = "kTantalumKeepRestoredTabsUnloaded"
 kind = "introduced"
-default = "disabled"
+default = "enabled"
 patch = "macos/trivalent/keep-restored-tabs-unloaded-until-shown.patch"
 description = "Tantalum: restored background tabs stay unloaded until they are shown, each loads when the user switches to it."
 
@@ -538,7 +538,7 @@ description = "Tantalum: Option-Shift-click opens a link in split view beside th
 name = "TantalumPopupsAsTabs"
 ident = "kTantalumPopupsAsTabs"
 kind = "introduced"
-default = "disabled"
+default = "enabled"
 patch = "macos/trivalent/open-pop-ups-as-tabs.patch"
 description = "Tantalum: a Settings > Tantalum switch, off by default."
 
@@ -579,14 +579,14 @@ description = "Tantalum: when the active tab closes, go back to the tab used mos
 name = "TantalumMouseGestures"
 ident = "kTantalumMouseGestures"
 kind = "introduced"
-default = "disabled"
+default = "enabled"
 patch = "macos/trivalent/run-commands-with-mouse-gestures.patch"
 
 [[feature]]
 name = "TantalumMiddleClickAutoscroll"
 ident = "kTantalumMiddleClickAutoscroll"
 kind = "introduced"
-default = "disabled"
+default = "enabled"
 patch = "macos/trivalent/scroll-with-the-middle-mouse-button.patch"
 description = "Tantalum: pressing the middle button on a page and moving the pointer scrolls it, as on Windows. Off by default; Settings > Tantalum turns it on."
 
@@ -626,7 +626,7 @@ description = "Tantalum: the Widevine CDM is Google's closed-source DRM module, 
 name = "TantalumNewTabRowOnTop"
 ident = "kTantalumNewTabRowOnTop"
 kind = "introduced"
-default = "disabled"
+default = "enabled"
 patch = "macos/trivalent/use-new-tab-row-above-tabs.patch"
 description = 'Tantalum: the "+ New tab" row sits above the tabs instead of below them, as an option.'
 
@@ -634,7 +634,7 @@ description = 'Tantalum: the "+ New tab" row sits above the tabs instead of belo
 name = "TantalumOnDeviceTranslation"
 ident = "kTantalumOnDeviceTranslation"
 kind = "introduced"
-default = "disabled"
+default = "enabled"
 patch = "macos/trivalent/use-on-device-translation-only-when-switched-on.patch"
 description = "Tantalum: on-device translation, off by default. While it is off the browser never downloads or updates Google's TranslateKit engine or its language packs, and deletes any copy at startup. While it is on they update like the security components."
 
@@ -642,7 +642,7 @@ description = "Tantalum: on-device translation, off by default. While it is off 
 name = "TantalumAutoCleanUpTabs"
 ident = "kTantalumAutoCleanUpTabs"
 kind = "introduced"
-default = "disabled"
+default = "enabled"
 patch = "macos/trivalent/use-tidying-tools-on-a-timer.patch"
 description = 'Tantalum: Settings > Tantalum switches that run Clean Up Tabs and Group Tabs by Site on their own. "after" is how long a tab may go unused before Clean Up Tabs closes it, for the menu command too; "every" is how often each runs.'
 
@@ -650,7 +650,7 @@ description = 'Tantalum: Settings > Tantalum switches that run Clean Up Tabs and
 name = "TantalumAutoGroupTabsBySite"
 ident = "kTantalumAutoGroupTabsBySite"
 kind = "introduced"
-default = "disabled"
+default = "enabled"
 patch = "macos/trivalent/use-tidying-tools-on-a-timer.patch"
 
 [[feature]]

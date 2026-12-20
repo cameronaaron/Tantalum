@@ -16,7 +16,7 @@ When a session is restored, at launch or by reopening a closed window,
 Chromium loads the restored background tabs a few at a time while memory
 allows. With the switch on, none is loaded until the user switches to it,
 so a long session costs little memory and network at launch; each tab
-loads when shown. Off by default; Settings > Tantalum turns it on.
+loads when shown. On by default; Settings > Tantalum turns it off.
 
 macOS build only: patches/macos/ is applied by tantalum-build and never by
 the Linux RPM.
@@ -39,7 +39,7 @@ diff --git a/chrome/browser/performance_manager/policies/background_tab_loading_
 +// Tantalum: restored background tabs stay unloaded until they are shown,
 +// each loads when the user switches to it.
 +BASE_FEATURE(kTantalumKeepRestoredTabsUnloaded,
-+             base::FEATURE_DISABLED_BY_DEFAULT);
++             base::FEATURE_ENABLED_BY_DEFAULT);
 +
  bool BackgroundTabLoadingPolicy::ShouldLoad(
      const PageNodeToLoadData& page_node_data) {

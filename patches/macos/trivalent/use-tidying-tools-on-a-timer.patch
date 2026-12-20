@@ -10,7 +10,7 @@ Unless required by applicable law or agreed to in writing, software distributed 
 distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and limitations under the License.
 
-Adds two Settings > Tantalum switches, both off by default, that run the
+Adds two Settings > Tantalum switches, both on by default, that run the
 Tab menu's tidying on their own:
 
 * TantalumAutoCleanUpTabs runs Clean Up Tabs every ten minutes, closing
@@ -74,7 +74,7 @@ diff --git a/chrome/browser/ui/browser_commands.cc b/chrome/browser/ui/browser_c
 +// Tabs by Site on their own. "after" is how long a tab may go unused before
 +// Clean Up Tabs closes it, for the menu command too; "every" is how often
 +// each runs.
-+BASE_FEATURE(kTantalumAutoCleanUpTabs, base::FEATURE_DISABLED_BY_DEFAULT);
++BASE_FEATURE(kTantalumAutoCleanUpTabs, base::FEATURE_ENABLED_BY_DEFAULT);
 +BASE_FEATURE_PARAM(base::TimeDelta,
 +                   kTantalumCleanUpAfter,
 +                   &kTantalumAutoCleanUpTabs,
@@ -85,7 +85,7 @@ diff --git a/chrome/browser/ui/browser_commands.cc b/chrome/browser/ui/browser_c
 +                   &kTantalumAutoCleanUpTabs,
 +                   "every",
 +                   base::Minutes(10));
-+BASE_FEATURE(kTantalumAutoGroupTabsBySite, base::FEATURE_DISABLED_BY_DEFAULT);
++BASE_FEATURE(kTantalumAutoGroupTabsBySite, base::FEATURE_ENABLED_BY_DEFAULT);
 +BASE_FEATURE_PARAM(base::TimeDelta,
 +                   kTantalumGroupEvery,
 +                   &kTantalumAutoGroupTabsBySite,

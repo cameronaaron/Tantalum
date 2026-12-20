@@ -17,7 +17,7 @@ Chromium's vertical tab strip the row lives in its own container right
 after the tabs, which takes up the free space under them. With
 TantalumNewTabRowOnTop on, the container moves to just before the tab
 strip and keeps its own height, so the tabs follow straight after it.
-Off by default; Settings > Tantalum turns it on.
+On by default; Settings > Tantalum turns it off.
 
 macOS build only: patches/macos/ is applied by tantalum-build and never by
 the Linux RPM.
@@ -40,7 +40,7 @@ diff --git a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc b/c
 +namespace {
 +// Tantalum: the "+ New tab" row sits above the tabs instead of below them,
 +// as an option.
-+BASE_FEATURE(kTantalumNewTabRowOnTop, base::FEATURE_DISABLED_BY_DEFAULT);
++BASE_FEATURE(kTantalumNewTabRowOnTop, base::FEATURE_ENABLED_BY_DEFAULT);
 +}  // namespace
 +
  VerticalTabStripRegionView::VerticalTabStripRegionView(

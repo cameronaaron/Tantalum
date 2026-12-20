@@ -14,7 +14,7 @@ Let gradient themes take the site's colour.
 
 Tinting the window with the colour of the site in view ties it to the page. With
 Settings > Appearance > Gradient theme on, "Tint with the site's colour"
-(off by default) makes the gradient use the active tab's theme colour
+(on by default) makes the gradient use the active tab's theme colour
 (<meta name="theme-color">) in place of the profile's colour, when the site
 sets an opaque one. The gradient keeps the frame's lightness, so a site
 can change the window's hue but not make its text unreadable. BrowserView
@@ -74,7 +74,7 @@ diff --git a/chrome/browser/themes/theme_service.cc b/chrome/browser/themes/them
    registry->RegisterBooleanPref(prefs::kGrayscaleThemeEnabled, false);
    registry->RegisterBooleanPref(prefs::kTantalumGradientTheme, true);
    registry->RegisterBooleanPref(prefs::kTantalumGradientGrain, true);
-+  registry->RegisterBooleanPref(prefs::kTantalumGradientSiteColour, false);
++  registry->RegisterBooleanPref(prefs::kTantalumGradientSiteColour, true);
    registry->RegisterIntegerPref(prefs::kTantalumGradientSpread, 35);
    registry->RegisterIntegerPref(prefs::kTantalumGradientIntensity, 100);
    registry->RegisterBooleanPref(prefs::kBrowserFollowsSystemThemeColors,

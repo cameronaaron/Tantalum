@@ -222,6 +222,7 @@ async function runCase(label, features) {
     }
 }
 
-await runCase("off", []);
-await runCase("on", ["--enable-features=TantalumMouseGestures"]);
+await runCase("off", ["--disable-features=TantalumMouseGestures"]);
+// On is the default: no flag.
+await runCase("on", []);
 process.exit(failures ? 1 : 0);

@@ -10,7 +10,7 @@ Unless required by applicable law or agreed to in writing, software distributed 
 distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and limitations under the License.
 
-Adds TantalumPopupsAsTabs, a Settings > Tantalum switch, off by default:
+Adds TantalumPopupsAsTabs, a Settings > Tantalum switch, on by default:
 a pop-up window that a page in an ordinary window opens becomes a tab
 next to it instead. The tab keeps window.opener and may
 still close itself, so sign-in pop-ups keep working. Apps, extensions,
@@ -32,7 +32,7 @@ diff --git a/chrome/browser/ui/navigator/browser_navigator.cc b/chrome/browser/u
  
 +#if BUILDFLAG(IS_MAC)
 +// Tantalum: a Settings > Tantalum switch, off by default.
-+BASE_FEATURE(kTantalumPopupsAsTabs, base::FEATURE_DISABLED_BY_DEFAULT);
++BASE_FEATURE(kTantalumPopupsAsTabs, base::FEATURE_ENABLED_BY_DEFAULT);
 +#endif
 +
  struct AdditionalParams {

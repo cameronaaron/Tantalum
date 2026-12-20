@@ -7,8 +7,8 @@
 //   the active tab.
 // * TantalumReturnToRecentTab (on by default) makes closing the active tab
 //   go back to the tab used most recently, not to its neighbour.
-// * TantalumPopupsAsTabs opens a page's pop-up window as a tab in the
-//   opener's window instead.
+// * TantalumPopupsAsTabs (on by default) opens a page's pop-up window as a
+//   tab in the opener's window instead.
 // * Control-Tab goes by recent use in a new profile (Settings > Appearance).
 //   The walk needs real key presses, which headless doesn't route to menu
 //   commands, so only the default is checked.
@@ -117,7 +117,7 @@ async function withBrowser(args, body) {
 
 // Grouping.
 const groupOn = ["--enable-features=TantalumAutoGroupTabsBySite:every/1s"];
-for (const [args, on] of [[groupOn, true], [[], false]]) {
+for (const [args, on] of [[groupOn, true], [["--disable-features=TantalumAutoGroupTabsBySite"], false]]) {
   const label = on ? "on" : "off";
   await withBrowser(args, async ({ open, groups }) => {
     await open(at("localhost", "a"));
@@ -148,7 +148,7 @@ for (const [args, on] of [[groupOn, true], [[], false]]) {
 
 // Clean Up.
 const cleanOn = ["--enable-features=TantalumAutoCleanUpTabs:after/2s/every/1s"];
-for (const [args, on] of [[cleanOn, true], [[], false]]) {
+for (const [args, on] of [[cleanOn, true], [["--disable-features=TantalumAutoCleanUpTabs"], false]]) {
   const label = on ? "on" : "off";
   await withBrowser(args, async ({ open, pages }) => {
     await open(at("localhost", "old1"));
@@ -196,7 +196,7 @@ for (const [args, on] of [[[], true], [["--disable-features=TantalumReturnToRece
 // Pop-ups as tabs. strict-popup-blocking.patch blocks every pop-up until a
 // site is allowed. The test lifts that with its switch, as allowing the site
 // would.
-for (const [args, on] of [[["--enable-features=TantalumPopupsAsTabs"], true], [[], false]]) {
+for (const [args, on] of [[[], true], [["--disable-features=TantalumPopupsAsTabs"], false]]) {
   const label = on ? "on" : "off";
   await withBrowser(["--disable-strict-popup-blocking", ...args], async ({ open, send }) => {
     const { result: { targetId } } = await open(at("localhost", "opener"), false);

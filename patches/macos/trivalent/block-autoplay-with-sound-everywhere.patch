@@ -17,7 +17,7 @@ anywhere on it, and at once on sites where the user often plays media
 (the Media Engagement Index). With the switch on, Chromium's stricter
 user-gesture-required policy applies everywhere instead: an element may
 play sound only after a click or key press that starts it. Muted video
-still plays. Off by default; Settings > Tantalum turns it on. An
+still plays. On by default; Settings > Tantalum turns it off. An
 --autoplay-policy switch on the command line still wins.
 
 macOS build only: patches/macos/ is applied by tantalum-build and never by
@@ -34,7 +34,7 @@ diff --git a/media/base/media_switches.cc b/media/base/media_switches.cc
 +// before it may play sound. Without it
 +// a page may play sound once the user has interacted with it, or at once
 +// on a site where the user often plays media.
-+BASE_FEATURE(kTantalumBlockAutoplay, base::FEATURE_DISABLED_BY_DEFAULT);
++BASE_FEATURE(kTantalumBlockAutoplay, base::FEATURE_ENABLED_BY_DEFAULT);
 +
  std::string GetEffectiveAutoplayPolicy(const base::CommandLine& command_line) {
    // Return the autoplay policy set in the command line, if any.

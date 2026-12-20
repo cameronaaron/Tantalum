@@ -15,7 +15,7 @@ Darken light websites while Tantalum is dark (adaptive dark mode).
 Light sites are glaring in a dark browser. The darkening should leave
 sites with their own dark design alone. Chromium has the darkening
 (Blink's auto dark mode) but only as an always-on switch. Add
-TantalumAdaptiveDarkMode, off by default and offered in Settings >
+TantalumAdaptiveDarkMode, on by default and offered in Settings >
 Tantalum: while the preferred colour scheme is dark, it turns auto dark
 mode on for the page; Blink forces a scheme only on pages that declare
 none, so a page with its own dark colour-scheme keeps it. The value is
@@ -37,7 +37,7 @@ diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/ch
 +// light pages are darkened by Blink's auto dark mode; pages that declare a
 +// dark color-scheme of their own keep it, because Blink only forces a scheme
 +// on pages without one. Off by default; Settings > Tantalum turns it on.
-+BASE_FEATURE(kTantalumAdaptiveDarkMode, base::FEATURE_DISABLED_BY_DEFAULT);
++BASE_FEATURE(kTantalumAdaptiveDarkMode, base::FEATURE_ENABLED_BY_DEFAULT);
 +
 +bool TantalumForceDarkMode(const PrefService& prefs,
 +                           const WebPreferences& web_prefs) {

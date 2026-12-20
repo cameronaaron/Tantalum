@@ -145,16 +145,18 @@ async function switchedOn(round) {
 
 try {
   // 1. Off: websites get nothing.
-  await withBrowser([], async (evaluate) => {
+  await withBrowser(["--disable-features=TantalumOnDeviceTranslation"], async (evaluate) => {
     const r = await evaluate(translate);
     check(r.error !== undefined, "with the switch off, a website cannot use the Translator API", r);
   });
   check(!existsSync(translateKit), "with the switch off, nothing is downloaded");
-  await withBrowser(["--enable-features=TantalumOnDeviceTranslation"], async (evaluate) => {
+  // On is the default: no flag.
+  await withBrowser([], async (evaluate) => {
     const r = await evaluate(translate);
     check(r.error !== undefined, "with the switch on, a website still cannot use the Translator API", r);
   });
-  check(!existsSync(join(translateKit, "models")), "a website's attempt downloads no language pack");
+  // On is the default, so this is what a new profile does on its own.
+  check(!existsSync(translateKit), "with the switch on, nothing downloads until a page is translated");
 
   // 2. On.
   await switchedOn("first");
@@ -162,7 +164,7 @@ try {
   // 3. Off again: deleted.
   // Quit as soon as the browser is up. The delete must not rely on the browser
   // staying open long enough for an idle-time task.
-  await withBrowser([], async () => {});
+  await withBrowser(["--disable-features=TantalumOnDeviceTranslation"], async () => {});
   check(!existsSync(join(translateKit, "lib")) && !existsSync(join(translateKit, "models")), "turning the switch off deletes the engine and the pack");
   const state = JSON.parse(readFileSync(join(profile, "Local State"), "utf8"));
   // Every TranslateKit pref, the engine's and each pack's path and

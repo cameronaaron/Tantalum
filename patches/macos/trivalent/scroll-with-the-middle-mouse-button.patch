@@ -15,8 +15,8 @@ Offer middle-click autoscroll on macOS.
 Middle-click autoscroll is the Windows habit of clicking the scroll
 wheel on a page and pointing in the direction to scroll. Blink
 implements it, and Chromium turns it on for Windows (and behind a flag for
-Linux) but never for the Mac. Add TantalumMiddleClickAutoscroll, off by
-default and offered in Settings > Tantalum, which turns it on. Middle-
+Linux) but never for the Mac. Add TantalumMiddleClickAutoscroll, on by
+default and offered in Settings > Tantalum, which turns it off. Middle-
 clicking a link still opens it in a new tab.
 
 macOS build only: patches/macos/ is applied by tantalum-build and never by
@@ -33,7 +33,7 @@ diff --git a/third_party/blink/renderer/core/exported/web_view_impl.cc b/third_p
 +// Tantalum: pressing the middle button on a page and moving the pointer
 +// scrolls it, as on Windows. Off by default; Settings > Tantalum turns it on.
 +BASE_FEATURE(kTantalumMiddleClickAutoscroll,
-+             base::FEATURE_DISABLED_BY_DEFAULT);
++             base::FEATURE_ENABLED_BY_DEFAULT);
 +#endif
 +
  class EmptyEventListener final : public NativeEventListener {

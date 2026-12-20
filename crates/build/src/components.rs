@@ -552,8 +552,9 @@ reason = "Closed-source DRM module; not security data."
         // Widevine downloads unless the user switches it off.
         let widevine = &r.components["oimompecagnajdejgnnjijobebaeigek"];
         assert_eq!((widevine.decision, widevine.default), (Decision::Switch, Some(SwitchDefault::On)));
-        // TranslateKit stays off until the user turns translation on.
+        // TranslateKit is a switch, on by default; nothing downloads until a
+        // page is first translated.
         let translate_kit = &r.components["lbimbicckdokpoicboneldipejkhjgdg"];
-        assert_eq!((translate_kit.decision, translate_kit.default), (Decision::Switch, Some(SwitchDefault::Off)));
+        assert_eq!((translate_kit.decision, translate_kit.default), (Decision::Switch, Some(SwitchDefault::On)));
     }
 }

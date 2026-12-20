@@ -9,8 +9,9 @@
 // and play() is called from a script with no user gesture, after a real
 // click sent over the DevTools protocol (which gives the document activation).
 //
-// * By default play() is refused before a click and allowed after one.
-// * With TantalumBlockAutoplay on, play() is refused even after a click, and
+// * With TantalumBlockAutoplay off, play() is refused before a click and
+//   allowed after one, as in Chromium.
+// * With it on, the default, play() is refused even after a click, and
 //   allowed when the call itself has a user gesture.
 //
 // Exits non-zero on any failure. Needs Node 22 or later (global WebSocket).
@@ -166,18 +167,23 @@ async function play(args, { click, gesture }) {
     }
 }
 
-const ON = ["--enable-features=TantalumBlockAutoplay"];
-let r = await play([], { click: false, gesture: false });
-check(r === "NotAllowedError", `default: no sound before any click (${r})`);
-r = await play([], { click: true, gesture: false });
+// Blocking is on by default, so the "on" runs pass no flag.
+const ON = [];
+const OFF = ["--disable-features=TantalumBlockAutoplay"];
+let r = await play(OFF, { click: false, gesture: false });
+check(
+    r === "NotAllowedError",
+    `blocking off: no sound before any click (${r})`,
+);
+r = await play(OFF, { click: true, gesture: false });
 check(
     r === "played",
-    `default: sound allowed after a click on the page (${r})`,
+    `blocking off: sound allowed after a click on the page (${r})`,
 );
 r = await play(ON, { click: true, gesture: false });
 check(
     r === "NotAllowedError",
-    `blocking on: no sound even after a click on the page (${r})`,
+    `blocking on by default: no sound even after a click on the page (${r})`,
 );
 r = await play(ON, { click: false, gesture: true });
 check(r === "played", `blocking on: sound when the call is the gesture (${r})`);

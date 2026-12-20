@@ -150,11 +150,8 @@ const middleClickScrolls = async (open) => {
   return (await tab.eval("window.scrollY")) > 0;
 };
 
-// Both switches on, the browser dark.
-await withBrowser([
-  "--force-dark-mode",
-  "--enable-features=TantalumAdaptiveDarkMode,TantalumMiddleClickAutoscroll",
-], async (open) => {
+// Both switches on (their default), the browser dark.
+await withBrowser(["--force-dark-mode"], async (open) => {
   const plainTab = await open(plainPage);
   // Precondition: without it the darkening checks prove nothing.
   check(await plainTab.eval("matchMedia('(prefers-color-scheme: dark)').matches"),
@@ -167,7 +164,10 @@ await withBrowser([
 });
 
 // Both switches off, the browser dark: nothing changes.
-await withBrowser(["--force-dark-mode"], async (open) => {
+await withBrowser([
+  "--force-dark-mode",
+  "--disable-features=TantalumAdaptiveDarkMode,TantalumMiddleClickAutoscroll",
+], async (open) => {
   const plain = await (await open(plainPage)).pixel();
   check(!isDark(plain), `with the switch off a light page stays light (${plain})`);
   check(!(await middleClickScrolls(open)), "with the switch off a middle click does not scroll");

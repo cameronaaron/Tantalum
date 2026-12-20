@@ -12,7 +12,7 @@ See the License for the specific language governing permissions and limitations 
 
 Use on-device translation only while it is switched on
 
-Adds the TantalumOnDeviceTranslation switch, off by default. While it is
+Adds the TantalumOnDeviceTranslation switch, on by default. While it is
 off, the component allowlist refuses Google's TranslateKit engine and its
 language packs, and each start clears their prefs and deletes their files
 (the update service's next check drops cached downloads of anything it
@@ -172,7 +172,7 @@ diff --git a/components/component_updater/component_updater_service.cc b/compone
  
  namespace component_updater {
  
-+BASE_FEATURE(kTantalumOnDeviceTranslation, base::FEATURE_DISABLED_BY_DEFAULT);
++BASE_FEATURE(kTantalumOnDeviceTranslation, base::FEATURE_ENABLED_BY_DEFAULT);
 +
 +void AllowOnDeviceTranslationComponent(std::string_view id) {
 +  OnDeviceTranslationPacks().emplace(id);

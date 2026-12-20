@@ -235,10 +235,10 @@ new file mode 100644
 +    switches its downloads off.
 +  </div></details>
 +  <details><summary>Are there AI features? Can pages be translated?</summary><div>
-+    There are no AI features, and no telemetry. Translation is off until
-+    you turn on <b>Translate pages on this Mac</b> in Settings &gt;
-+    Tantalum; pages are then translated on your Mac and the text never
-+    leaves it.
++    There are no AI features, and no telemetry. Pages are translated on
++    your Mac: the engine downloads the first time you translate, and the
++    text never leaves the Mac. Turning off <b>Translate pages on this
++    Mac</b> in Settings &gt; Tantalum deletes the engine.
 +  </div></details>
 +  <details><summary>Does Tantalum talk to Google?</summary><div>
 +    As little as possible. Security data such as certificate revocation

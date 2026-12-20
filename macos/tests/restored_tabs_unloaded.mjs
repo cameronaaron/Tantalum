@@ -10,9 +10,10 @@
 // front, and quits cleanly so the session is saved; the second run restores
 // it, and the server records which pages the browser asks for again.
 //
-// * By default Chromium loads every restored tab. That is the control: it
-//   shows the harness restores the session at all.
-// * With TantalumKeepRestoredTabsUnloaded on, only the tab in front loads.
+// * With TantalumKeepRestoredTabsUnloaded off, Chromium loads every
+//   restored tab. That is the control: it shows the harness restores the
+//   session at all.
+// * With it on, the default, only the tab in front loads.
 //
 // Exits non-zero on any failure. Needs Node 22 or later (global WebSocket).
 import { spawn } from "node:child_process";
@@ -137,16 +138,16 @@ async function restore(args) {
     }
 }
 
-let r = await restore([]);
+let r = await restore(["--disable-features=TantalumKeepRestoredTabsUnloaded"]);
 check(
     ["a", "b", "c"].every((n) => r.loaded.includes(n)),
-    `default: every restored tab loads (control) ${JSON.stringify(r)}`,
+    `switched off: every restored tab loads (control) ${JSON.stringify(r)}`,
 );
-r = await restore(["--enable-features=TantalumKeepRestoredTabsUnloaded"]);
+r = await restore([]);
 check(
     ["a", "b", "c"].every((n) => r.restored.includes(n)) &&
         r.loaded.join() === "c",
-    `switched on: the three tabs come back, only the front one loads ${JSON.stringify(r)}`,
+    `on by default: the three tabs come back, only the front one loads ${JSON.stringify(r)}`,
 );
 
 server.close();
