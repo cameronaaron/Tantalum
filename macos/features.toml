@@ -615,6 +615,13 @@ patch = "macos/trivalent/swipe-sidebar-between-tabs.patch"
 description = "Tantalum: the same swipe moves to the next or previous tab instead. Off by default; when on it takes the swipe from profile switching."
 
 [[feature]]
+name = "TantalumHideToolbarOnScroll"
+ident = "kTantalumHideToolbarOnScroll"
+kind = "introduced"
+default = "enabled"
+patch = "macos/trivalent/tuck-the-toolbar-away-while-scrolling.patch"
+
+[[feature]]
 name = "WidevineComponentUpdates"
 ident = "kWidevineComponentUpdates"
 kind = "introduced"

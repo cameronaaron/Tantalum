@@ -1,0 +1,344 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+
+Hide the toolbar while a page scrolls down and show it again on a scroll
+up, on by default (Settings > Tantalum). It applies only with the tabs
+across the top: in the sidebar layouts the toolbar holds the window
+controls or sits in the sidebar, so it stays.
+
+The toolbar also comes back on a tab switch, a new page, Command-L or
+toolbar focus, and it never hides while focus is in it or Find is open.
+Hiding resizes the page, which near the bottom clamps the scroll position
+into a scroll up; that bounce keeps the toolbar until the next real scroll
+up. Only the window's own scroll counts, so pages that scroll inside an
+element don't trigger it.
+
+---
+diff --git a/chrome/browser/ui/views/frame/BUILD.gn b/chrome/browser/ui/views/frame/BUILD.gn
+index 45f3e5fdac..f3714c09eb 100644
+--- a/chrome/browser/ui/views/frame/BUILD.gn
++++ b/chrome/browser/ui/views/frame/BUILD.gn
+@@ -750,7 +750,11 @@ source_set("browser_view_header") {
+ }
+ 
+ source_set("browser_view") {
+-  sources = [ "browser_view.cc" ]
++  sources = [
++    "browser_view.cc",
++    "tantalum_toolbar_scroll_hider.cc",
++    "tantalum_toolbar_scroll_hider.h",
++  ]
+   public_deps = [ ":browser_view_header" ]
+   deps = [
+     ":app_menu_button",
+diff --git a/chrome/browser/ui/views/frame/browser_view.cc b/chrome/browser/ui/views/frame/browser_view.cc
+index e122e37743..266b7110d5 100644
+--- a/chrome/browser/ui/views/frame/browser_view.cc
++++ b/chrome/browser/ui/views/frame/browser_view.cc
+@@ -4,6 +4,8 @@
+ 
+ #include "chrome/browser/ui/views/frame/browser_view.h"
+ 
++#include "chrome/browser/ui/views/frame/tantalum_toolbar_scroll_hider.h"
++
+ #include <stdint.h>
+ 
+ #include <algorithm>
+@@ -1133,6 +1135,7 @@ BrowserView::~BrowserView() {
+   // Destroy the top controls slide controller first as it depends on the
+   // tabstrip model and the browser frame.
+   top_controls_slide_controller_.reset();
++  tantalum::ToolbarScrollHider::Detach(*this);
+ 
+   // All the tabs should have been destroyed already. If we were closed by the
+   // OS with some tabs than the BrowserNativeWidget should have destroyed them.
+@@ -2428,6 +2431,9 @@ PinnedToolbarActions* BrowserView::GetPinnedToolbarActions() {
+ }
+ 
+ void BrowserView::SetFocusToLocationBar(bool is_user_initiated) {
++  if (auto* hider = tantalum::ToolbarScrollHider::From(*this)) {
++    hider->Reveal();
++  }
+   // On Windows, changing focus to the location bar causes the browser window to
+   // become active. This can steal focus if the user has another window open
+   // already. On Chrome OS, changing focus makes a view believe it has a focus
+@@ -2491,6 +2497,9 @@ void BrowserView::ResetToolbarTabState(content::WebContents* contents) {
+ }
+ 
+ void BrowserView::FocusToolbar() {
++  if (auto* hider = tantalum::ToolbarScrollHider::From(*this)) {
++    hider->Reveal();
++  }
+   // Temporarily reveal the top-of-window views (if not already revealed) so
+   // that the toolbar is visible and is considered focusable. If the
+   // toolbar gains focus, ImmersiveModeController will keep the top-of-window
+@@ -3173,6 +3182,16 @@ void BrowserView::DisableTabStripEditingForTesting() {
+   tab_strip_view()->DisableTabStripEditingForTesting();  // IN-TEST
+ }
+ 
++namespace {
++
++// Tantalum: whether scrolling has tucked the toolbar away.
++bool ToolbarHiddenByScroll(const BrowserView& browser_view) {
++  auto* hider = tantalum::ToolbarScrollHider::From(browser_view);
++  return hider && hider->hidden();
++}
++
++}  // namespace
++
+ bool BrowserView::IsToolbarVisible() const {
+ #if BUILDFLAG(IS_MAC)
+   // Immersive full screen makes it possible to display the toolbar when
+@@ -3193,7 +3212,7 @@ bool BrowserView::IsToolbarVisible() const {
+               WindowFeatureController::WindowFeature::kFeatureToolbar) ||
+           WindowFeatureController::From(browser_)->SupportsWindowFeature(
+               WindowFeatureController::WindowFeature::kFeatureLocationBar)) &&
+-         toolbar_;
++         toolbar_ && !ToolbarHiddenByScroll(*this);
+ }
+ 
+ bool BrowserView::IsToolbarShowing() const {
+@@ -5202,6 +5221,8 @@ void BrowserView::AddedToWidget() {
+   }
+ #endif
+ 
++  tantalum::ToolbarScrollHider::MaybeAttach(*this);
++
+   LoadAccelerators();
+ 
+   // ImmersiveModeController may depend on the presence of a Widget, so it
+diff --git a/chrome/browser/ui/views/frame/tantalum_toolbar_scroll_hider.cc b/chrome/browser/ui/views/frame/tantalum_toolbar_scroll_hider.cc
+new file mode 100644
+index 0000000000..0775dff079
+--- /dev/null
++++ b/chrome/browser/ui/views/frame/tantalum_toolbar_scroll_hider.cc
+@@ -0,0 +1,144 @@
++// Copyright 2026 The Tantalum Authors
++// Licensed under the Apache License, Version 2.0; see
++// http://www.apache.org/licenses/LICENSE-2.0
++
++#include "chrome/browser/ui/views/frame/tantalum_toolbar_scroll_hider.h"
++
++#include <memory>
++
++#include "chrome/browser/ui/find_bar/find_bar.h"
++#include "chrome/browser/ui/find_bar/find_bar_controller.h"
++#include "chrome/browser/ui/tabs/tab_strip_model.h"
++#include "chrome/browser/ui/views/frame/browser_view.h"
++#include "chrome/browser/ui/views/toolbar/toolbar_view.h"
++#include "components/viz/common/vertical_scroll_direction.h"
++#include "ui/base/class_property.h"
++#include "ui/views/focus/focus_manager.h"
++#include "ui/views/widget/widget.h"
++
++DEFINE_UI_CLASS_PROPERTY_TYPE(tantalum::ToolbarScrollHider*)
++
++namespace tantalum {
++
++BASE_FEATURE(kTantalumHideToolbarOnScroll, base::FEATURE_ENABLED_BY_DEFAULT);
++
++namespace {
++
++DEFINE_OWNED_UI_CLASS_PROPERTY_KEY(ToolbarScrollHider,
++                                   kToolbarScrollHiderKey)
++
++// Hiding the toolbar makes the page taller. Near the bottom of a page that
++// clamps the scroll position, which arrives as a scroll up this soon after.
++constexpr base::TimeDelta kBounceWindow = base::Milliseconds(350);
++
++}  // namespace
++
++ToolbarScrollHider::ToolbarScrollHider(BrowserView& browser_view)
++    : browser_view_(browser_view) {
++  TabStripModel* model = browser_view.browser()->GetTabStripModel();
++  model->AddObserver(this);
++  Observe(model->GetActiveWebContents());
++}
++
++ToolbarScrollHider::~ToolbarScrollHider() {
++  browser_view_->browser()->GetTabStripModel()->RemoveObserver(this);
++}
++
++// static
++void ToolbarScrollHider::MaybeAttach(BrowserView& browser_view) {
++  if (!base::FeatureList::IsEnabled(kTantalumHideToolbarOnScroll) ||
++      !browser_view.GetIsNormalType()) {
++    return;
++  }
++  browser_view.SetProperty(kToolbarScrollHiderKey,
++                           std::make_unique<ToolbarScrollHider>(browser_view));
++}
++
++// static
++void ToolbarScrollHider::Detach(BrowserView& browser_view) {
++  browser_view.ClearProperty(kToolbarScrollHiderKey);
++}
++
++// static
++ToolbarScrollHider* ToolbarScrollHider::From(const BrowserView& browser_view) {
++  return browser_view.GetProperty(kToolbarScrollHiderKey);
++}
++
++bool ToolbarScrollHider::hidden() const {
++  return hidden_ && Applies();
++}
++
++void ToolbarScrollHider::Reveal() {
++  hold_shown_ = false;
++  SetHidden(false);
++  // Lay out now, so the address bar can take focus straight away.
++  if (views::Widget* widget = browser_view_->GetWidget()) {
++    widget->LayoutRootViewIfNecessary();
++  }
++}
++
++void ToolbarScrollHider::OnTabStripModelChanged(
++    TabStripModel* tab_strip_model,
++    const TabStripModelChange& change,
++    const TabStripSelectionChange& selection) {
++  if (selection.active_tab_changed()) {
++    Observe(selection.new_contents);
++    hold_shown_ = false;
++    SetHidden(false);
++  }
++}
++
++void ToolbarScrollHider::DidChangeVerticalScrollDirection(
++    viz::VerticalScrollDirection scroll_direction) {
++  if (!Applies()) {
++    return;
++  }
++  if (scroll_direction == viz::VerticalScrollDirection::kUp) {
++    if (hidden_ && base::TimeTicks::Now() - last_hide_ < kBounceWindow) {
++      // The page bounced: keep the toolbar until the next real scroll up.
++      hold_shown_ = true;
++    } else {
++      hold_shown_ = false;
++    }
++    SetHidden(false);
++  } else if (scroll_direction == viz::VerticalScrollDirection::kDown) {
++    if (!hold_shown_ && !InUse()) {
++      SetHidden(true);
++    }
++  }
++}
++
++void ToolbarScrollHider::PrimaryPageChanged(content::Page& page) {
++  hold_shown_ = false;
++  SetHidden(false);
++}
++
++bool ToolbarScrollHider::Applies() const {
++  return browser_view_->ShouldDrawTabStrip() &&
++         !browser_view_->ShouldDrawVerticalTabStrip() &&
++         !browser_view_->IsFullscreen();
++}
++
++bool ToolbarScrollHider::InUse() const {
++  ToolbarView* toolbar = browser_view_->toolbar();
++  views::FocusManager* focus_manager = browser_view_->GetFocusManager();
++  if (toolbar && focus_manager &&
++      toolbar->Contains(focus_manager->GetFocusedView())) {
++    return true;
++  }
++  FindBarController* find = FindBarController::From(browser_view_->browser());
++  return find && find->HasFindBar() && find->find_bar()->IsFindBarVisible();
++}
++
++void ToolbarScrollHider::SetHidden(bool hidden) {
++  if (hidden_ == hidden) {
++    return;
++  }
++  hidden_ = hidden;
++  if (hidden) {
++    last_hide_ = base::TimeTicks::Now();
++  }
++  browser_view_->InvalidateLayout();
++}
++
++}  // namespace tantalum
+diff --git a/chrome/browser/ui/views/frame/tantalum_toolbar_scroll_hider.h b/chrome/browser/ui/views/frame/tantalum_toolbar_scroll_hider.h
+new file mode 100644
+index 0000000000..3a3803eb04
+--- /dev/null
++++ b/chrome/browser/ui/views/frame/tantalum_toolbar_scroll_hider.h
+@@ -0,0 +1,70 @@
++// Copyright 2026 The Tantalum Authors
++// Licensed under the Apache License, Version 2.0; see
++// http://www.apache.org/licenses/LICENSE-2.0
++
++// Tantalum: hides the toolbar while a page is scrolled down and brings it
++// back when it is scrolled up. It applies only where the toolbar is a row of
++// its own under the tabs; in the sidebar layouts the toolbar also holds the
++// window controls, so it stays.
++
++#ifndef CHROME_BROWSER_UI_VIEWS_FRAME_TANTALUM_TOOLBAR_SCROLL_HIDER_H_
++#define CHROME_BROWSER_UI_VIEWS_FRAME_TANTALUM_TOOLBAR_SCROLL_HIDER_H_
++
++#include "base/feature_list.h"
++#include "base/memory/raw_ref.h"
++#include "base/time/time.h"
++#include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
++#include "content/public/browser/web_contents_observer.h"
++
++class BrowserView;
++
++namespace tantalum {
++
++BASE_DECLARE_FEATURE(kTantalumHideToolbarOnScroll);
++
++class ToolbarScrollHider : public TabStripModelObserver,
++                           public content::WebContentsObserver {
++ public:
++  explicit ToolbarScrollHider(BrowserView& browser_view);
++  ToolbarScrollHider(const ToolbarScrollHider&) = delete;
++  ToolbarScrollHider& operator=(const ToolbarScrollHider&) = delete;
++  ~ToolbarScrollHider() override;
++
++  // Creates the hider for a normal window when the switch is on.
++  static void MaybeAttach(BrowserView& browser_view);
++  static void Detach(BrowserView& browser_view);
++  static ToolbarScrollHider* From(const BrowserView& browser_view);
++
++  // Whether the toolbar should be left out of the layout right now.
++  bool hidden() const;
++  // Shows the toolbar, as before focusing the address bar.
++  void Reveal();
++
++ private:
++  // TabStripModelObserver:
++  void OnTabStripModelChanged(
++      TabStripModel* tab_strip_model,
++      const TabStripModelChange& change,
++      const TabStripSelectionChange& selection) override;
++
++  // content::WebContentsObserver:
++  void DidChangeVerticalScrollDirection(
++      viz::VerticalScrollDirection scroll_direction) override;
++  void PrimaryPageChanged(content::Page& page) override;
++
++  // Whether the toolbar is a row of its own under the tabs.
++  bool Applies() const;
++  // Whether the user is in the toolbar or the find bar.
++  bool InUse() const;
++  void SetHidden(bool hidden);
++
++  const raw_ref<BrowserView> browser_view_;
++  bool hidden_ = false;
++  // Set when hiding made the page bounce back up; cleared by a real scroll up.
++  bool hold_shown_ = false;
++  base::TimeTicks last_hide_;
++};
++
++}  // namespace tantalum
++
++#endif  // CHROME_BROWSER_UI_VIEWS_FRAME_TANTALUM_TOOLBAR_SCROLL_HIDER_H_

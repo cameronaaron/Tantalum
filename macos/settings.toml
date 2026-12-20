@@ -58,6 +58,12 @@ label = "Hide the profile button"
 summary = "Removes the profile picture from the toolbar."
 
 [[feature]]
+name = "TantalumHideToolbarOnScroll"
+section = "look"
+label = "Hide the toolbar while scrolling"
+summary = "With the tabs across the top, the toolbar tucks away while you scroll down a page and comes back when you scroll up. The sidebar layouts keep it."
+
+[[feature]]
 name = "TantalumLocalCalculator"
 section = "browsing"
 label = "Answer sums in the address bar"
