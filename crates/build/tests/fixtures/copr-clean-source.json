@@ -1,0 +1,37 @@
+{
+    "auto_rebuild": false,
+    "builds": {
+        "latest": null,
+        "latest_succeeded": {
+            "chroots": ["fedora-45-x86_64"],
+            "ended_on": 1797542978,
+            "id": 11543144,
+            "is_background": true,
+            "ownername": "secureblue",
+            "project_dirname": "trivalent",
+            "projectname": "trivalent",
+            "repo_url": "https://download.copr.fedorainfracloud.org/results/secureblue/trivalent",
+            "source_package": {
+                "name": "trivalent-chromium-clean-source",
+                "url": "https://download.copr.fedorainfracloud.org/results/secureblue/trivalent/srpm-builds/11543144/trivalent-chromium-clean-source-159.0.8154.112-898769.src.rpm",
+                "version": "159.0.8154.112-898769"
+            },
+            "started_on": 1797539071,
+            "state": "succeeded",
+            "submitted_on": 1797538700,
+            "submitter": null
+        }
+    },
+    "id": 2707740,
+    "name": "trivalent-chromium-clean-source",
+    "ownername": "secureblue",
+    "projectname": "trivalent",
+    "source_dict": {
+        "builddeps": "git wget",
+        "chroot": "fedora-45-x86_64",
+        "repos": "",
+        "resultdir": "",
+        "script": "#! /bin/sh -x \n\ngit clone https://github.com/secureblue/trivalent-chromium-clean-source.git\n/bin/bash ./trivalent-chromium-clean-source/copr_script.sh\n"
+    },
+    "source_type": "custom"
+}
