@@ -14,15 +14,15 @@ diff --git a/chrome/browser/ui/ui_features.cc b/chrome/browser/ui/ui_features.cc
 index e7c8cc09dd..d313942e5a 100644
 --- a/chrome/browser/ui/ui_features.cc
 +++ b/chrome/browser/ui/ui_features.cc
-@@ -29,6 +29,8 @@ bool IsProcessOverheadExperimentActive() {
-
+@@ -19,6 +19,8 @@ bool IsProcessOverheadExperimentActive() {
+ 
  namespace features {
-
+ 
 +BASE_FEATURE(kHideProfileIcon, base::FEATURE_DISABLED_BY_DEFAULT);
 +
  // Enables the migration of browser commands to Action API.
- BASE_FEATURE(kUseActionsForBrowserCommands, base::FEATURE_DISABLED_BY_DEFAULT);
-
+ BASE_FEATURE(kUseActionsForBrowserCommands, base::FEATURE_ENABLED_BY_DEFAULT);
+ 
 diff --git a/chrome/browser/ui/ui_features.h b/chrome/browser/ui/ui_features.h
 index 5588ad208d..b72a395db3 100644
 --- a/chrome/browser/ui/ui_features.h
@@ -40,8 +40,8 @@ diff --git a/chrome/browser/ui/views/toolbar/toolbar_view.cc b/chrome/browser/ui
 index 03aedd9edd..7472fd8814 100644
 --- a/chrome/browser/ui/views/toolbar/toolbar_view.cc
 +++ b/chrome/browser/ui/views/toolbar/toolbar_view.cc
-@@ -576,6 +576,9 @@ void ToolbarView::Init() {
-         AddChildView(std::make_unique<AvatarToolbarButton>(browser_view_));
+@@ -601,6 +601,9 @@ void ToolbarView::Init() {
+     avatar_ = AddChildView(std::make_unique<AvatarToolbarButton>(browser_));
      bool show_avatar_toolbar_button =
          AvatarToolbarButtonInterface::CanShowForProfile(browser_->GetProfile());
 +    if (browser_->GetProfile()->IsRegularProfile())

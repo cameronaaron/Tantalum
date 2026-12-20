@@ -14,16 +14,16 @@ diff --git a/chrome/browser/ui/webui/chrome_web_ui_configs.cc b/chrome/browser/u
 index 9daef52054..4ea0bb0a42 100644
 --- a/chrome/browser/ui/webui/chrome_web_ui_configs.cc
 +++ b/chrome/browser/ui/webui/chrome_web_ui_configs.cc
-@@ -55,6 +55,7 @@
- #include "chrome/browser/ui/webui/subresource_filter/subresource_filter_internals_ui.h"
+@@ -57,6 +57,7 @@
+ #include "chrome/browser/ui/webui/suggest_internals/suggest_internals_ui.h"
  #include "chrome/browser/ui/webui/sync_internals/sync_internals_ui.h"
  #include "chrome/browser/ui/webui/translate_internals/translate_internals_ui.h"
 +#include "chrome/browser/ui/webui/trivalent_faq.h"
  #include "chrome/browser/ui/webui/usb_internals/usb_internals_ui.h"
  #include "chrome/browser/ui/webui/version/version_ui.h"
  #include "components/enterprise/buildflags/buildflags.h"
-@@ -298,6 +299,7 @@ void RegisterChromeWebUIConfigs() {
-   map.AddWebUIConfig(std::make_unique<SiteEngagementUIConfig>());
+@@ -331,6 +332,7 @@ void RegisterChromeWebUIConfigs() {
+   map.AddWebUIConfig(std::make_unique<SuggestInternalsUIConfig>());
    map.AddWebUIConfig(std::make_unique<SyncInternalsUIConfig>());
    map.AddWebUIConfig(std::make_unique<TranslateInternalsUIConfig>());
 +  map.AddWebUIConfig(std::make_unique<TrivalentFAQUIConfig>());
@@ -34,8 +34,8 @@ diff --git a/chrome/common/webui_url_constants.cc b/chrome/common/webui_url_cons
 index f96fccfbc2..a058283fb5 100644
 --- a/chrome/common/webui_url_constants.cc
 +++ b/chrome/common/webui_url_constants.cc
-@@ -74,6 +74,7 @@ bool IsSystemWebUIHost(std::string_view host) {
- // These hosts will also be suggested by BuiltinProvider.
+@@ -82,6 +82,7 @@ bool IsSystemWebUIHost(std::string_view host) {
+ // Add hosts here to be suggested by BuiltinProvider.
  base::span<const base::cstring_view> ChromeURLHosts() {
    static constexpr auto kChromeURLHosts = std::to_array<base::cstring_view>({
 +      "trivalent-faq",

@@ -36,9 +36,9 @@ diff --git a/ui/views/views_features.cc b/ui/views/views_features.cc
 index 47077e1687..17c16f9bf0 100644
 --- a/ui/views/views_features.cc
 +++ b/ui/views/views_features.cc
-@@ -11,6 +11,8 @@ namespace views::features {
- 
- // Please keep alphabetized.
+@@ -19,6 +19,8 @@ namespace views::features {
+ BASE_FEATURE(kAllowWindowCaptureExclusionInRemoteSessions,
+              base::FEATURE_DISABLED_BY_DEFAULT);
  
 +BASE_FEATURE(kMiddleClickCopyPaste, base::FEATURE_ENABLED_BY_DEFAULT);
 +
@@ -56,8 +56,8 @@ index 888a16fb62..25ba68dee7 100644
 +VIEWS_EXPORT BASE_DECLARE_FEATURE(kMiddleClickCopyPaste);
 +
  // Please keep alphabetized.
+ VIEWS_EXPORT BASE_DECLARE_FEATURE(kAllowWindowCaptureExclusionInRemoteSessions);
  VIEWS_EXPORT BASE_DECLARE_FEATURE(kApplyInitialUrlToWebContents);
- VIEWS_EXPORT BASE_DECLARE_FEATURE(kEnableInputProtection);
 
 diff --git a/third_party/blink/renderer/core/editing/selection_controller.cc b/third_party/blink/renderer/core/editing/selection_controller.cc
 index 5e867c3f30..695e5f5704 100644

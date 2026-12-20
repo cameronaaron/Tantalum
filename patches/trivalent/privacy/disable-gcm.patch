@@ -14,11 +14,11 @@ diff --git a/components/gcm_driver/gcm_driver_desktop.cc b/components/gcm_driver
 index 17c2038bff..81d3b08c63 100644
 --- a/components/gcm_driver/gcm_driver_desktop.cc
 +++ b/components/gcm_driver/gcm_driver_desktop.cc
-@@ -1160,6 +1160,7 @@ void GCMDriverDesktop::SetAccountTokens(
+@@ -1002,6 +1002,7 @@ void GCMDriverDesktop::SetAccountTokens(
  
  GCMClient::Result GCMDriverDesktop::EnsureStarted(
      GCMClient::StartMode start_mode) {
 +  return GCMClient::GCM_DISABLED; // Disable GCM
    DCHECK(ui_thread_->RunsTasksInCurrentSequence());
  
-   if (gcm_started_)
+   if (gcm_started_) {

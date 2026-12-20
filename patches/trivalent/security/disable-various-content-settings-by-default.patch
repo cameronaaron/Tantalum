@@ -14,8 +14,8 @@ diff --git a/components/content_settings/core/browser/content_settings_registry.
 index c9b9e27bc4..c921ae625f 100644
 --- a/components/content_settings/core/browser/content_settings_registry.cc
 +++ b/components/content_settings/core/browser/content_settings_registry.cc
-@@ -412,7 +412,7 @@ void ContentSettingsRegistry::Init() {
-            PermissionSettingsInfo::EXCEPTIONS_ON_SECURE_ORIGINS_ONLY);
+@@ -361,7 +361,7 @@ void ContentSettingsRegistry::Init() {
+       PermissionSettingsInfo::EXCEPTIONS_ON_SECURE_ORIGINS_ONLY);
  
    Register(ContentSettingsType::PAYMENT_HANDLER, "payment-handler",
 -           CONTENT_SETTING_ALLOW, WebsiteSettingsInfo::UNSYNCABLE,

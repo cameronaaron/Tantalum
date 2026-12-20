@@ -14,8 +14,8 @@ diff --git a/chrome/browser/profiles/profile.cc b/chrome/browser/profiles/profil
 index 9fbd8722ba..02c3f00b32 100644
 --- a/chrome/browser/profiles/profile.cc
 +++ b/chrome/browser/profiles/profile.cc
-@@ -328,7 +328,7 @@ const char Profile::kProfileKey[] = "__PROFILE__";
- void Profile::RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
+@@ -334,7 +334,7 @@ const char Profile::kProfileKey[] = "__PROFILE__";
+   registry->RegisterBooleanPref(prefs::kIncognitoStartup, true);
    registry->RegisterBooleanPref(
        prefs::kSearchSuggestEnabled,
 -      true,

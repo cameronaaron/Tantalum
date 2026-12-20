@@ -76,9 +76,9 @@ diff --git a/chrome/browser/resources/settings/search_page/search_page.html.ts b
 index a04498131d..64ab734881 100644
 --- a/chrome/browser/resources/settings/search_page/search_page.html.ts
 +++ b/chrome/browser/resources/settings/search_page/search_page.html.ts
-@@ -85,6 +85,13 @@ export function getHtml(this: SettingsSearchPageElement) {
-           @click="${this.onManageSearchEnginesClick_}"
-           role-description="$i18n{subpageArrowRoleDescription}"></cr-link-row>
+@@ -100,6 +100,13 @@ export function getHtml(this: SettingsSearchPageElement) {
+           role-description="$i18n{subpageArrowRoleDescription}">
+       </cr-link-row>
      ` : ''}
 +
 +    <settings-toggle-button id="searchSuggestToggle"
@@ -94,19 +94,19 @@ diff --git a/chrome/browser/resources/settings/search_page/search_page.ts b/chro
 index d17043c336..7039a41962 100644
 --- a/chrome/browser/resources/settings/search_page/search_page.ts
 +++ b/chrome/browser/resources/settings/search_page/search_page.ts
-@@ -15,6 +15,7 @@ import './extension_controlled_message.js';
- import './search_engine_icon.js';
+@@ -16,6 +16,7 @@ import './extension_controlled_message.js';
  import './search_engine_list_dialog.js';
+ import './search_engine_more_engines_dialog.js';
  import '../settings_page/settings_section.js';
 +import '../controls/settings_toggle_button.js';
-
+ 
  import {PrefServiceObserverMixinLit} from '/shared/settings/prefs2/pref_service_observer_mixin_lit.js';
  import type {CrToastElement} from 'chrome://resources/cr_elements/cr_toast/cr_toast.js';
-@@ -23,6 +24,7 @@ import {WebUiListenerMixinLit} from 'chrome://resources/cr_elements/web_ui_liste
- import {assert} from 'chrome://resources/js/assert.js';
+@@ -25,6 +26,7 @@ import {WebUiListenerMixinLit} from 'chrome://resources/cr_elements/web_ui_liste
+ import {focusWithoutInk} from 'chrome://resources/js/focus_without_ink.js';
  import type {PropertyValues} from 'chrome://resources/lit/v3_0/lit.rollup.js';
  import {CrLitElement} from 'chrome://resources/lit/v3_0/lit.rollup.js';
 +import type {SettingsToggleButtonElement} from '../controls/settings_toggle_button.js';
-
+ 
  import {loadTimeData} from '../i18n_setup.js';
  import {routes} from '../route.js';
