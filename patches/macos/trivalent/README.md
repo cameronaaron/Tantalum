@@ -93,6 +93,7 @@ Windows. Resolve it when the series moves.
 | `zzzzzzz-hide-elements-of-a-page.patch` | Adds Hide Element and Show Hidden Elements to a page's context menu, remembered per site. |
 | `zzzzzzzz-add-tab-and-split-commands.patch` | Adds Darken This Site, Rename Tab, Go Back to Pinned Page and split-below commands; the command bar runs every command it offers. |
 | `zzzzzzzzz-add-profile-and-closed-tab-commands.patch` | Adds Next and Previous Profile, Close All Tabs, Undo Clear Tabs and Reopen Closed Window. |
+| `zzzzzzzzzz-copy-the-whole-page-as-an-image.patch` | Adds Copy Whole Page as Image, which copies all of the page, not just what is on screen. |
 | `detect-page-languages-offline.patch` | Detects page languages with CLD3, which is built in and runs offline, instead of a TFLite model that only Google's Optimization Guide service delivers. |
 | `use-on-device-translation-only-when-switched-on.patch` | Adds the on-device translation switch, on by default: only while it is on may Google's TranslateKit engine and its language packs download and update; while it is off each start deletes them. Websites may not use the engine through the Translator API. |
 | `wire-translate-menus-to-on-device-translation.patch` | With on-device translation on, the page menu's Translate item and the context menu's "Translate to ..." translate the page's main frame on this Mac with TranslateKit, in a network-less sandboxed process, and show the original again; text is written back as text, never HTML. |

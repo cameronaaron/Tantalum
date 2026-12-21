@@ -1,0 +1,360 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+Adds File > Copy Whole Page as Image, also in the command bar. It asks the
+page's own DevTools agent, in the browser process, for the page's full size
+and then for a screenshot beyond the viewport, and copies the picture to the
+clipboard. Pages taller or wider than 16384 points are cut there. Nothing
+leaves the Mac and no DevTools window opens.
+---
+diff --git a/chrome/app/chrome_command_ids.h b/chrome/app/chrome_command_ids.h
+index 42941c0b7b..c9d0b50aab 100644
+--- a/chrome/app/chrome_command_ids.h
++++ b/chrome/app/chrome_command_ids.h
+@@ -115,6 +115,8 @@
+ #define IDC_TANTALUM_CLOSE_ALL_TABS 34125
+ #define IDC_TANTALUM_UNDO_CLEAR_TABS 34126
+ #define IDC_TANTALUM_REOPEN_CLOSED_WINDOW 34127
++// Tantalum: copies a picture of the whole page (File menu).
++#define IDC_TANTALUM_CAPTURE_FULL_PAGE 34128
+ #define IDC_SEARCH                      34035
+ #define IDC_MINIMIZE_WINDOW             34046
+ #define IDC_MAXIMIZE_WINDOW             34047
+diff --git a/chrome/app/generated_resources.grd b/chrome/app/generated_resources.grd
+index 7439cedce2..d5392a4bb5 100644
+--- a/chrome/app/generated_resources.grd
++++ b/chrome/app/generated_resources.grd
+@@ -15142,6 +15142,9 @@ Please help our engineers fix this problem. Tell us what happened right before y
+         <message name="IDS_TANTALUM_CAPTURE_VISIBLE_PAGE_MAC" desc="In Title Case: The Mac File menu item that copies the visible part of the page to the clipboard as an image.">
+           Copy Visible Page as Image
+         </message>
++        <message name="IDS_TANTALUM_CAPTURE_FULL_PAGE_MAC" desc="In Title Case: The Mac File menu item that copies the whole page, including what is scrolled out of view, to the clipboard as an image.">
++          Copy Whole Page as Image
++        </message>
+         <message name="IDS_TANTALUM_COPY_DIAGNOSTICS_MAC" desc="In Title Case: The Mac Help menu item that copies the browser's version and the system's version to the clipboard, for a bug report.">
+           Copy Diagnostics
+         </message>
+diff --git a/chrome/browser/autocomplete/chrome_autocomplete_provider_client.cc b/chrome/browser/autocomplete/chrome_autocomplete_provider_client.cc
+index d6f1707254..3c15fa85f8 100644
+--- a/chrome/browser/autocomplete/chrome_autocomplete_provider_client.cc
++++ b/chrome/browser/autocomplete/chrome_autocomplete_provider_client.cc
+@@ -1004,6 +1004,7 @@ constexpr TantalumCommand kTantalumCommands[] = {
+     {IDC_TANTALUM_DARKEN_SITE, IDS_TANTALUM_DARKEN_SITE_MAC},
+     {IDC_SHARING_HUB_SCREENSHOT, IDS_TANTALUM_CAPTURE_AREA_MAC},
+     {IDC_TANTALUM_CAPTURE_VISIBLE_PAGE, IDS_TANTALUM_CAPTURE_VISIBLE_PAGE_MAC},
++    {IDC_TANTALUM_CAPTURE_FULL_PAGE, IDS_TANTALUM_CAPTURE_FULL_PAGE_MAC},
+     {IDC_TANTALUM_COPY_DIAGNOSTICS, IDS_TANTALUM_COPY_DIAGNOSTICS_MAC},
+     {IDC_TANTALUM_REPORT_PROBLEM, IDS_TANTALUM_REPORT_PROBLEM_MAC},
+     {IDC_TANTALUM_COPY_TAB_ADDRESSES, IDS_TANTALUM_COPY_TAB_ADDRESSES_MAC},
+diff --git a/chrome/browser/ui/BUILD.gn b/chrome/browser/ui/BUILD.gn
+index c56c1fec23..9f4b4c026d 100644
+--- a/chrome/browser/ui/BUILD.gn
++++ b/chrome/browser/ui/BUILD.gn
+@@ -831,6 +831,8 @@ if (!is_android) {
+   source_set("browser_commands_impl") {
+     sources = [
+       "browser_commands.cc",
++      "tantalum_full_page_capture.cc",
++      "tantalum_full_page_capture.h",
+       "tantalum_recent_tabs.h",
+       "tantalum_tab_tidy.h",
+     ]
+@@ -988,6 +990,7 @@ if (!is_android) {
+       "//ui/base/clipboard",
+       "//ui/events",
+       "//ui/gfx",
++      "//ui/gfx/codec",
+       "//ui/gfx/geometry",
+     ]
+     if (is_win || is_mac || is_linux) {
+diff --git a/chrome/browser/ui/actions/chrome_action_id.h b/chrome/browser/ui/actions/chrome_action_id.h
+index 243eb3e6c9..150a7f4f91 100644
+--- a/chrome/browser/ui/actions/chrome_action_id.h
++++ b/chrome/browser/ui/actions/chrome_action_id.h
+@@ -390,6 +390,7 @@
+   E(kActionTantalumFocusOtherSplitPane, IDC_TANTALUM_FOCUS_OTHER_SPLIT_PANE) \
+   E(kActionTantalumSwapSplitPanes, IDC_TANTALUM_SWAP_SPLIT_PANES) \
+   E(kActionTantalumCaptureVisiblePage, IDC_TANTALUM_CAPTURE_VISIBLE_PAGE) \
++  E(kActionTantalumCaptureFullPage, IDC_TANTALUM_CAPTURE_FULL_PAGE) \
+   E(kActionTantalumCopyDiagnostics, IDC_TANTALUM_COPY_DIAGNOSTICS) \
+   E(kActionTantalumReportProblem, IDC_TANTALUM_REPORT_PROBLEM) \
+   E(kActionTantalumDarkenSite, IDC_TANTALUM_DARKEN_SITE) \
+diff --git a/chrome/browser/ui/browser_actions.cc b/chrome/browser/ui/browser_actions.cc
+index 4ccdf93586..a405b3254f 100644
+--- a/chrome/browser/ui/browser_actions.cc
++++ b/chrome/browser/ui/browser_actions.cc
+@@ -471,6 +471,7 @@ void BrowserActions::InitializeTantalumActions() {
+            {kActionTantalumFocusOtherSplitPane, IDC_TANTALUM_FOCUS_OTHER_SPLIT_PANE},
+            {kActionTantalumSwapSplitPanes, IDC_TANTALUM_SWAP_SPLIT_PANES},
+            {kActionTantalumCaptureVisiblePage, IDC_TANTALUM_CAPTURE_VISIBLE_PAGE},
++           {kActionTantalumCaptureFullPage, IDC_TANTALUM_CAPTURE_FULL_PAGE},
+            {kActionTantalumCopyDiagnostics, IDC_TANTALUM_COPY_DIAGNOSTICS},
+            {kActionTantalumReportProblem, IDC_TANTALUM_REPORT_PROBLEM},
+            {kActionTantalumDarkenSite, IDC_TANTALUM_DARKEN_SITE},
+diff --git a/chrome/browser/ui/browser_command_controller.cc b/chrome/browser/ui/browser_command_controller.cc
+index d8ee638f37..a0dce38653 100644
+--- a/chrome/browser/ui/browser_command_controller.cc
++++ b/chrome/browser/ui/browser_command_controller.cc
+@@ -940,6 +940,9 @@ void BrowserCommandController::HandleCommandWithDisposition(
+     case IDC_TANTALUM_CAPTURE_VISIBLE_PAGE:
+       CaptureVisiblePage(browser_);
+       break;
++    case IDC_TANTALUM_CAPTURE_FULL_PAGE:
++      CaptureFullPage(browser_);
++      break;
+     case IDC_TANTALUM_COPY_DIAGNOSTICS:
+       CopyDiagnostics();
+       break;
+@@ -2233,6 +2236,7 @@ void BrowserCommandController::InitCommandState() {
+                                          supports_tabs);
+   command_updater_->UpdateCommandEnabled(IDC_TANTALUM_CAPTURE_VISIBLE_PAGE,
+                                          true);
++  command_updater_->UpdateCommandEnabled(IDC_TANTALUM_CAPTURE_FULL_PAGE, true);
+   command_updater_->UpdateCommandEnabled(IDC_TANTALUM_COPY_DIAGNOSTICS, true);
+   command_updater_->UpdateCommandEnabled(IDC_TANTALUM_REPORT_PROBLEM, true);
+   // Only while adaptive dark mode is on; the item does nothing otherwise.
+diff --git a/chrome/browser/ui/browser_commands.cc b/chrome/browser/ui/browser_commands.cc
+index 461658c465..f5f6cbdf4c 100644
+--- a/chrome/browser/ui/browser_commands.cc
++++ b/chrome/browser/ui/browser_commands.cc
+@@ -90,6 +90,7 @@
+ #include "chrome/browser/ui/browser_command_controller.h"
+ #include "chrome/browser/ui/browser_init_state.h"
+ #include "chrome/browser/ui/browser_live_tab_context.h"
++#include "chrome/browser/ui/tantalum_full_page_capture.h"
+ #include "chrome/browser/ui/browser_tabstrip.h"
+ #include "chrome/browser/ui/browser_window.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_features.h"
+@@ -2327,6 +2328,11 @@ void CaptureVisiblePage(BrowserWindowInterface* browser) {
+       }));
+ }
+ 
++void CaptureFullPage(BrowserWindowInterface* browser) {
++  tantalum::CaptureFullPage(
++      browser->GetTabStripModel()->GetActiveWebContents());
++}
++
+ std::string TantalumDiagnostics() {
+   return base::StrCat({"Tantalum ", version_info::GetVersionNumber(), "\n",
+                        "macOS ", base::SysInfo::OperatingSystemVersion(), " (",
+diff --git a/chrome/browser/ui/browser_commands.h b/chrome/browser/ui/browser_commands.h
+index f0eb1bb6d5..4652130a6c 100644
+--- a/chrome/browser/ui/browser_commands.h
++++ b/chrome/browser/ui/browser_commands.h
+@@ -248,6 +248,8 @@ void SwapSplitPanes(BrowserWindowInterface* browser);
+ // Tantalum: copies the visible part of the active page to the clipboard as
+ // an image. Nothing is saved or sent.
+ void CaptureVisiblePage(BrowserWindowInterface* browser);
++// Tantalum: copies a picture of the whole active page to the clipboard.
++void CaptureFullPage(BrowserWindowInterface* browser);
+ // Tantalum: the browser's and the system's versions, one per line, for a
+ // bug report. Nothing about pages or the profile.
+ std::string TantalumDiagnostics();
+diff --git a/chrome/browser/ui/cocoa/main_menu_builder.mm b/chrome/browser/ui/cocoa/main_menu_builder.mm
+index d2a78e9b49..4ca2c3f186 100644
+--- a/chrome/browser/ui/cocoa/main_menu_builder.mm
++++ b/chrome/browser/ui/cocoa/main_menu_builder.mm
+@@ -187,6 +187,8 @@ NSMenuItem* BuildFileMenu(NSApplication* nsapp,
+                   .remove_if(is_pwa),
+               Item(IDS_TANTALUM_CAPTURE_VISIBLE_PAGE_MAC)
+                   .command_id(IDC_TANTALUM_CAPTURE_VISIBLE_PAGE),
++              Item(IDS_TANTALUM_CAPTURE_FULL_PAGE_MAC)
++                  .command_id(IDC_TANTALUM_CAPTURE_FULL_PAGE),
+               Item().is_separator()
+                   .remove_if(is_pwa),
+               Item(IDS_SHARE_MAC)
+diff --git a/chrome/browser/ui/tantalum_full_page_capture.cc b/chrome/browser/ui/tantalum_full_page_capture.cc
+new file mode 100644
+index 0000000000..0bb8c560f5
+--- /dev/null
++++ b/chrome/browser/ui/tantalum_full_page_capture.cc
+@@ -0,0 +1,155 @@
++// Copyright 2026 The Tantalum Authors
++// Licensed under the Apache License, Version 2.0; see
++// http://www.apache.org/licenses/LICENSE-2.0
++
++#include "chrome/browser/ui/tantalum_full_page_capture.h"
++
++#include <algorithm>
++#include <memory>
++#include <optional>
++#include <string>
++#include <string_view>
++#include <vector>
++
++#include "base/base64.h"
++#include "base/containers/span.h"
++#include "base/functional/bind.h"
++#include "base/json/json_reader.h"
++#include "base/json/json_writer.h"
++#include "base/memory/scoped_refptr.h"
++#include "base/strings/string_view_util.h"
++#include "base/task/sequenced_task_runner.h"
++#include "base/values.h"
++#include "content/public/browser/devtools_agent_host.h"
++#include "content/public/browser/devtools_agent_host_client.h"
++#include "content/public/browser/web_contents.h"
++#include "third_party/skia/include/core/SkBitmap.h"
++#include "ui/base/clipboard/scoped_clipboard_writer.h"
++#include "ui/gfx/codec/png_codec.h"
++
++namespace tantalum {
++
++namespace {
++
++// Taller pages are cut here, the size a GPU texture can hold.
++constexpr double kMaxSide = 16384;
++
++// Asks the page's own DevTools agent for its full size, then for a
++// screenshot of all of it, and puts that on the clipboard. Deletes itself
++// when done or when the page goes away.
++class FullPageCapture : public content::DevToolsAgentHostClient {
++ public:
++  explicit FullPageCapture(scoped_refptr<content::DevToolsAgentHost> host)
++      : host_(std::move(host)) {}
++
++  void Start() {
++    if (!host_->AttachClient(this)) {
++      Finish();
++      return;
++    }
++    Send(1, "Page.getLayoutMetrics", base::DictValue());
++  }
++
++  // content::DevToolsAgentHostClient:
++  void DispatchProtocolMessage(content::DevToolsAgentHost*,
++                               base::span<const uint8_t> message) override {
++    std::optional<base::DictValue> reply = base::JSONReader::ReadDict(
++        base::as_string_view(message),
++        base::JSON_PARSE_CHROMIUM_EXTENSIONS);
++    if (!reply) {
++      return;
++    }
++    const std::optional<int> id = reply->FindInt("id");
++    const base::DictValue* result = reply->FindDict("result");
++    if (!id) {
++      return;  // An event.
++    }
++    if (!result) {
++      Finish();
++      return;
++    }
++    if (*id == 1) {
++      const base::DictValue* size = result->FindDict("cssContentSize");
++      const std::optional<double> width =
++          size ? size->FindDouble("width") : std::nullopt;
++      const std::optional<double> height =
++          size ? size->FindDouble("height") : std::nullopt;
++      if (!width || !height || *width < 1 || *height < 1) {
++        Finish();
++        return;
++      }
++      base::DictValue clip;
++      clip.Set("x", 0);
++      clip.Set("y", 0);
++      clip.Set("width", std::min(*width, kMaxSide));
++      clip.Set("height", std::min(*height, kMaxSide));
++      clip.Set("scale", 1);
++      base::DictValue params;
++      params.Set("format", "png");
++      params.Set("captureBeyondViewport", true);
++      params.Set("clip", std::move(clip));
++      Send(2, "Page.captureScreenshot", std::move(params));
++      return;
++    }
++    if (*id == 2) {
++      const std::string* data = result->FindString("data");
++      std::optional<std::vector<uint8_t>> png =
++          data ? base::Base64Decode(*data) : std::nullopt;
++      if (png) {
++        const SkBitmap bitmap = gfx::PNGCodec::Decode(*png);
++        if (!bitmap.drawsNothing()) {
++          ui::ScopedClipboardWriter(ui::ClipboardBuffer::kCopyPaste)
++              .WriteImage(bitmap);
++        }
++      }
++      Finish();
++    }
++  }
++
++  void AgentHostClosed(content::DevToolsAgentHost*) override {
++    host_ = nullptr;
++    Finish();
++  }
++
++ private:
++  void Send(int id, std::string_view method, base::DictValue params) {
++    base::DictValue message;
++    message.Set("id", id);
++    message.Set("method", method);
++    message.Set("params", std::move(params));
++    const std::optional<std::string> json = base::WriteJson(message);
++    if (json) {
++      host_->DispatchProtocolMessage(this, base::as_byte_span(*json));
++    }
++  }
++
++  // Detaches and deletes this once the current call has returned.
++  void Finish() {
++    if (finished_) {
++      return;
++    }
++    finished_ = true;
++    if (host_) {
++      host_->DetachClient(this);
++      host_ = nullptr;
++    }
++    base::SequencedTaskRunner::GetCurrentDefault()->DeleteSoon(FROM_HERE,
++                                                               this);
++  }
++
++  scoped_refptr<content::DevToolsAgentHost> host_;
++  bool finished_ = false;
++};
++
++}  // namespace
++
++void CaptureFullPage(content::WebContents* contents) {
++  if (!contents) {
++    return;
++  }
++  // Owned by itself until Finish().
++  (new FullPageCapture(content::DevToolsAgentHost::GetOrCreateFor(contents)))
++      ->Start();
++}
++
++}  // namespace tantalum
+diff --git a/chrome/browser/ui/tantalum_full_page_capture.h b/chrome/browser/ui/tantalum_full_page_capture.h
+new file mode 100644
+index 0000000000..933d41aeda
+--- /dev/null
++++ b/chrome/browser/ui/tantalum_full_page_capture.h
+@@ -0,0 +1,20 @@
++// Copyright 2026 The Tantalum Authors
++// Licensed under the Apache License, Version 2.0; see
++// http://www.apache.org/licenses/LICENSE-2.0
++
++#ifndef CHROME_BROWSER_UI_TANTALUM_FULL_PAGE_CAPTURE_H_
++#define CHROME_BROWSER_UI_TANTALUM_FULL_PAGE_CAPTURE_H_
++
++namespace content {
++class WebContents;
++}
++
++namespace tantalum {
++
++// Copies a picture of the whole of `contents`'s page, not just what is on
++// screen, to the clipboard. Pages taller or wider than 16384 points are cut.
++void CaptureFullPage(content::WebContents* contents);
++
++}  // namespace tantalum
++
++#endif  // CHROME_BROWSER_UI_TANTALUM_FULL_PAGE_CAPTURE_H_
