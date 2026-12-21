@@ -121,3 +121,4 @@ Windows. Resolve it when the series moves.
 | `zzzzzzzzzzzzzzzzzzz-minimal-window.patch` | Adds a minimal window that hides the sidebar's address bar until it's wanted. |
 | `zzzzzzzzzzzzzzzzzzzz-new-tab-group-menu-item.patch` | Adds File > New Tab Group. |
 | `zzzzzzzzzzzzzzzzzzzzz-move-gesture-reader-to-rust.patch` | Moves the mouse-gesture reader into Rust, behind Tantalum's one cxx bridge. |
+| `zzzzzzzzzzzzzzzzzzzzzz-hold-tabs-after-a-quick-move.patch` | Keeps a dragged sidebar tab held over another after a quick move; the rule moves into Rust. |

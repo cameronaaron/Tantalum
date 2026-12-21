@@ -9,10 +9,9 @@ mod common;
 use std::fs;
 use std::process::Command;
 
-const PATCH: &str = "patches/macos/trivalent/zzzzzzzzzzzzzzzzzzzzz-move-gesture-reader-to-rust.patch";
 const CRATE: &str = "chrome/browser/tantalum_rust/";
 
-/// Every file under `patches/` that a patch creates, with its text.
+/// Every file a patch under `patches/` creates, as first written.
 fn created(suffix: &str) -> Vec<(String, String, String)> {
     let mut out = Vec::new();
     let mut stack = vec![common::repo().join("patches")];
@@ -23,8 +22,11 @@ fn created(suffix: &str) -> Vec<(String, String, String)> {
                 stack.push(path);
             } else if path.extension().is_some_and(|e| e == "patch") {
                 let text = fs::read_to_string(&path).unwrap();
+                let mut new_file = false;
                 for line in text.lines() {
-                    if let Some(file) = line.strip_prefix("+++ b/").filter(|f| f.ends_with(suffix)) {
+                    if line.starts_with("--- ") {
+                        new_file = line == "--- /dev/null";
+                    } else if let Some(file) = line.strip_prefix("+++ b/").filter(|f| new_file && f.ends_with(suffix)) {
                         let name = path.file_name().unwrap().to_string_lossy().into_owned();
                         out.push((name, file.to_owned(), common::created_file(&text, file)));
                     }
@@ -35,14 +37,13 @@ fn created(suffix: &str) -> Vec<(String, String, String)> {
     out
 }
 
-#[test]
-fn the_shipped_gesture_reader_passes_its_tests() {
-    let patch = fs::read_to_string(common::repo().join(PATCH)).unwrap();
-    let source = common::created_file(&patch, &format!("{CRATE}gestures.rs"));
+/// Builds one logic module of the crate, as the patches create it, with
+/// rustc and runs its tests.
+fn run_module_tests(name: &str, source: &str) {
     let dir = tempfile::tempdir().unwrap();
-    let file = dir.path().join("gestures.rs");
-    fs::write(&file, &source).unwrap();
-    let exe = dir.path().join("gestures");
+    let file = dir.path().join(name);
+    fs::write(&file, source).unwrap();
+    let exe = dir.path().join("tests");
     // The browser builds its Rust as edition 2024 with warnings as errors.
     let built = Command::new("rustc")
         .args(["--edition=2024", "--test", "-D", "warnings"])
@@ -51,9 +52,25 @@ fn the_shipped_gesture_reader_passes_its_tests() {
         .arg(&exe)
         .output()
         .unwrap();
-    assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
+    assert!(built.status.success(), "{name}: {}", String::from_utf8_lossy(&built.stderr));
     let ran = Command::new(&exe).output().unwrap();
-    assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stdout));
+    assert!(ran.status.success(), "{name}: {}", String::from_utf8_lossy(&ran.stdout));
+}
+
+#[test]
+fn every_shipped_module_passes_its_tests() {
+    let modules: Vec<_> = created(".rs")
+        .into_iter()
+        .filter(|(_, f, _)| f.starts_with(CRATE) && !f.ends_with("/lib.rs") && !f.ends_with("/bridge.rs"))
+        .collect();
+    let names: Vec<&str> = modules.iter().map(|(_, f, _)| &f[CRATE.len()..]).collect();
+    for expected in ["gestures.rs", "contact.rs"] {
+        assert!(names.contains(&expected), "{expected} is shipped: {names:?}");
+    }
+    for (_, file, text) in &modules {
+        assert!(text.contains("#[cfg(test)]"), "{file} has tests");
+        run_module_tests(&file[CRATE.len()..], text);
+    }
 }
 
 #[test]
@@ -95,4 +112,54 @@ fn unsafe_code_is_allowed_only_on_the_cxx_bridge() {
         .map(|(_, f, _)| f)
         .collect();
     assert_eq!(builds, [format!("{CRATE}BUILD.gn")], "only the in-browser crate may set allow_unsafe");
+}
+
+#[test]
+fn no_later_edit_adds_unsafe_rust() {
+    // created() sees each file as first written; this reads every line any
+    // patch adds to a Rust file, edits to the crate included.
+    let lint = ["unsafe", "_code"].concat();
+    let mut stack = vec![common::repo().join("patches")];
+    let mut edits = 0;
+    while let Some(dir) = stack.pop() {
+        for entry in fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                stack.push(path);
+                continue;
+            }
+            if !path.extension().is_some_and(|e| e == "patch") {
+                continue;
+            }
+            let text = fs::read_to_string(&path).unwrap();
+            let mut file = String::new();
+            let mut created = false;
+            for line in text.lines() {
+                if let Some(f) = line.strip_prefix("+++ b/") {
+                    file = f.to_owned();
+                } else if line.starts_with("--- ") {
+                    created = line == "--- /dev/null";
+                } else if let Some(added) = line.strip_prefix('+').filter(|_| file.ends_with("BUILD.gn")) {
+                    let name = path.file_name().unwrap().to_string_lossy();
+                    assert!(created || !added.contains("allow_unsafe"), "{name} lets {file} build unsafe Rust");
+                } else if let Some(added) = line.strip_prefix('+').filter(|_| file.ends_with(".rs")) {
+                    edits += usize::from(!created);
+                    let code = added.trim();
+                    if code.starts_with("//") {
+                        continue;
+                    }
+                    let name = path.file_name().unwrap().to_string_lossy();
+                    assert!(
+                        !code.split(|c: char| !c.is_alphanumeric() && c != '_').any(|w| w == "unsafe"),
+                        "{name} adds unsafe code to {file}"
+                    );
+                    assert!(
+                        created || !code.contains(&format!("allow({lint})")),
+                        "{name} allows unsafe code in an edit to {file}"
+                    );
+                }
+            }
+        }
+    }
+    assert!(edits > 0, "the crate's later edits are read");
 }

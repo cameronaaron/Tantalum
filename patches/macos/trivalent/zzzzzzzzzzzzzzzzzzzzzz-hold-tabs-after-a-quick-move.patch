@@ -1,0 +1,520 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+Keeps a dragged sidebar tab held over another tab after a quick move.
+
+The hold over another tab used to start only when a move landed in that
+tab's middle half, about 16 points. A quick drag could jump from one side
+of it to the other in a single move, so the tab slid past instead of
+holding, and the drop neither grouped nor split. Now a move that crosses
+the middle half holds too, and a hold lasts until the dragged tab's centre
+leaves the tab, so a small shake after stopping doesn't end it.
+
+The rule moves from a C++ header into contact.rs in Tantalum's in-browser
+Rust crate, with its tests.
+---
+diff --git a/chrome/browser/tantalum_rust/BUILD.gn b/chrome/browser/tantalum_rust/BUILD.gn
+index adc38d678e..30c4536879 100644
+--- a/chrome/browser/tantalum_rust/BUILD.gn
++++ b/chrome/browser/tantalum_rust/BUILD.gn
+@@ -11,6 +11,7 @@ rust_static_library("tantalum_rust") {
+   allow_unsafe = true
+   sources = [
+     "bridge.rs",
++    "contact.rs",
+     "gestures.rs",
+     "lib.rs",
+   ]
+diff --git a/chrome/browser/tantalum_rust/bridge.rs b/chrome/browser/tantalum_rust/bridge.rs
+index a2fc158d93..854950a475 100644
+--- a/chrome/browser/tantalum_rust/bridge.rs
++++ b/chrome/browser/tantalum_rust/bridge.rs
+@@ -5,6 +5,7 @@
+ //! The cxx boundary. Only the generated glue is unsafe; everything it calls
+ //! is safe Rust in the other modules.
+ 
++use crate::contact;
+ use crate::gestures;
+ 
+ #[allow(unsafe_code)]
+@@ -20,7 +21,24 @@ mod ffi {
+         NewTab,
+     }
+ 
++    /// Where a dragged sidebar tab goes over another tab.
++    enum ContactZone {
++        Outside,
++        Before,
++        Hold,
++        After,
++    }
++
+     extern "Rust" {
++        fn tab_contact_zone(
++            centre: i32,
++            previous: i32,
++            has_previous: bool,
++            held: bool,
++            top: i32,
++            height: i32,
++        ) -> ContactZone;
++
+         type StrokeTracker;
+         fn new_stroke_tracker() -> Box<StrokeTracker>;
+         fn start(self: &mut StrokeTracker, x: f32, y: f32);
+@@ -30,6 +48,23 @@ mod ffi {
+     }
+ }
+ 
++fn tab_contact_zone(
++    centre: i32,
++    previous: i32,
++    has_previous: bool,
++    held: bool,
++    top: i32,
++    height: i32,
++) -> ffi::ContactZone {
++    let previous = has_previous.then_some(previous);
++    match contact::zone_at(centre, previous, held, top, height) {
++        contact::Zone::Outside => ffi::ContactZone::Outside,
++        contact::Zone::Before => ffi::ContactZone::Before,
++        contact::Zone::Hold => ffi::ContactZone::Hold,
++        contact::Zone::After => ffi::ContactZone::After,
++    }
++}
++
+ struct StrokeTracker(gestures::StrokeTracker);
+ 
+ fn new_stroke_tracker() -> Box<StrokeTracker> {
+diff --git a/chrome/browser/tantalum_rust/contact.rs b/chrome/browser/tantalum_rust/contact.rs
+new file mode 100644
+index 0000000000..682de00c6c
+--- /dev/null
++++ b/chrome/browser/tantalum_rust/contact.rs
+@@ -0,0 +1,217 @@
++// Copyright 2026 The Tantalum Authors
++// Licensed under the Apache License, Version 2.0; see
++// http://www.apache.org/licenses/LICENSE-2.0
++
++//! Where a tab dragged in the vertical tab strip goes when its centre is
++//! over another tab: above it, held over it (so a drop groups or splits the
++//! two), or below it. Only the standard library is used, so Tantalum's
++//! `cargo test` can build and test this file on its own.
++#![forbid(unsafe_code)]
++
++/// The top and bottom quarter of a tab reorder; the middle half holds.
++const EDGE_FRACTION: i32 = 4;
++
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub enum Zone {
++    /// The dragged tab's centre is not over this tab.
++    Outside,
++    /// The dragged tab goes above this tab.
++    Before,
++    /// The dragged tab keeps its place, held over this tab.
++    Hold,
++    /// The dragged tab goes below this tab.
++    After,
++}
++
++/// Where a dragged tab whose centre is at `centre` goes, over a tab that
++/// spans `top..top + height`.
++///
++/// Measured from the dragged tab's centre, as Chromium's reorder is. A hold
++/// starts in the middle half, or when the centre crossed the middle half
++/// since the last move (`previous`), as a quick drag skips it. Once held
++/// (`held`), the tab stays held until the centre leaves it, so it moves past
++/// only when it reaches the next tab.
++pub fn zone_at(centre: i32, previous: Option<i32>, held: bool, top: i32, height: i32) -> Zone {
++    if height <= 0 || centre < top || centre >= top + height {
++        return Zone::Outside;
++    }
++    let edge = height / EDGE_FRACTION;
++    let (hold_top, hold_end) = (top + edge, top + height - edge);
++    if held || (hold_top..hold_end).contains(&centre) {
++        return Zone::Hold;
++    }
++    let crossed = previous.is_some_and(|p| {
++        (p < hold_top && centre >= hold_end) || (p >= hold_end && centre < hold_top)
++    });
++    if crossed {
++        Zone::Hold
++    } else if centre < hold_top {
++        Zone::Before
++    } else {
++        Zone::After
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::{zone_at, Zone};
++
++    const DRAGGED: char = 'D';
++
++    /// Chromium's own reorder, which applies when no tab is under the centre.
++    fn chromium_reorder(order: &str, centre: i32, height: i32) -> String {
++        let rest: String = order.chars().filter(|&c| c != DRAGGED).collect();
++        let mut after_dragged = false;
++        for (i, c) in order.chars().enumerate() {
++            if c == DRAGGED {
++                after_dragged = true;
++                continue;
++            }
++            let child_centre = i as i32 * height + height / 2;
++            let adjusted = if after_dragged { child_centre - height } else { child_centre };
++            if centre < adjusted + height / 2 {
++                let at = rest.find(c).unwrap();
++                return format!("{}{DRAGGED}{}", &rest[..at], &rest[at..]);
++            }
++        }
++        format!("{rest}{DRAGGED}")
++    }
++
++    struct Run {
++        order: String,
++        /// The tab held over after each move, if any.
++        held: Vec<Option<char>>,
++    }
++
++    /// Drags the D tab's centre to `to` in moves of `step` pixels. With
++    /// `remember` false, each move is judged on its own, as the first
++    /// version of the rule did.
++    fn drag(order: &str, to: i32, height: i32, step: i32, remember: bool) -> Run {
++        let mut order = order.to_owned();
++        let mut centre = order.find(DRAGGED).unwrap() as i32 * height + height / 2;
++        // A drag starts a few points from the tab's own place, so the first
++        // move is measured from there.
++        let mut previous = Some(centre);
++        let mut held: Option<char> = None;
++        let mut run = Run { order: String::new(), held: Vec::new() };
++        while centre != to {
++            centre = if to > centre { (centre + step).min(to) } else { (centre - step).max(to) };
++            let mut decided = false;
++            let mut now_held = None;
++            let mut reordered = false;
++            for (i, c) in order.clone().chars().enumerate() {
++                if c == DRAGGED {
++                    continue;
++                }
++                let top = i as i32 * height;
++                let was_held = remember && held == Some(c);
++                let zone =
++                    zone_at(centre, if remember { previous } else { None }, was_held, top, height);
++                if zone == Zone::Outside {
++                    continue;
++                }
++                decided = true;
++                let mut rest: String = order.chars().filter(|&x| x != DRAGGED).collect();
++                let at = rest.find(c).unwrap();
++                match zone {
++                    Zone::Hold => now_held = Some(c),
++                    Zone::Before => rest.insert(at, DRAGGED),
++                    _ => rest.insert(at + 1, DRAGGED),
++                }
++                if zone != Zone::Hold {
++                    reordered = rest != order;
++                    order = rest;
++                }
++                break;
++            }
++            if !decided {
++                let next = chromium_reorder(&order, centre, height);
++                reordered = next != order;
++                order = next;
++            }
++            held = now_held;
++            previous = if reordered { None } else { Some(centre) };
++            run.held.push(held);
++        }
++        run.order = order;
++        run
++    }
++
++    #[test]
++    fn the_rule_on_one_tab() {
++        let z = |c, p, h| zone_at(c, p, h, 100, 40);
++        assert_eq!(z(99, None, false), Zone::Outside, "above the tab is outside");
++        assert_eq!(z(140, None, false), Zone::Outside, "below the tab is outside");
++        assert_eq!(z(100, None, false), Zone::Before, "its top edge is the top quarter");
++        assert_eq!(z(109, None, false), Zone::Before, "the top quarter puts it above");
++        assert_eq!(z(110, None, false), Zone::Hold, "the middle half holds");
++        assert_eq!(z(129, None, false), Zone::Hold, "the middle half holds to its end");
++        assert_eq!(z(130, None, false), Zone::After, "the bottom quarter puts it below");
++        assert_eq!(
++            zone_at(120, None, false, 100, 0),
++            Zone::Outside,
++            "a tab with no height is never held"
++        );
++        assert_eq!(z(135, Some(105), false), Zone::Hold, "jumping across the middle holds");
++        assert_eq!(z(102, Some(138), false), Zone::Hold, "jumping up across the middle holds");
++        assert_eq!(
++            z(135, Some(115), false),
++            Zone::After,
++            "leaving the middle without a hold moves it"
++        );
++        assert_eq!(z(135, Some(132), true), Zone::Hold, "a hold lasts to the tab's edge");
++        assert_eq!(z(99, Some(135), true), Zone::Outside, "and ends past it");
++    }
++
++    #[test]
++    fn slow_drags_hold_and_pass() {
++        for height in [28, 32, 36, 40] {
++            let down = drag("DAB", 2 * height + height / 4, height, 1, true);
++            assert!(
++                down.held.contains(&Some('A')),
++                "dragging down holds over the next tab ({height})"
++            );
++            assert_eq!(down.order, "ADB", "dragging on past it moves the tab below it ({height})");
++            let up = drag("ABD", height - height / 4 - 1, height, 1, true);
++            assert!(
++                up.held.contains(&Some('B')),
++                "dragging up holds over the tab above ({height})"
++            );
++            assert_eq!(up.order, "ADB", "dragging on past it moves the tab above it ({height})");
++            let stop = drag("DAB", height + height / 2, height, 1, true);
++            assert_eq!(
++                (stop.order.as_str(), stop.held.last()),
++                ("DAB", Some(&Some('A'))),
++                "stopping over the next tab holds it ({height})"
++            );
++        }
++    }
++
++    #[test]
++    fn quick_drags_still_hold() {
++        for height in [28, 32, 36, 40] {
++            // One move from the dragged tab's middle to the next tab's
++            // bottom quarter skips the middle half.
++            let to = height + height - height / 8;
++            let one_move = to - height / 2;
++            let old = drag("DAB", to, height, one_move, false);
++            assert_eq!(old.order, "ADB", "the old rule lets a quick drag slip past ({height})");
++            let new = drag("DAB", to, height, one_move, true);
++            assert_eq!(
++                (new.order.as_str(), new.held.last()),
++                ("DAB", Some(&Some('A'))),
++                "a quick drag that stops over the next tab holds it ({height})"
++            );
++            let jitter = drag("DAB", to + 2, height, one_move, true);
++            assert_eq!(
++                jitter.order, "DAB",
++                "a small shake after stopping keeps the hold ({height})"
++            );
++            let on = drag("DAB", 2 * height + height / 4, height, height * 3 / 4, true);
++            assert_eq!(
++                on.order, "ADB",
++                "a quick drag that keeps going still moves past ({height})"
++            );
++        }
++    }
++}
+diff --git a/chrome/browser/tantalum_rust/lib.rs b/chrome/browser/tantalum_rust/lib.rs
+index 6b4deef57b..cc5486bddc 100644
+--- a/chrome/browser/tantalum_rust/lib.rs
++++ b/chrome/browser/tantalum_rust/lib.rs
+@@ -7,4 +7,5 @@
+ #![deny(unsafe_code)]
+ 
+ mod bridge;
++mod contact;
+ mod gestures;
+diff --git a/chrome/browser/ui/views/tabs/common/BUILD.gn b/chrome/browser/ui/views/tabs/common/BUILD.gn
+index 3f19bd057b..30ce00734c 100644
+--- a/chrome/browser/ui/views/tabs/common/BUILD.gn
++++ b/chrome/browser/ui/views/tabs/common/BUILD.gn
+@@ -50,7 +50,6 @@ source_set("impl") {
+     "child_view_targeter_delegate.cc",
+     "child_view_targeter_delegate.h",
+     "dragged_tabs_container.cc",
+-    "tantalum_tab_contact.h",
+     "horizontal_tab_style_views.cc",
+     "horizontal_tab_style_views.h",
+     "pinned_tab_container_view.cc",
+@@ -104,6 +103,7 @@ source_set("impl") {
+   deps = [
+     "//base:i18n",
+     "//cc/paint",
++    "//chrome/browser/tantalum_rust",
+     "//chrome/app/theme:theme_resources",
+     "//chrome/browser:primitives",
+     "//chrome/browser/dictation",
+diff --git a/chrome/browser/ui/views/tabs/common/dragged_tabs_container.cc b/chrome/browser/ui/views/tabs/common/dragged_tabs_container.cc
+index 11d2e8f5e5..075c9ddccf 100644
+--- a/chrome/browser/ui/views/tabs/common/dragged_tabs_container.cc
++++ b/chrome/browser/ui/views/tabs/common/dragged_tabs_container.cc
+@@ -17,6 +17,7 @@
+ #include "base/task/sequenced_task_runner.h"
+ #include "base/time/time.h"
+ #include "base/types/to_address.h"
++#include "chrome/browser/tantalum_rust/bridge.rs.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #include "chrome/browser/ui/layout_constants.h"
+ #include "chrome/browser/ui/tabs/tab_group_model.h"
+@@ -30,7 +31,6 @@
+ #include "chrome/browser/ui/views/tabs/common/tab_strip_utils.h"
+ #include "chrome/browser/ui/views/tabs/common/tab_strip_view.h"
+ #include "chrome/browser/ui/views/tabs/common/tab_view.h"
+-#include "chrome/browser/ui/views/tabs/common/tantalum_tab_contact.h"
+ #include "chrome/browser/ui/views/tabs/dragging/drag_session_data.h"
+ #include "chrome/browser/ui/views/tabs/dragging/tab_drag_target.h"
+ #include "components/split_tabs/split_tab_visual_data.h"
+@@ -371,11 +371,24 @@ bool DraggedTabsContainer::UpdateGroupOnContactTarget(
+     const gfx::Rect& dragged_tab_bounds,
+     const gfx::Point& point_in_container,
+     std::optional<const TabCollectionNode*>& reorder_before) {
+-  using tantalum::contact::Zone;
++  using tantalum_rust::ContactZone;
+   TabView* target = nullptr;
+   if (group_on_contact_eligible_) {
+     const auto& children = GetLayoutForDrag().child_layouts;
+     const int centre_y = dragged_tab_bounds.CenterPoint().y();
++    // A quick drag can skip a tab's middle between two moves, so the rule
++    // also sees where the last move left the centre. The first move is
++    // measured from the dragged tab's own place.
++    if (!last_contact_centre_y_) {
++      for (const auto& child_layout : children) {
++        if (GetDragHandler().IsViewDragging(*child_layout.child_view)) {
++          last_contact_centre_y_ = child_layout.bounds.CenterPoint().y();
++          break;
++        }
++      }
++    }
++    const std::optional<int> previous = last_contact_centre_y_;
++    last_contact_centre_y_ = centre_y;
+     for (size_t i = 0; i < children.size(); ++i) {
+       const auto& child_layout = children[i];
+       if (!child_layout.visible ||
+@@ -383,9 +396,12 @@ bool DraggedTabsContainer::UpdateGroupOnContactTarget(
+         continue;
+       }
+       const gfx::Rect& bounds = child_layout.bounds;
+-      const Zone zone =
+-          tantalum::contact::ZoneAt(centre_y, bounds.y(), bounds.height());
+-      if (zone == Zone::kOutside) {
++      const bool held =
++          group_on_contact_target_.view() == child_layout.child_view.get();
++      const ContactZone zone = tantalum_rust::tab_contact_zone(
++          centre_y, previous.value_or(0), previous.has_value(), held,
++          bounds.y(), bounds.height());
++      if (zone == ContactZone::Outside) {
+         continue;
+       }
+       const TabCollectionNode* node =
+@@ -393,11 +409,11 @@ bool DraggedTabsContainer::UpdateGroupOnContactTarget(
+       if (!node || node->type() != TabCollectionNode::Type::TAB) {
+         break;  // Chromium's own reorder past groups and splits.
+       }
+-      if (zone == Zone::kBefore) {
++      if (zone == ContactZone::Before) {
+         reorder_before = node;
+         break;
+       }
+-      if (zone == Zone::kAfter) {
++      if (zone == ContactZone::After) {
+         // Before the next view that is not being dragged; none: the end.
+         reorder_before = nullptr;
+         for (size_t j = i + 1; j < children.size(); ++j) {
+@@ -752,6 +768,7 @@ void DraggedTabsContainer::ResetDragState() {
+   base::AutoReset<bool> reset_drag_state(&is_resetting_drag_state_, true);
+   ClearGroupOnContactTarget();
+   group_on_contact_eligible_ = false;
++  last_contact_centre_y_.reset();
+   // Don't immediately clear `dragging_views_` so that the host view has a
+   // chance to lay the dragged views out at their expected positions rather
+   // than relying on `DraggedTabsContainer` to lay them out with
+@@ -1025,6 +1042,8 @@ void DraggedTabsContainer::HandleTabDragInContainer(
+                                                        *reorder_before) ||
+         !*reorder_before) {
+       host_view_->InvalidateLayout();
++      // The tabs moved; the next move starts a fresh measure.
++      last_contact_centre_y_.reset();
+     }
+     return;
+   }
+@@ -1055,6 +1074,7 @@ void DraggedTabsContainer::HandleTabDragInContainer(
+   // intentionally invalidate layout here to support resizing the container as
+   // the drag exceeds its bounds.
+   if (drag_handler.HandleDraggedTabsIntoPosition(*collection_node_, target)) {
++    last_contact_centre_y_.reset();
+     if (drag_axes_ == DragAxes::kHorizontalOnly) {
+       last_move_drag_x_ = point_in_container.x();
+     }
+diff --git a/chrome/browser/ui/views/tabs/common/dragged_tabs_container.h b/chrome/browser/ui/views/tabs/common/dragged_tabs_container.h
+index c45540f8d9..80e81d5e09 100644
+--- a/chrome/browser/ui/views/tabs/common/dragged_tabs_container.h
++++ b/chrome/browser/ui/views/tabs/common/dragged_tabs_container.h
+@@ -313,6 +313,8 @@ class DraggedTabsContainer : public TabDragTarget,
+   // Tantalum: whether the pointer is over the right half of that tab, which
+   // puts the dragged tab on the right when the drop opens a split instead.
+   bool contact_on_right_ = false;
++  // Tantalum: the dragged tab's centre at the last move, for the hold rule.
++  std::optional<int> last_contact_centre_y_;
+ };
+ 
+ #endif  // CHROME_BROWSER_UI_VIEWS_TABS_COMMON_DRAGGED_TABS_CONTAINER_H_
+diff --git a/chrome/browser/ui/views/tabs/common/tantalum_tab_contact.h b/chrome/browser/ui/views/tabs/common/tantalum_tab_contact.h
+deleted file mode 100644
+index c1f62f786e..0000000000
+--- a/chrome/browser/ui/views/tabs/common/tantalum_tab_contact.h
++++ /dev/null
+@@ -1,51 +0,0 @@
+-// Copyright 2026 The Tantalum Authors
+-// Licensed under the Apache License, Version 2.0; see
+-// http://www.apache.org/licenses/LICENSE-2.0
+-
+-// Tantalum: where a tab dragged in the vertical tab strip goes when its
+-// centre is over another tab: above it, held over it (so that a drop groups
+-// or splits the two), or below it. Only the standard library is used, so the
+-// same file compiles in Tantalum's `cargo test`; dragged_tabs_container.cc
+-// uses it.
+-
+-#ifndef CHROME_BROWSER_UI_VIEWS_TABS_COMMON_TANTALUM_TAB_CONTACT_H_
+-#define CHROME_BROWSER_UI_VIEWS_TABS_COMMON_TANTALUM_TAB_CONTACT_H_
+-
+-namespace tantalum::contact {
+-
+-// The top and bottom quarter of a tab reorder; the middle half holds.
+-inline constexpr int kEdgeFraction = 4;
+-
+-enum class Zone {
+-  kOutside,  // The dragged tab's centre is not over this tab.
+-  kBefore,   // Top quarter: the dragged tab goes above this tab.
+-  kHold,     // Middle half: the dragged tab keeps its place, held over this
+-             // tab; dropping it there groups or splits the two.
+-  kAfter,    // Bottom quarter: the dragged tab goes below this tab.
+-};
+-
+-// Where a dragged tab whose centre is at `centre_y` goes, over a tab that
+-// spans [top, top + height).
+-//
+-// Measured from the dragged tab's centre, as Chromium's own reorder is, and
+-// deciding the reorder too. Chromium moves a dragged tab past the next one as
+-// soon as its centre reaches that tab's top edge; with the hold measured from
+-// the pointer and Chromium's reorder left in place, the next tab had always
+-// moved away before the pointer reached its middle, so a hold never began.
+-constexpr Zone ZoneAt(int centre_y, int top, int height) {
+-  if (height <= 0 || centre_y < top || centre_y >= top + height) {
+-    return Zone::kOutside;
+-  }
+-  const int edge = height / kEdgeFraction;
+-  if (centre_y < top + edge) {
+-    return Zone::kBefore;
+-  }
+-  if (centre_y >= top + height - edge) {
+-    return Zone::kAfter;
+-  }
+-  return Zone::kHold;
+-}
+-
+-}  // namespace tantalum::contact
+-
+-#endif  // CHROME_BROWSER_UI_VIEWS_TABS_COMMON_TANTALUM_TAB_CONTACT_H_
