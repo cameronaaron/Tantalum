@@ -88,3 +88,29 @@ fn without_home_the_updater_writes_nothing_where_it_was_started() {
     let left: Vec<_> = fs::read_dir(cwd.path()).unwrap().flatten().map(|e| e.file_name()).collect();
     assert!(left.is_empty(), "the launcher wrote {left:?} into its working directory");
 }
+
+/// A test copy (or any build under another bundle ID) never checks for or
+/// installs updates, so it keeps running the code it was built from.
+#[test]
+fn a_test_copy_never_starts_an_update_check() {
+    let dir = bundle();
+    fs::write(
+        dir.path().join("Tantalum.app/Contents/Info.plist"),
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>io.github.cameronaaron.Tantalum.test</string>
+</dict></plist>
+"#,
+    )
+    .unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let out = Command::new(dir.path().join("Tantalum.app/Contents/MacOS/Tantalum"))
+        .env_clear()
+        .env("HOME", home.path())
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let stamp = home.path().join("Library/Application Support/Tantalum/update-last-check");
+    assert!(!stamp.exists(), "a test copy started an update check");
+}

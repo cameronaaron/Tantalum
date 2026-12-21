@@ -195,7 +195,7 @@ fn run() -> Result<std::convert::Infallible, String> {
             whats_new = Some(page);
         }
     }
-    update_io::maybe_check_in_background(&wrapper, &home);
+    update_io::maybe_check_in_background(&wrapper, &app, &home);
     let browser = browser_path(&wrapper)?;
 
     let (trusted, mut warnings) = config::system_files(Path::new(SYSTEM_DIR), &|p| Ownership::of(p));

@@ -897,8 +897,13 @@ Files the launcher downloads and copies carry no quarantine flag, even
 though the app sets `LSFileQuarantineEnabled`: a probe app with that key,
 started through Launch Services from an approved quarantined copy, wrote
 files with `curl`, `ditto` and the shell, and none were flagged. So an
-update should not bring back the first-open warning; build 2 will be the
-first end-to-end check.
+update should not bring back the first-open warning.
+
+The first real update happened by accident: a local build started through
+Launch Services fetched build 2, checked it and swapped it in. That build
+was a test copy, so the launcher now updates only an app whose bundle ID is
+the product's own; test copies and builds renamed to another ID keep the
+code they were built from (`crates/launcher/tests/exec.rs`).
 
 Known limits: with ad hoc signing there is no Team ID, so the signatures
 and the hash are the whole of the check; a program running as

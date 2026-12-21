@@ -300,6 +300,14 @@ fn verify_with(bytes: &[u8], signature: &str, public_key: &str, context: &[u8]) 
     if ml_ok && slh_ok { Ok(()) } else { Err(UpdateError::SignatureMismatch) }
 }
 
+/// Whether the app with this bundle ID takes updates. Only the product's own
+/// ID does: a test copy or a build renamed to another ID keeps the code it
+/// was built from, so it is never swapped for a release.
+#[must_use]
+pub fn updates_bundle(bundle_id: Option<&str>) -> bool {
+    bundle_id == Some(product::BUNDLE_ID)
+}
+
 /// Whether a verified manifest is an update for `installed_build`.
 #[must_use]
 pub fn is_newer(m: &Manifest, installed_build: u64) -> bool {
@@ -476,6 +484,19 @@ pub fn undo_swap(aside: &Path, current: &Path) -> Result<(), UpdateError> {
     fs::rename(aside, current).map_err(io(aside))?;
     let _ = fs::remove_dir_all(&failed);
     Ok(())
+}
+
+#[cfg(test)]
+mod bundle_tests {
+    use super::*;
+
+    #[test]
+    fn only_the_products_own_bundle_takes_updates() {
+        assert!(updates_bundle(Some(product::BUNDLE_ID)));
+        assert!(!updates_bundle(Some(&format!("{}.test", product::BUNDLE_ID))));
+        assert!(!updates_bundle(Some("org.example.Fork")));
+        assert!(!updates_bundle(None));
+    }
 }
 
 #[cfg(test)]

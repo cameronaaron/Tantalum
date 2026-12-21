@@ -95,6 +95,12 @@ fn team_id(app: &Path) -> Result<Option<String>, String> {
     Ok(text.lines().find_map(|l| l.strip_prefix("TeamIdentifier=")).filter(|t| *t != "not set").map(str::to_owned))
 }
 
+/// Whether `app` is the product itself rather than a test copy or a build
+/// under another bundle ID.
+fn takes_updates(app: &Path) -> bool {
+    update::updates_bundle(bundle_id(app).ok().as_deref())
+}
+
 fn bundle_id(app: &Path) -> Result<String, String> {
     run(Command::new("/usr/libexec/PlistBuddy")
         .args(["-c", "Print :CFBundleIdentifier"])
@@ -151,6 +157,9 @@ fn with_mounted<T>(image: &Path, mount: &Path, f: impl FnOnce(&Path) -> Result<T
 /// signed manifest, its signature and the image beside `app` for the next
 /// launch, which verifies them all again. Returns what happened.
 pub fn check(app: &Path) -> Result<String, String> {
+    if !takes_updates(app) {
+        return Err(format!("this copy isn't {}, so it doesn't update", product::BUNDLE_ID));
+    }
     let token = token()?;
     let token = token.as_deref();
     let latest =
@@ -217,6 +226,10 @@ pub enum Applied {
 pub fn apply_staged(app: &Path, profile: &Path) -> Result<Applied, String> {
     let staging = update::staging_dir(app);
     let Ok(manifest) = fs::read(staging.join(update::MANIFEST)) else { return Ok(Applied::Nothing) };
+    if !takes_updates(app) {
+        let _ = fs::remove_dir_all(&staging);
+        return Ok(Applied::Nothing);
+    }
     let discard = |why: String| {
         let _ = fs::remove_dir_all(&staging);
         Ok(Applied::Note(why))
@@ -294,7 +307,7 @@ fn install(app: &Path, staging: &Path, m: &update::Manifest) -> Result<(), Insta
 /// Starts a background check, at most once a day, detached from the browser.
 /// Without an absolute home directory it does nothing: the stamp and log
 /// would otherwise land relative to wherever the launcher was started.
-pub fn maybe_check_in_background(wrapper: &Path, home: &Path) {
+pub fn maybe_check_in_background(wrapper: &Path, app: &Path, home: &Path) {
     if !home.is_absolute() {
         return;
     }
@@ -302,7 +315,7 @@ pub fn maybe_check_in_background(wrapper: &Path, home: &Path) {
     let due = fs::metadata(&stamp)
         .and_then(|m| m.modified())
         .map_or(true, |t| SystemTime::now().duration_since(t).map_or(true, |age| age >= CHECK_EVERY));
-    if !due {
+    if !due || !takes_updates(app) {
         return;
     }
     if let Some(dir) = stamp.parent() {
