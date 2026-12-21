@@ -19,7 +19,8 @@ What it adds on macOS:
 - 71 bundled ad, tracker and annoyance filter lists, each switchable in
   Tantalum Control;
 - build, packaging and settings tools written in Rust that forbid `unsafe`
-  code.
+  code, and new browser pieces (such as the mouse-gesture reader) in safe
+  Rust behind a single cxx bridge.
 
 ## Try it
 

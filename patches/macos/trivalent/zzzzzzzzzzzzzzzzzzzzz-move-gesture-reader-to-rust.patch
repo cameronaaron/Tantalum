@@ -1,0 +1,491 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+Moves the mouse-gesture reader from a C++ header into Rust, as the first
+piece of Tantalum's in-browser Rust crate, chrome/browser/tantalum_rust.
+
+The logic module, gestures.rs, forbids unsafe code and uses only the
+standard library, so Tantalum's own tests build and run it on its own.
+bridge.rs is the crate's one cxx boundary, and the only module that allows
+unsafe code, for the glue cxx generates. C++ holds a rust::Box of the stroke
+tracker and calls it the same way as before.
+---
+diff --git a/chrome/browser/tantalum_rust/BUILD.gn b/chrome/browser/tantalum_rust/BUILD.gn
+new file mode 100644
+index 0000000000..adc38d678e
+--- /dev/null
++++ b/chrome/browser/tantalum_rust/BUILD.gn
+@@ -0,0 +1,18 @@
++# Copyright 2026 The Tantalum Authors
++# Licensed under the Apache License, Version 2.0; see
++# http://www.apache.org/licenses/LICENSE-2.0
++
++import("//build/rust/rust_static_library.gni")
++
++# Tantalum's in-browser Rust. Logic lives in safe Rust modules; bridge.rs is
++# the only cxx boundary, and the only place unsafe code is allowed.
++rust_static_library("tantalum_rust") {
++  crate_root = "lib.rs"
++  allow_unsafe = true
++  sources = [
++    "bridge.rs",
++    "gestures.rs",
++    "lib.rs",
++  ]
++  cxx_bindings = [ "bridge.rs" ]
++}
+diff --git a/chrome/browser/tantalum_rust/bridge.rs b/chrome/browser/tantalum_rust/bridge.rs
+new file mode 100644
+index 0000000000..a2fc158d93
+--- /dev/null
++++ b/chrome/browser/tantalum_rust/bridge.rs
+@@ -0,0 +1,62 @@
++// Copyright 2026 The Tantalum Authors
++// Licensed under the Apache License, Version 2.0; see
++// http://www.apache.org/licenses/LICENSE-2.0
++
++//! The cxx boundary. Only the generated glue is unsafe; everything it calls
++//! is safe Rust in the other modules.
++
++use crate::gestures;
++
++#[allow(unsafe_code)]
++#[cxx::bridge(namespace = "tantalum_rust")]
++mod ffi {
++    /// What a finished right-button drag asks for.
++    enum Gesture {
++        None,
++        Back,
++        Forward,
++        Reload,
++        CloseTab,
++        NewTab,
++    }
++
++    extern "Rust" {
++        type StrokeTracker;
++        fn new_stroke_tracker() -> Box<StrokeTracker>;
++        fn start(self: &mut StrokeTracker, x: f32, y: f32);
++        fn move_to(self: &mut StrokeTracker, x: f32, y: f32);
++        fn moved(self: &StrokeTracker) -> bool;
++        fn result(self: &StrokeTracker) -> Gesture;
++    }
++}
++
++struct StrokeTracker(gestures::StrokeTracker);
++
++fn new_stroke_tracker() -> Box<StrokeTracker> {
++    Box::new(StrokeTracker(gestures::StrokeTracker::default()))
++}
++
++impl StrokeTracker {
++    fn start(&mut self, x: f32, y: f32) {
++        self.0.start(x, y);
++    }
++
++    fn move_to(&mut self, x: f32, y: f32) {
++        self.0.move_to(x, y);
++    }
++
++    fn moved(&self) -> bool {
++        self.0.moved()
++    }
++
++    fn result(&self) -> ffi::Gesture {
++        match self.0.result() {
++            gestures::Gesture::None => ffi::Gesture::None,
++            gestures::Gesture::Back => ffi::Gesture::Back,
++            gestures::Gesture::Forward => ffi::Gesture::Forward,
++            gestures::Gesture::Reload => ffi::Gesture::Reload,
++            gestures::Gesture::CloseTab => ffi::Gesture::CloseTab,
++            gestures::Gesture::NewTab => ffi::Gesture::NewTab,
++        }
++    }
++}
+diff --git a/chrome/browser/tantalum_rust/gestures.rs b/chrome/browser/tantalum_rust/gestures.rs
+new file mode 100644
+index 0000000000..86b9ec10b1
+--- /dev/null
++++ b/chrome/browser/tantalum_rust/gestures.rs
+@@ -0,0 +1,162 @@
++// Copyright 2026 The Tantalum Authors
++// Licensed under the Apache License, Version 2.0; see
++// http://www.apache.org/licenses/LICENSE-2.0
++
++//! Reads a right-button drag as a short list of strokes (left, right, up,
++//! down) and names the gesture they make. Only the standard library is used,
++//! so Tantalum's `cargo test` can build and test this file on its own.
++#![forbid(unsafe_code)]
++
++/// How far the pointer must travel, in points, to count as a stroke.
++const STROKE_LENGTH: f32 = 30.0;
++
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub enum Gesture {
++    None,
++    Back,
++    Forward,
++    Reload,
++    CloseTab,
++    NewTab,
++}
++
++/// The gesture a stroke list makes: L back, R forward, U then D reload,
++/// D then R close tab, D new tab. Anything else is no gesture.
++fn gesture_for(strokes: &str) -> Gesture {
++    match strokes {
++        "L" => Gesture::Back,
++        "R" => Gesture::Forward,
++        "UD" => Gesture::Reload,
++        "DR" => Gesture::CloseTab,
++        "D" => Gesture::NewTab,
++        _ => Gesture::None,
++    }
++}
++
++/// Follows one drag. Screen y grows downward.
++#[derive(Clone, Debug, Default)]
++pub struct StrokeTracker {
++    x: f32,
++    y: f32,
++    strokes: String,
++}
++
++impl StrokeTracker {
++    pub fn start(&mut self, x: f32, y: f32) {
++        self.x = x;
++        self.y = y;
++        self.strokes.clear();
++    }
++
++    /// Adds a stroke once the pointer has moved STROKE_LENGTH from where the
++    /// last one ended; a repeat of the last direction extends it.
++    pub fn move_to(&mut self, x: f32, y: f32) {
++        let dx = x - self.x;
++        let dy = y - self.y;
++        if dx.abs() < STROKE_LENGTH && dy.abs() < STROKE_LENGTH {
++            return;
++        }
++        let direction = if dx.abs() >= dy.abs() {
++            if dx < 0.0 {
++                'L'
++            } else {
++                'R'
++            }
++        } else if dy < 0.0 {
++            'U'
++        } else {
++            'D'
++        };
++        if !self.strokes.ends_with(direction) {
++            self.strokes.push(direction);
++        }
++        self.x = x;
++        self.y = y;
++    }
++
++    /// True once the pointer has made any stroke: the drag was not a click.
++    pub fn moved(&self) -> bool {
++        !self.strokes.is_empty()
++    }
++
++    pub fn result(&self) -> Gesture {
++        gesture_for(&self.strokes)
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::{Gesture, StrokeTracker};
++
++    fn drag(path: &[(f32, f32)]) -> StrokeTracker {
++        let mut tracker = StrokeTracker::default();
++        tracker.start(path[0].0, path[0].1);
++        for &(x, y) in &path[1..] {
++            tracker.move_to(x, y);
++        }
++        tracker
++    }
++
++    #[test]
++    fn gestures() {
++        assert_eq!(
++            drag(&[(400.0, 300.0), (360.0, 300.0), (320.0, 300.0)]).result(),
++            Gesture::Back,
++            "a drag to the left goes back"
++        );
++        assert_eq!(
++            drag(&[(0.0, 0.0), (80.0, 5.0)]).result(),
++            Gesture::Forward,
++            "a drag to the right goes forward, a little wobble allowed"
++        );
++        assert_eq!(
++            drag(&[(0.0, 0.0), (0.0, -40.0), (0.0, 10.0)]).result(),
++            Gesture::Reload,
++            "up then down reloads"
++        );
++        assert_eq!(
++            drag(&[(0.0, 0.0), (0.0, 40.0), (40.0, 40.0)]).result(),
++            Gesture::CloseTab,
++            "down then right closes the tab"
++        );
++        assert_eq!(
++            drag(&[(0.0, 0.0), (0.0, 100.0)]).result(),
++            Gesture::NewTab,
++            "down opens a new tab"
++        );
++        assert_eq!(
++            drag(&[(0.0, 0.0), (0.0, -60.0)]).result(),
++            Gesture::None,
++            "up alone is no gesture"
++        );
++    }
++
++    #[test]
++    fn strokes() {
++        let still = drag(&[(10.0, 10.0), (25.0, 20.0), (39.0, 39.0)]);
++        assert!(
++            !still.moved() && still.result() == Gesture::None,
++            "under the stroke length is a click, not a drag"
++        );
++        assert_eq!(
++            drag(&[(0.0, 0.0), (-40.0, 0.0), (-80.0, 0.0), (-120.0, 0.0)]).strokes,
++            "L",
++            "a long drag one way is one stroke"
++        );
++        assert_eq!(
++            drag(&[(0.0, 0.0), (40.0, 0.0), (40.0, 40.0), (0.0, 40.0), (0.0, 0.0)]).strokes,
++            "RDLU",
++            "each turn starts a stroke"
++        );
++        let scribble =
++            drag(&[(0.0, 0.0), (-40.0, 0.0), (-40.0, 40.0), (0.0, 40.0), (0.0, 0.0), (-40.0, 0.0)]);
++        assert!(
++            scribble.moved() && scribble.result() == Gesture::None,
++            "a scribble is no gesture, even if it starts as one"
++        );
++        let mut again = scribble.clone();
++        again.start(0.0, 0.0);
++        again.move_to(-40.0, 0.0);
++        assert_eq!(again.result(), Gesture::Back, "a new drag starts clean");
++    }
++}
+diff --git a/chrome/browser/tantalum_rust/lib.rs b/chrome/browser/tantalum_rust/lib.rs
+new file mode 100644
+index 0000000000..6b4deef57b
+--- /dev/null
++++ b/chrome/browser/tantalum_rust/lib.rs
+@@ -0,0 +1,10 @@
++// Copyright 2026 The Tantalum Authors
++// Licensed under the Apache License, Version 2.0; see
++// http://www.apache.org/licenses/LICENSE-2.0
++
++//! Tantalum's in-browser Rust. Each logic module forbids unsafe code;
++//! `bridge` is the one cxx boundary C++ calls through.
++#![deny(unsafe_code)]
++
++mod bridge;
++mod gestures;
+diff --git a/chrome/browser/ui/tabs/BUILD.gn b/chrome/browser/ui/tabs/BUILD.gn
+index 3d914bc82a..44dec64215 100644
+--- a/chrome/browser/ui/tabs/BUILD.gn
++++ b/chrome/browser/ui/tabs/BUILD.gn
+@@ -501,6 +501,7 @@ if (!is_android) {
+     public_deps = [
+       ":page_context_eligibility_helper",
+       "//chrome/browser/loader",
++      "//chrome/browser/tantalum_rust",
+     ]
+ 
+     sources = [
+@@ -526,7 +527,6 @@ if (!is_android) {
+       "tab_metrics_provider.cc",
+       "tab_style.cc",
+       "tab_utils.cc",
+-      "tantalum_gesture_strokes.h",
+       "tantalum_hidden_elements_tab_helper.cc",
+       "tantalum_hidden_elements_tab_helper.h",
+       "tantalum_mouse_gestures.cc",
+diff --git a/chrome/browser/ui/tabs/tantalum_gesture_strokes.h b/chrome/browser/ui/tabs/tantalum_gesture_strokes.h
+deleted file mode 100644
+index bc3bff552a..0000000000
+--- a/chrome/browser/ui/tabs/tantalum_gesture_strokes.h
++++ /dev/null
+@@ -1,86 +0,0 @@
+-// Copyright 2026 The Tantalum Authors
+-// Licensed under the Apache License, Version 2.0; see
+-// http://www.apache.org/licenses/LICENSE-2.0
+-
+-// Tantalum: reads a right-button drag as a short list of strokes (left,
+-// right, up, down) and names the gesture they make. Only the standard
+-// library is used, so the same file compiles in Tantalum's `cargo test`.
+-
+-#ifndef CHROME_BROWSER_UI_TABS_TANTALUM_GESTURE_STROKES_H_
+-#define CHROME_BROWSER_UI_TABS_TANTALUM_GESTURE_STROKES_H_
+-
+-#include <cmath>
+-#include <string>
+-#include <string_view>
+-
+-namespace tantalum::gestures {
+-
+-// How far the pointer must travel, in points, to count as a stroke.
+-inline constexpr float kStrokeLength = 30;
+-
+-enum class Gesture { kNone, kBack, kForward, kReload, kCloseTab, kNewTab };
+-
+-// The gesture a stroke list makes: L back, R forward, U then D reload,
+-// D then R close tab, D new tab. Anything else is no gesture.
+-inline Gesture GestureFor(std::string_view strokes) {
+-  if (strokes == "L") {
+-    return Gesture::kBack;
+-  }
+-  if (strokes == "R") {
+-    return Gesture::kForward;
+-  }
+-  if (strokes == "UD") {
+-    return Gesture::kReload;
+-  }
+-  if (strokes == "DR") {
+-    return Gesture::kCloseTab;
+-  }
+-  if (strokes == "D") {
+-    return Gesture::kNewTab;
+-  }
+-  return Gesture::kNone;
+-}
+-
+-// Follows one drag. Screen y grows downward.
+-class StrokeTracker {
+- public:
+-  void Start(float x, float y) {
+-    x_ = x;
+-    y_ = y;
+-    strokes_.clear();
+-  }
+-
+-  // Adds a stroke once the pointer has moved kStrokeLength from where the
+-  // last one ended; a repeat of the last direction extends it.
+-  void Move(float x, float y) {
+-    const float dx = x - x_;
+-    const float dy = y - y_;
+-    if (std::fabs(dx) < kStrokeLength && std::fabs(dy) < kStrokeLength) {
+-      return;
+-    }
+-    const char direction = std::fabs(dx) >= std::fabs(dy)
+-                               ? (dx < 0 ? 'L' : 'R')
+-                               : (dy < 0 ? 'U' : 'D');
+-    if (strokes_.empty() || strokes_.back() != direction) {
+-      strokes_.push_back(direction);
+-    }
+-    x_ = x;
+-    y_ = y;
+-  }
+-
+-  // True once the pointer has made any stroke: the drag was not a click.
+-  bool Moved() const { return !strokes_.empty(); }
+-
+-  Gesture Result() const { return GestureFor(strokes_); }
+-
+-  const std::string& strokes() const { return strokes_; }
+-
+- private:
+-  float x_ = 0;
+-  float y_ = 0;
+-  std::string strokes_;
+-};
+-
+-}  // namespace tantalum::gestures
+-
+-#endif  // CHROME_BROWSER_UI_TABS_TANTALUM_GESTURE_STROKES_H_
+diff --git a/chrome/browser/ui/tabs/tantalum_mouse_gestures.cc b/chrome/browser/ui/tabs/tantalum_mouse_gestures.cc
+index fa06e7e360..2e44c0d255 100644
+--- a/chrome/browser/ui/tabs/tantalum_mouse_gestures.cc
++++ b/chrome/browser/ui/tabs/tantalum_mouse_gestures.cc
+@@ -20,19 +20,19 @@ BASE_FEATURE(kTantalumMouseGestures, base::FEATURE_ENABLED_BY_DEFAULT);
+ 
+ namespace {
+ 
+-int CommandFor(gestures::Gesture gesture) {
++int CommandFor(tantalum_rust::Gesture gesture) {
+   switch (gesture) {
+-    case gestures::Gesture::kBack:
++    case tantalum_rust::Gesture::Back:
+       return IDC_BACK;
+-    case gestures::Gesture::kForward:
++    case tantalum_rust::Gesture::Forward:
+       return IDC_FORWARD;
+-    case gestures::Gesture::kReload:
++    case tantalum_rust::Gesture::Reload:
+       return IDC_RELOAD;
+-    case gestures::Gesture::kCloseTab:
++    case tantalum_rust::Gesture::CloseTab:
+       return IDC_CLOSE_TAB;
+-    case gestures::Gesture::kNewTab:
++    case tantalum_rust::Gesture::NewTab:
+       return IDC_NEW_TAB;
+-    case gestures::Gesture::kNone:
++    case tantalum_rust::Gesture::None:
+       return 0;
+   }
+   return 0;
+@@ -96,13 +96,13 @@ bool MouseGestures::OnMouseEvent(const blink::WebMouseEvent& event) {
+     case blink::WebInputEvent::Type::kMouseDown:
+       tracking_ = event.button == Button::kRight;
+       if (tracking_) {
+-        tracker_.Start(point.x(), point.y());
++        tracker_->start(point.x(), point.y());
+       }
+       return false;
+     case blink::WebInputEvent::Type::kMouseMove:
+       if (tracking_) {
+         if (event.GetModifiers() & blink::WebInputEvent::kRightButtonDown) {
+-          tracker_.Move(point.x(), point.y());
++          tracker_->move_to(point.x(), point.y());
+         } else {
+           tracking_ = false;
+         }
+@@ -113,10 +113,10 @@ bool MouseGestures::OnMouseEvent(const blink::WebMouseEvent& event) {
+         return false;
+       }
+       tracking_ = false;
+-      if (!tracker_.Moved()) {
++      if (!tracker_->moved()) {
+         return false;  // A plain right click: the page's menu opens.
+       }
+-      if (int command = CommandFor(tracker_.Result())) {
++      if (int command = CommandFor(tracker_->result())) {
+         base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+             FROM_HERE,
+             base::BindOnce(&RunCommand, web_contents()->GetWeakPtr(),
+diff --git a/chrome/browser/ui/tabs/tantalum_mouse_gestures.h b/chrome/browser/ui/tabs/tantalum_mouse_gestures.h
+index 2507832eb3..0b34c11f78 100644
+--- a/chrome/browser/ui/tabs/tantalum_mouse_gestures.h
++++ b/chrome/browser/ui/tabs/tantalum_mouse_gestures.h
+@@ -10,7 +10,7 @@
+ #define CHROME_BROWSER_UI_TABS_TANTALUM_MOUSE_GESTURES_H_
+ 
+ #include "base/feature_list.h"
+-#include "chrome/browser/ui/tabs/tantalum_gesture_strokes.h"
++#include "chrome/browser/tantalum_rust/bridge.rs.h"
+ #include "content/public/browser/render_widget_host.h"
+ #include "content/public/browser/web_contents_observer.h"
+ #include "content/public/browser/web_contents_user_data.h"
+@@ -47,7 +47,8 @@ class MouseGestures : public content::WebContentsObserver,
+ 
+   content::RenderWidgetHost::MouseEventCallback callback_;
+   bool tracking_ = false;
+-  gestures::StrokeTracker tracker_;
++  rust::Box<tantalum_rust::StrokeTracker> tracker_ =
++      tantalum_rust::new_stroke_tracker();
+ 
+   WEB_CONTENTS_USER_DATA_KEY_DECL();
+ };

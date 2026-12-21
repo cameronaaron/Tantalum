@@ -1304,6 +1304,16 @@ unsafe code or lowers the `unsafe_code` lint, however it is spaced
 these; the test catches them before a build does, and in files a build
 might skip.
 
+One deliberate exception lives in the browser itself. New self-contained
+pieces, such as parsers and the mouse-gesture reader, are written in Rust in
+`chrome/browser/tantalum_rust/` rather than in C++. C++ calls them through one
+cxx bridge (`bridge.rs`), and that module alone carries
+`#[allow(unsafe_code)]`, for the glue cxx generates. The crate root denies
+unsafe code and every logic module forbids it.
+`crates/patchset/tests/in_browser_rust.rs` fails if any patch writes
+`unsafe` in a Rust file, allows it anywhere but on the bridge, or sets
+`allow_unsafe` in another BUILD.gn. It also runs each module's own tests.
+
 This covers our code only. Dependencies contain unsafe code: GPUI talks to
 Metal and AppKit, `rustix` makes system calls, and the standard library does
 both. Chromium itself is C++. The ban keeps memory-unsafe code out of the
