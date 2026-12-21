@@ -1,7 +1,7 @@
-// Checks chrome://tantalum-faq in a packaged Tantalum: launches it headless
-// on a throwaway profile and home folder and asserts that the first run
-// opens the Tantalum FAQ, that the page has its questions and no scripts,
-// and that Trivalent's Linux FAQ is gone on macOS.
+// Checks chrome://tantalum-welcome and chrome://tantalum-faq in a packaged
+// Tantalum: launches it headless on a throwaway profile and home folder and
+// asserts that the first run opens the setup page, that both pages have their
+// content and no scripts, and that Trivalent's Linux FAQ is gone on macOS.
 //
 //   node macos/tests/faq_page.mjs ["work/test-dist/Tantalum Test.app"]
 //
@@ -69,11 +69,12 @@ try {
             ws.send(JSON.stringify({ id: i, method, params, sessionId }));
         });
 
-    // A fresh profile is a first run, which opens the FAQ beside the start page.
+    // A fresh profile is a first run, which opens the setup page beside the
+    // start page.
     let urls = [];
     for (
         let i = 0;
-        i < 20 && !urls.some((u) => u.startsWith("chrome://tantalum-faq"));
+        i < 20 && !urls.some((u) => u.startsWith("chrome://tantalum-welcome"));
         i++
     ) {
         await sleep(500);
@@ -82,8 +83,8 @@ try {
             .map((t) => t.url);
     }
     check(
-        urls.some((u) => u.startsWith("chrome://tantalum-faq")),
-        "the first run opens chrome://tantalum-faq",
+        urls.some((u) => u.startsWith("chrome://tantalum-welcome")),
+        "the first run opens chrome://tantalum-welcome",
         urls,
     );
     check(
@@ -107,6 +108,8 @@ try {
                     expression: `({
         title: document.title,
         questions: document.querySelectorAll('details').length,
+        steps: [...document.querySelectorAll('ol.steps a')].map((a) => a.href),
+        tour: document.querySelectorAll('#tour ol.tour li').length,
         scripts: document.querySelectorAll('script').length,
         remote: [...document.querySelectorAll('[src]')].map((e) => e.src)
           .filter((s) => /^https?:/.test(s)).length,
@@ -139,6 +142,30 @@ try {
     check(
         !/linux|flatpak|secureblue\.dev/i.test(faq.text ?? ""),
         "the page says nothing about Linux packages",
+    );
+
+    const welcome = await open("chrome://tantalum-welcome");
+    check(
+        welcome.title === "Set up Tantalum",
+        "chrome://tantalum-welcome is the setup page",
+        welcome.title,
+    );
+    check(
+        [
+            "chrome://settings/importData",
+            "chrome://settings/defaultBrowser",
+            "chrome://settings/appearance",
+            "chrome://settings/tantalum",
+            "chrome://tantalum-faq/",
+        ].every((u) => welcome.steps?.includes(u)),
+        "each setup step links to its settings page",
+        welcome.steps,
+    );
+    check(welcome.tour === 5, "the tour has its five stops", welcome.tour);
+    check(
+        welcome.scripts === 0 && welcome.remote === 0,
+        "the setup page has no scripts and loads nothing remote",
+        welcome,
     );
 
     const old = await open("chrome://trivalent-faq");

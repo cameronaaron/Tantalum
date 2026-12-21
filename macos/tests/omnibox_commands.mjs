@@ -137,6 +137,8 @@ try {
     [">fold pinned", 34131, "Fold Pinned Tabs"],
     [">find and rep", 34132, "Find and Replace"],
     [">copy freeze", 34133, "Copy Freeze Report"],
+    [">set up tant", 34134, "Set Up Tantalum"],
+    [">tour of the", 34135, "Tour of the Window"],
     // File > New Container Tab: one command per container on the list,
     // in order, by its name.
     [">new office", 34110, "New Office Tab"],

@@ -1,0 +1,423 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+Adds chrome://tantalum-welcome, which the first run opens instead of the
+FAQ. It walks through setting Tantalum up (importing, the default browser,
+the look, Tantalum's own switches and the FAQ) and plays a tour of the
+window: each part lights up in turn beside a line about it, unless the
+system asks for reduced motion. Help > Set Up Tantalum and Help > Tour of
+the Window open it again. Like the FAQ it has no scripts and loads nothing
+remote.
+---
+diff --git a/chrome/app/chrome_command_ids.h b/chrome/app/chrome_command_ids.h
+index 3d3c558b97..a31551fc6a 100644
+--- a/chrome/app/chrome_command_ids.h
++++ b/chrome/app/chrome_command_ids.h
+@@ -127,6 +127,9 @@
+ #define IDC_TANTALUM_FIND_REPLACE 34132
+ // Tantalum: copies when the browser last froze, for a bug report (Help).
+ #define IDC_TANTALUM_COPY_FREEZE_REPORT 34133
++// Tantalum: opens the setup page and its tour of the window (Help).
++#define IDC_TANTALUM_SHOW_WELCOME 34134
++#define IDC_TANTALUM_SHOW_TOUR 34135
+ #define IDC_SEARCH                      34035
+ #define IDC_MINIMIZE_WINDOW             34046
+ #define IDC_MAXIMIZE_WINDOW             34047
+diff --git a/chrome/app/generated_resources.grd b/chrome/app/generated_resources.grd
+index e76d0ce65f..bcbb5d8d43 100644
+--- a/chrome/app/generated_resources.grd
++++ b/chrome/app/generated_resources.grd
+@@ -15187,6 +15187,12 @@ Please help our engineers fix this problem. Tell us what happened right before y
+         <message name="IDS_TANTALUM_COPY_FREEZE_REPORT_MAC" desc="In Title Case: The Mac Help menu item that copies when the browser last stopped responding, and for how long, to the clipboard for a bug report.">
+           Copy Freeze Report
+         </message>
++        <message name="IDS_TANTALUM_SHOW_WELCOME_MAC" desc="In Title Case: The Mac Help menu item that opens the browser's setup page, which walks through importing, the default browser, the look and the browser's own settings.">
++          Set Up Tantalum
++        </message>
++        <message name="IDS_TANTALUM_SHOW_TOUR_MAC" desc="In Title Case: The Mac Help menu item that opens an animated tour of the parts of a browser window.">
++          Tour of the Window
++        </message>
+         <message name="IDS_TANTALUM_REPORT_PROBLEM_MAC" desc="In Title Case: The Mac Help menu item that opens a new bug report on the browser's project page, with the browser and system versions filled in.">
+           Report a Problem...
+         </message>
+diff --git a/chrome/browser/autocomplete/chrome_autocomplete_provider_client.cc b/chrome/browser/autocomplete/chrome_autocomplete_provider_client.cc
+index 604314131d..4ce2de028c 100644
+--- a/chrome/browser/autocomplete/chrome_autocomplete_provider_client.cc
++++ b/chrome/browser/autocomplete/chrome_autocomplete_provider_client.cc
+@@ -1011,6 +1011,8 @@ constexpr TantalumCommand kTantalumCommands[] = {
+     {IDC_TANTALUM_KEYBOARD_SHORTCUTS, IDS_TANTALUM_KEYBOARD_SHORTCUTS_MAC},
+     {IDC_TANTALUM_COPY_DIAGNOSTICS, IDS_TANTALUM_COPY_DIAGNOSTICS_MAC},
+     {IDC_TANTALUM_COPY_FREEZE_REPORT, IDS_TANTALUM_COPY_FREEZE_REPORT_MAC},
++    {IDC_TANTALUM_SHOW_WELCOME, IDS_TANTALUM_SHOW_WELCOME_MAC},
++    {IDC_TANTALUM_SHOW_TOUR, IDS_TANTALUM_SHOW_TOUR_MAC},
+     {IDC_TANTALUM_REPORT_PROBLEM, IDS_TANTALUM_REPORT_PROBLEM_MAC},
+     {IDC_TANTALUM_COPY_TAB_ADDRESSES, IDS_TANTALUM_COPY_TAB_ADDRESSES_MAC},
+     {IDC_TANTALUM_COPY_TAB_ADDRESSES_AS_MARKDOWN,
+diff --git a/chrome/browser/chrome_browser_main.cc b/chrome/browser/chrome_browser_main.cc
+index 23156d316f..85c87e2dd5 100644
+--- a/chrome/browser/chrome_browser_main.cc
++++ b/chrome/browser/chrome_browser_main.cc
+@@ -1364,8 +1364,9 @@ int ChromeBrowserMainParts::PreCreateThreadsImpl() {
+     if (!base::CommandLine::ForCurrentProcess()->HasSwitch(switches::kApp) &&
+         !base::CommandLine::ForCurrentProcess()->HasSwitch(switches::kAppId)) {
+ #if BUILDFLAG(IS_MAC)
+-      // Tantalum: its own FAQ; Trivalent's is about its Linux packages.
+-      browser_creator_->AddFirstRunTabs({GURL("chrome://tantalum-faq")});
++      // Tantalum: its own setup page, which links to its FAQ; Trivalent's
++      // FAQ is about its Linux packages.
++      browser_creator_->AddFirstRunTabs({GURL("chrome://tantalum-welcome")});
+ #else
+       browser_creator_->AddFirstRunTabs({GURL("chrome://trivalent-faq")});
+ #endif
+diff --git a/chrome/browser/ui/actions/chrome_action_id.h b/chrome/browser/ui/actions/chrome_action_id.h
+index 94ce3ecb2b..7b99c9d592 100644
+--- a/chrome/browser/ui/actions/chrome_action_id.h
++++ b/chrome/browser/ui/actions/chrome_action_id.h
+@@ -397,6 +397,8 @@
+   E(kActionTantalumFindReplace, IDC_TANTALUM_FIND_REPLACE) \
+   E(kActionTantalumCopyDiagnostics, IDC_TANTALUM_COPY_DIAGNOSTICS) \
+   E(kActionTantalumCopyFreezeReport, IDC_TANTALUM_COPY_FREEZE_REPORT) \
++  E(kActionTantalumShowWelcome, IDC_TANTALUM_SHOW_WELCOME) \
++  E(kActionTantalumShowTour, IDC_TANTALUM_SHOW_TOUR) \
+   E(kActionTantalumReportProblem, IDC_TANTALUM_REPORT_PROBLEM) \
+   E(kActionTantalumDarkenSite, IDC_TANTALUM_DARKEN_SITE) \
+   E(kActionTantalumRenameTab, IDC_TANTALUM_RENAME_TAB) \
+diff --git a/chrome/browser/ui/browser_actions.cc b/chrome/browser/ui/browser_actions.cc
+index df7c142adb..44551c90d4 100644
+--- a/chrome/browser/ui/browser_actions.cc
++++ b/chrome/browser/ui/browser_actions.cc
+@@ -478,6 +478,8 @@ void BrowserActions::InitializeTantalumActions() {
+            {kActionTantalumFindReplace, IDC_TANTALUM_FIND_REPLACE},
+            {kActionTantalumCopyDiagnostics, IDC_TANTALUM_COPY_DIAGNOSTICS},
+            {kActionTantalumCopyFreezeReport, IDC_TANTALUM_COPY_FREEZE_REPORT},
++           {kActionTantalumShowWelcome, IDC_TANTALUM_SHOW_WELCOME},
++           {kActionTantalumShowTour, IDC_TANTALUM_SHOW_TOUR},
+            {kActionTantalumReportProblem, IDC_TANTALUM_REPORT_PROBLEM},
+            {kActionTantalumDarkenSite, IDC_TANTALUM_DARKEN_SITE},
+            {kActionTantalumRenameTab, IDC_TANTALUM_RENAME_TAB},
+diff --git a/chrome/browser/ui/browser_command_controller.cc b/chrome/browser/ui/browser_command_controller.cc
+index b03db62aa1..9abea7aef1 100644
+--- a/chrome/browser/ui/browser_command_controller.cc
++++ b/chrome/browser/ui/browser_command_controller.cc
+@@ -961,6 +961,12 @@ void BrowserCommandController::HandleCommandWithDisposition(
+     case IDC_TANTALUM_COPY_FREEZE_REPORT:
+       CopyFreezeReport();
+       break;
++    case IDC_TANTALUM_SHOW_WELCOME:
++      ShowTantalumWelcome(browser_, /*tour=*/false);
++      break;
++    case IDC_TANTALUM_SHOW_TOUR:
++      ShowTantalumWelcome(browser_, /*tour=*/true);
++      break;
+     case IDC_TANTALUM_REPORT_PROBLEM:
+       ReportProblem(browser_);
+       break;
+@@ -2256,6 +2262,8 @@ void BrowserCommandController::InitCommandState() {
+   command_updater_->UpdateCommandEnabled(IDC_TANTALUM_COPY_DIAGNOSTICS, true);
+   command_updater_->UpdateCommandEnabled(IDC_TANTALUM_COPY_FREEZE_REPORT,
+                                          true);
++  command_updater_->UpdateCommandEnabled(IDC_TANTALUM_SHOW_WELCOME, true);
++  command_updater_->UpdateCommandEnabled(IDC_TANTALUM_SHOW_TOUR, true);
+   command_updater_->UpdateCommandEnabled(IDC_TANTALUM_REPORT_PROBLEM, true);
+   // Only while adaptive dark mode is on; the item does nothing otherwise.
+   command_updater_->UpdateCommandEnabled(
+diff --git a/chrome/browser/ui/browser_commands.cc b/chrome/browser/ui/browser_commands.cc
+index 105addbdb2..3329a78e5a 100644
+--- a/chrome/browser/ui/browser_commands.cc
++++ b/chrome/browser/ui/browser_commands.cc
+@@ -2393,6 +2393,16 @@ void CopyDiagnostics() {
+       .WriteText(base::UTF8ToUTF16(TantalumDiagnostics()));
+ }
+ 
++void ShowTantalumWelcome(BrowserWindowInterface* browser, bool tour) {
++  NavigateParams params(
++      browser,
++      GURL(tour ? "chrome://tantalum-welcome/#tour"
++                : "chrome://tantalum-welcome/"),
++      ui::PAGE_TRANSITION_AUTO_BOOKMARK);
++  params.disposition = ui::mojom::WindowOpenDisposition::kSingletonTab;
++  Navigate(&params);
++}
++
+ void CopyFreezeReport() {
+   ui::ScopedClipboardWriter(ui::ClipboardBuffer::kCopyPaste)
+       .WriteText(base::UTF8ToUTF16(
+diff --git a/chrome/browser/ui/browser_commands.h b/chrome/browser/ui/browser_commands.h
+index 9a2ab8cf4b..03cce42720 100644
+--- a/chrome/browser/ui/browser_commands.h
++++ b/chrome/browser/ui/browser_commands.h
+@@ -260,6 +260,8 @@ std::string TantalumDiagnostics();
+ void CopyDiagnostics();
+ // Tantalum: copies TantalumDiagnostics() and the recent freezes.
+ void CopyFreezeReport();
++// Tantalum: opens chrome://tantalum-welcome, or its tour of the window.
++void ShowTantalumWelcome(BrowserWindowInterface* browser, bool tour);
+ // Tantalum: opens a new issue on Tantalum's project page in a new tab, with
+ // TantalumDiagnostics() filled in. Nothing is sent until the user submits it.
+ void ReportProblem(BrowserWindowInterface* browser);
+diff --git a/chrome/browser/ui/cocoa/main_menu_builder.mm b/chrome/browser/ui/cocoa/main_menu_builder.mm
+index def1f23332..627dbde282 100644
+--- a/chrome/browser/ui/cocoa/main_menu_builder.mm
++++ b/chrome/browser/ui/cocoa/main_menu_builder.mm
+@@ -703,6 +703,10 @@ NSMenuItem* BuildHelpMenu(NSApplication* nsapp,
+   items.push_back(Item(IDS_HELP_MAC)
+                       .string_format_1(product_name)
+                       .command_id(IDC_HELP_PAGE_VIA_MENU));
++  items.push_back(Item(IDS_TANTALUM_SHOW_WELCOME_MAC)
++                      .command_id(IDC_TANTALUM_SHOW_WELCOME));
++  items.push_back(Item(IDS_TANTALUM_SHOW_TOUR_MAC)
++                      .command_id(IDC_TANTALUM_SHOW_TOUR));
+   items.push_back(Item(IDS_TANTALUM_KEYBOARD_SHORTCUTS_MAC)
+                       .command_id(IDC_TANTALUM_KEYBOARD_SHORTCUTS));
+   items.push_back(Item(IDS_TANTALUM_REPORT_PROBLEM_MAC)
+diff --git a/chrome/browser/ui/webui/chrome_web_ui_configs.cc b/chrome/browser/ui/webui/chrome_web_ui_configs.cc
+index d5f62b5a40..26e5a22eff 100644
+--- a/chrome/browser/ui/webui/chrome_web_ui_configs.cc
++++ b/chrome/browser/ui/webui/chrome_web_ui_configs.cc
+@@ -58,6 +58,7 @@
+ #include "chrome/browser/ui/webui/sync_internals/sync_internals_ui.h"
+ #include "chrome/browser/ui/webui/translate_internals/translate_internals_ui.h"
+ #include "chrome/browser/ui/webui/tantalum_faq.h"
++#include "chrome/browser/ui/webui/tantalum_welcome.h"
+ #include "chrome/browser/ui/webui/trivalent_faq.h"
+ #include "chrome/browser/ui/webui/usb_internals/usb_internals_ui.h"
+ #include "chrome/browser/ui/webui/version/version_ui.h"
+@@ -336,6 +337,7 @@ void RegisterChromeWebUIConfigs() {
+ #if BUILDFLAG(IS_MAC)
+   // Tantalum: chrome://tantalum-faq replaces Trivalent's Linux FAQ.
+   map.AddWebUIConfig(std::make_unique<TantalumFAQUIConfig>());
++  map.AddWebUIConfig(std::make_unique<TantalumWelcomeUIConfig>());
+ #else
+   map.AddWebUIConfig(std::make_unique<TrivalentFAQUIConfig>());
+ #endif
+diff --git a/b/chrome/browser/ui/webui/tantalum_welcome.h b/chrome/browser/ui/webui/tantalum_welcome.h
+new file mode 100644
+index 0000000000..713e02d711
+--- /dev/null
++++ b/chrome/browser/ui/webui/tantalum_welcome.h
+@@ -0,0 +1,205 @@
++// Copyright 2026 The Tantalum Authors
++// Use of this source code is governed by the Apache License, Version 2.0.
++
++#ifndef CHROME_BROWSER_UI_WEBUI_TANTALUM_WELCOME_H_
++#define CHROME_BROWSER_UI_WEBUI_TANTALUM_WELCOME_H_
++
++#include "base/memory/ref_counted_memory.h"
++#include "chrome/browser/profiles/profile.h"
++#include "content/public/browser/url_data_source.h"
++#include "content/public/browser/web_ui.h"
++#include "content/public/browser/web_ui_controller.h"
++#include "content/public/browser/webui_config.h"
++#include "services/network/public/mojom/content_security_policy.mojom.h"
++
++// chrome://tantalum-welcome: a static page, shown on first run, with the
++// steps to set Tantalum up and an animated tour of the window. Same strict
++// CSP as the FAQ: no scripts, no remote loads.
++class TantalumWelcomeDataSource : public content::URLDataSource {
++ public:
++  TantalumWelcomeDataSource() = default;
++  TantalumWelcomeDataSource(const TantalumWelcomeDataSource&) = delete;
++  TantalumWelcomeDataSource& operator=(const TantalumWelcomeDataSource&) = delete;
++  std::string GetSource() override { return "tantalum-welcome"; }
++  std::string GetMimeType(const GURL& url) override { return "text/html"; }
++  bool AllowCaching() override { return false; }
++  std::string GetContentSecurityPolicy(
++      network::mojom::CSPDirectiveName directive) override {
++    switch (directive) {
++      case network::mojom::CSPDirectiveName::DefaultSrc:
++        return "default-src 'none';";
++      case network::mojom::CSPDirectiveName::StyleSrc:
++        return "style-src-elem chrome: 'unsafe-inline';";
++      case network::mojom::CSPDirectiveName::FontSrc:
++        return "font-src chrome:;";
++      case network::mojom::CSPDirectiveName::FormAction:
++        return "form-action 'none';";
++      case network::mojom::CSPDirectiveName::FrameAncestors:
++        return "frame-ancestors 'none';";
++      case network::mojom::CSPDirectiveName::BaseURI:
++        return "base-uri 'none';";
++      default:
++        return std::string();
++    }
++  }
++  void StartDataRequest(const GURL& url,
++                        const content::WebContents::Getter& wc_getter,
++                        GotDataCallback callback) override {
++    std::string source = R"html(<!doctype html>
++<meta charset="utf-8">
++<meta name="color-scheme" content="light dark">
++<title>Set up Tantalum</title>
++<style>
++  @import url(//resources/css/text_defaults_md.css);
++  html { color: #1d2327; background: #eef1f3; line-height: 1.5 }
++  a { color: #2b5f7a }
++  h1 { font-size: 1.8em; margin: 0 0 .25em }
++  h2 { font-size: 1.15em; margin: 0; padding: 1em 1.5em .5em }
++  header, section { width: 52em; margin: 1em auto }
++  header { margin-top: 3em }
++  section {
++    padding-bottom: 1em; border-radius: .8em; background: white;
++    box-shadow: 0 1px 3px rgba(20 30 40 / .15)
++  }
++  .lede { color: #4a5660; margin: 0 }
++  ol.steps { list-style: none; margin: 0; padding: 0 1.5em; counter-reset: s }
++  ol.steps li {
++    counter-increment: s; display: grid; grid-template-columns: 2.2em 1fr auto;
++    align-items: center; gap: .8em; padding: .7em 0;
++    border-top: 1px solid #e3e7ea
++  }
++  ol.steps li:first-child { border-top: 0 }
++  ol.steps li::before {
++    content: counter(s); width: 2em; height: 2em; border-radius: 50%;
++    display: grid; place-items: center; font-weight: 600;
++    background: #dde7ec; color: #2b5f7a
++  }
++  ol.steps b { display: block }
++  ol.steps span { color: #4a5660 }
++  a.go {
++    padding: .35em .9em; border-radius: .5em; text-decoration: none;
++    background: #2b5f7a; color: white; white-space: nowrap
++  }
++  .window {
++    position: relative; height: 15em; margin: .5em 1.5em 1em;
++    border-radius: .7em; background: #2c3e46; overflow: hidden
++  }
++  .window .side { position: absolute; inset: 0 auto 0 0; width: 30% }
++  .window .bar, .window .tab, .window .page {
++    position: absolute; border-radius: .4em; background: rgba(255 255 255 / .12)
++  }
++  .window .bar { left: 4%; top: 18%; width: 22%; height: 9% }
++  .window .tab { left: 4%; width: 22%; height: 7% }
++  .window .t1 { top: 36% } .window .t2 { top: 46% } .window .t3 { top: 56% }
++  .window .page { left: 31%; top: 4%; right: 2%; bottom: 4%;
++    background: rgba(255 255 255 / .9) }
++  .window .little { left: 58%; top: 30%; width: 30%; height: 45%;
++    background: #3d5560; box-shadow: 0 .4em 1.2em rgba(0 0 0 / .35) }
++  .window .dots { position: absolute; left: 3%; top: 5%; width: 3.2em;
++    height: .8em;
++    background: radial-gradient(circle at .4em 50%, #e66 .32em, transparent .36em),
++      radial-gradient(circle at 1.6em 50%, #eb5 .32em, transparent .36em),
++      radial-gradient(circle at 2.8em 50%, #6c6 .32em, transparent .36em) }
++  .spot { outline: .2em solid transparent; animation: spot 20s infinite }
++  .tour li { animation: say 20s infinite; opacity: .45 }
++  .s1 { animation-delay: 0s !important }
++  .s2 { animation-delay: 4s !important }
++  .s3 { animation-delay: 8s !important }
++  .s4 { animation-delay: 12s !important }
++  .s5 { animation-delay: 16s !important }
++  @keyframes spot { 0%, 19% { outline-color: #f5c542 } 20%, 100% { outline-color: transparent } }
++  @keyframes say { 0%, 19% { opacity: 1 } 20%, 100% { opacity: .45 } }
++  .tour { margin: 0; padding: 0 1.5em 0 3.2em }
++  .tour li { padding: .25em 0 }
++  @media (prefers-reduced-motion: reduce) {
++    .spot, .tour li { animation: none; opacity: 1 }
++  }
++  @media (prefers-color-scheme: dark) {
++    html { color: #e4e8eb; background: #1b2024 }
++    a { color: #8cc3dd }
++    section { background: #242a2f; box-shadow: none }
++    .lede, ol.steps span { color: #a9b3ba }
++    ol.steps li { border-top-color: #2f363b }
++    ol.steps li::before { background: #2f3d44; color: #8cc3dd }
++    a.go { background: #8cc3dd; color: #1b2024 }
++  }
++</style>
++<header>
++  <h1>Welcome to Tantalum</h1>
++  <p class="lede">A few steps to make it yours. Everything here can be
++  changed later, and this page is always at
++  <a href="chrome://tantalum-welcome">chrome://tantalum-welcome</a>.</p>
++</header>
++<section>
++  <h2>Set up</h2>
++  <ol class="steps">
++    <li><div><b>Bring your things over</b><span>Bookmarks, history and
++      passwords from another browser.</span></div>
++      <a class="go" href="chrome://settings/importData">Import</a></li>
++    <li><div><b>Make it your default browser</b><span>Links from other apps
++      then open in a little window.</span></div>
++      <a class="go" href="chrome://settings/defaultBrowser">Set default</a></li>
++    <li><div><b>Pick a look</b><span>Tabs in the sidebar or across the top,
++      your colour, and the gradient.</span></div>
++      <a class="go" href="chrome://settings/appearance">Appearance</a></li>
++    <li><div><b>Choose what's on</b><span>Gestures, tab tidying, little
++      windows, block lists and hardening.</span></div>
++      <a class="go" href="chrome://settings/tantalum">Settings</a></li>
++    <li><div><b>Read the FAQ</b><span>The first-open warning, extensions,
++      slow sites and what reaches Google.</span></div>
++      <a class="go" href="chrome://tantalum-faq">FAQ</a></li>
++  </ol>
++</section>
++<section id="tour">
++  <h2>A tour of the window</h2>
++  <div class="window" role="img" aria-label="A Tantalum window: the sidebar
++    with the address bar and tabs on the left, the page on the right, and a
++    little window floating over it">
++    <div class="side"></div>
++    <div class="dots"></div>
++    <div class="bar spot s1"></div>
++    <div class="tab t1 spot s2"></div>
++    <div class="tab t2 spot s2"></div>
++    <div class="tab t3"></div>
++    <div class="page spot s3"></div>
++    <div class="page little spot s4"></div>
++  </div>
++  <ol class="tour">
++    <li class="s1"><b>Address bar.</b> Type to search or go to a site. Start
++      with <kbd>&gt;</kbd> to run any menu command by name.</li>
++    <li class="s2"><b>Tabs.</b> Pinned tabs sit at the top. Drop a tab onto
++      another to group them; <kbd>Option-Command-K</kbd> tidies up.</li>
++    <li class="s3"><b>The page.</b> Drag a tab onto it to split the window.
++      Right-click to hide a part of a page for good.</li>
++    <li class="s4"><b>Little window.</b> <kbd>Option-Shift-Command-N</kbd>
++      opens one from any app, and links from other apps land in one.</li>
++    <li class="s5"><b>Everything else.</b> Help &gt; Keyboard Shortcuts
++      lists every shortcut, and Settings &gt; Tantalum every switch.</li>
++  </ol>
++</section>
++)html";
++    std::move(callback).Run(
++        base::MakeRefCounted<base::RefCountedString>(std::move(source)));
++  }
++};
++
++class TantalumWelcome;
++class TantalumWelcomeUIConfig
++    : public content::DefaultWebUIConfig<TantalumWelcome> {
++ public:
++  TantalumWelcomeUIConfig()
++      : DefaultWebUIConfig("chrome", "tantalum-welcome") {}
++};
++
++class TantalumWelcome : public content::WebUIController {
++ public:
++  explicit TantalumWelcome(content::WebUI* web_ui)
++      : content::WebUIController(web_ui) {
++    content::URLDataSource::Add(Profile::FromWebUI(web_ui),
++                                std::make_unique<TantalumWelcomeDataSource>());
++  }
++  TantalumWelcome(const TantalumWelcome&) = delete;
++  TantalumWelcome& operator=(const TantalumWelcome&) = delete;
++};
++
++#endif  // CHROME_BROWSER_UI_WEBUI_TANTALUM_WELCOME_H_
+diff --git a/chrome/common/webui_url_constants.cc b/chrome/common/webui_url_constants.cc
+index 40986fe8ea..df036d6917 100644
+--- a/chrome/common/webui_url_constants.cc
++++ b/chrome/common/webui_url_constants.cc
+@@ -84,6 +84,7 @@ base::span<const base::cstring_view> ChromeURLHosts() {
+   static constexpr auto kChromeURLHosts = std::to_array<base::cstring_view>({
+ #if BUILDFLAG(IS_MAC)
+       "tantalum-faq",
++      "tantalum-welcome",
+ #else
+       "trivalent-faq",
+ #endif
