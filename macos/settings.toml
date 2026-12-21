@@ -220,3 +220,9 @@ name = "TantalumLittleWindowFromAnyApp"
 section = "browsing"
 label = "Little window from any app"
 summary = "Option-Shift-Command-N opens a little window, ready for a search or an address, even while another app is in front."
+
+[[feature]]
+name = "TantalumCompactToolbar"
+section = "look"
+label = "Compact toolbar"
+summary = "Makes the toolbar shorter, with smaller buttons and address bar."

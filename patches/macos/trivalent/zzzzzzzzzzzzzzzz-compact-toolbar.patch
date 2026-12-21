@@ -1,0 +1,118 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+Adds a compact toolbar, off by default with a switch in Settings >
+Tantalum. Toolbar buttons and the address bar shrink from 34 to 28 points
+and the toolbar's margins tighten, in the sidebar and across the top.
+Touch layouts keep their own sizes.
+---
+diff --git a/chrome/browser/ui/layout_constants.cc b/chrome/browser/ui/layout_constants.cc
+index 01c89d9f34..73f6b1c3ca 100644
+--- a/chrome/browser/ui/layout_constants.cc
++++ b/chrome/browser/ui/layout_constants.cc
+@@ -4,6 +4,7 @@
+ 
+ #include "chrome/browser/ui/layout_constants.h"
+ 
++#include "base/feature_list.h"
+ #include "base/notreached.h"
+ #include "build/build_config.h"
+ #include "chrome/browser/ui/tabs/features.h"
+@@ -17,8 +18,20 @@
+ #include "chromeos/constants/chromeos_features.h"
+ #endif
+ 
++namespace {
++
++// Tantalum: a shorter toolbar, with smaller buttons and address bar.
++BASE_FEATURE(kTantalumCompactToolbar, base::FEATURE_DISABLED_BY_DEFAULT);
++
++bool IsCompactToolbar(bool touch_ui) {
++  return !touch_ui && base::FeatureList::IsEnabled(kTantalumCompactToolbar);
++}
++
++}  // namespace
++
+ int GetLayoutConstant(LayoutConstant constant) {
+   const bool touch_ui = ui::TouchUiController::Get()->touch_ui();
++  const bool compact = IsCompactToolbar(touch_ui);
+   switch (constant) {
+     case LayoutConstant::kAppMenuProfileRowAvatarIconSize:
+       return 24;
+@@ -88,7 +101,7 @@ int GetLayoutConstant(LayoutConstant constant) {
+     case LayoutConstant::kLocationBarTrailingDecorationInnerPadding:
+       return touch_ui ? 3 : 8;
+     case LayoutConstant::kLocationBarHeight:
+-      return touch_ui ? 36 : 34;
++      return touch_ui ? 36 : (compact ? 28 : 34);
+     // LINT.IfChange(LocationBarIconSize)
+     case LayoutConstant::kLocationBarIconSize:
+       return touch_ui ? 20 : 16;
+@@ -133,7 +146,7 @@ int GetLayoutConstant(LayoutConstant constant) {
+     case LayoutConstant::kTabstripToolbarOverlap:
+       return 1;
+     case LayoutConstant::kToolbarButtonHeight:
+-      return touch_ui ? 48 : 34;
++      return touch_ui ? 48 : (compact ? 28 : 34);
+     case LayoutConstant::kToolbarButtonIconSize:
+       return touch_ui ? kDefaultTouchableIconSize
+                       : kDefaultIconSizeChromeRefresh;
+@@ -152,7 +165,7 @@ int GetLayoutConstant(LayoutConstant constant) {
+     case LayoutConstant::kToolbarButtonRefreshExpandedMargin:
+       return 5;
+     case LayoutConstant::kLocationBarMargin:
+-      return touch_ui ? 12 : 9;
++      return touch_ui ? 12 : (compact ? 6 : 9);
+     case LayoutConstant::kSidePanelInset:
+       return 8;
+     case LayoutConstant::kPageInfoIconSize:
+@@ -201,6 +214,7 @@ int GetLayoutConstant(LayoutConstant constant) {
+ 
+ gfx::Insets GetLayoutInsets(LayoutInset inset) {
+   const bool touch_ui = ui::TouchUiController::Get()->touch_ui();
++  const bool compact = IsCompactToolbar(touch_ui);
+   switch (inset) {
+     case DOWNLOAD_ICON:
+       return gfx::Insets(4);
+@@ -227,13 +241,14 @@ gfx::Insets GetLayoutInsets(LayoutInset inset) {
+     }
+ 
+     case TOOLBAR_BUTTON:
+-      return gfx::Insets(touch_ui ? 12 : 7);
++      return gfx::Insets(touch_ui ? 12 : (compact ? 4 : 7));
+ 
+     case BROWSER_APP_MENU_CHIP_PADDING:
+       if (touch_ui) {
+         return GetLayoutInsets(TOOLBAR_BUTTON);
+       } else {
+-        return gfx::Insets::TLBR(7, 4, 7, 6);
++        return compact ? gfx::Insets::TLBR(4, 4, 4, 6)
++                       : gfx::Insets::TLBR(7, 4, 7, 6);
+       }
+ 
+     case WEB_APP_APP_MENU_CHIP_PADDING:
+@@ -246,11 +261,14 @@ gfx::Insets GetLayoutInsets(LayoutInset inset) {
+       if (touch_ui) {
+         return GetLayoutInsets(TOOLBAR_BUTTON);
+       } else {
+-        return gfx::Insets::TLBR(7, 10, 7, 4);
++        return compact ? gfx::Insets::TLBR(4, 10, 4, 4)
++                       : gfx::Insets::TLBR(7, 10, 7, 4);
+       }
+ 
+     case TOOLBAR_INTERIOR_MARGIN:
+-      return touch_ui ? gfx::Insets::VH(4, 0) : gfx::Insets::VH(6, 6);
++      return touch_ui  ? gfx::Insets::VH(4, 0)
++             : compact ? gfx::Insets::VH(3, 6)
++                       : gfx::Insets::VH(6, 6);
+ 
+     case WEBUI_TAB_STRIP_TOOLBAR_INTERIOR_MARGIN:
+       return gfx::Insets::VH(4, 0);

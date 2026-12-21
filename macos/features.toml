@@ -692,3 +692,11 @@ kind = "introduced"
 default = "enabled"
 patch = "macos/trivalent/zzzzzzzzzzzzzzz-open-links-from-other-apps-in-little-windows.patch"
 description = "Tantalum: Option-Shift-Command-N opens a little window from any app."
+
+[[feature]]
+name = "TantalumCompactToolbar"
+ident = "kTantalumCompactToolbar"
+kind = "introduced"
+default = "disabled"
+patch = "macos/trivalent/zzzzzzzzzzzzzzzz-compact-toolbar.patch"
+description = "Tantalum: a shorter toolbar, with smaller buttons and address bar."
