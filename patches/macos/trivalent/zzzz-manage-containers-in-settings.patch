@@ -1,0 +1,639 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+Adds a Containers section to Settings > Tantalum. It lists the profile's
+containers with their colours, and a container can be added, renamed or
+given another colour there; changes apply at once, with no relaunch. The
+browser checks every change itself: a name must be new to the profile
+(ignoring case), 1 to 40 characters, a colour one of eight, and a
+profile has at most eight containers. A new container gets a random key
+of its own, so its storage never meets an older container's.
+---
+diff --git a/chrome/browser/resources/settings/tantalum_page/tantalum_browser_proxy.ts b/chrome/browser/resources/settings/tantalum_page/tantalum_browser_proxy.ts
+index 870cbaf0f7..81e490a1a4 100644
+--- a/chrome/browser/resources/settings/tantalum_page/tantalum_browser_proxy.ts
++++ b/chrome/browser/resources/settings/tantalum_page/tantalum_browser_proxy.ts
+@@ -64,7 +64,37 @@ export interface TantalumImportResult {
+   folders: number;
+ }
+ 
++export interface TantalumContainer {
++  key: string;
++  name: string;
++  colour: number;
++}
++
++/** A container's colours, in the order the browser numbers them. They
++ * match the tab strip's. */
++export const CONTAINER_COLOURS: Array<{value: string, label: string}> = [
++  {value: '#3b82f6', label: 'tantalumColourBlue'},
++  {value: '#f97316', label: 'tantalumColourOrange'},
++  {value: '#16a34a', label: 'tantalumColourGreen'},
++  {value: '#db2777', label: 'tantalumColourPink'},
++  {value: '#9333ea', label: 'tantalumColourPurple'},
++  {value: '#0d9488', label: 'tantalumColourTeal'},
++  {value: '#ca8a04', label: 'tantalumColourYellow'},
++  {value: '#dc2626', label: 'tantalumColourRed'},
++];
++
++export interface TantalumContainers {
++  containers: TantalumContainer[];
++  max: number;
++  maxName: number;
++}
++
+ export interface TantalumBrowserProxy {
++  getContainers(): Promise<TantalumContainers>;
++  /** An empty key adds a container. Rejects with 'taken', 'full' or another
++   * reason when the change can't be made. */
++  saveContainer(key: string, name: string, colour: number):
++      Promise<TantalumContainers>;
+   getSettings(): Promise<TantalumSettings>;
+   setSettings(changes: TantalumChanges): Promise<TantalumSettings>;
+   listBrowsers(): Promise<TantalumBrowserOffer[]>;
+@@ -72,6 +102,15 @@ export interface TantalumBrowserProxy {
+ }
+ 
+ export class TantalumBrowserProxyImpl implements TantalumBrowserProxy {
++  getContainers() {
++    return sendWithPromise<TantalumContainers>('tantalumGetContainers');
++  }
++
++  saveContainer(key: string, name: string, colour: number) {
++    return sendWithPromise<TantalumContainers>(
++        'tantalumSaveContainer', key, name, colour);
++  }
++
+   getSettings() {
+     return sendWithPromise<TantalumSettings>('tantalumGetSettings');
+   }
+diff --git a/chrome/browser/resources/settings/tantalum_page/tantalum_page.css b/chrome/browser/resources/settings/tantalum_page/tantalum_page.css
+index dfc92612f7..03f9c8852e 100644
+--- a/chrome/browser/resources/settings/tantalum_page/tantalum_page.css
++++ b/chrome/browser/resources/settings/tantalum_page/tantalum_page.css
+@@ -57,6 +57,64 @@ cr-expand-button.category {
+   padding: 0 16px;
+ }
+ 
++.swatch {
++  background: var(--swatch);
++  border-radius: 50%;
++  flex: none;
++  height: 12px;
++  width: 12px;
++}
++
++.container[editing] {
++  background: var(--cr-hover-background-color);
++}
++
++.editor {
++  border-top: var(--cr-separator-line);
++  display: flex;
++  flex-direction: column;
++  gap: 8px;
++  padding: 12px 16px;
++}
++
++.toggle-row + .editor,
++.editor + .toggle-row {
++  border-top: var(--cr-separator-line);
++}
++
++.colour-label {
++  margin-top: 4px;
++}
++
++.swatches {
++  display: flex;
++  gap: 10px;
++}
++
++.swatch.choice {
++  border: 2px solid transparent;
++  box-shadow: 0 0 0 2px var(--cr-card-background-color) inset;
++  cursor: pointer;
++  height: 24px;
++  padding: 0;
++  width: 24px;
++}
++
++.swatch.choice[aria-checked='true'] {
++  border-color: var(--cr-checked-color);
++}
++
++.swatch.choice:focus-visible {
++  outline: 2px solid var(--cr-focus-outline-color);
++  outline-offset: 2px;
++}
++
++.editor-buttons {
++  display: flex;
++  gap: 8px;
++  justify-content: flex-end;
++}
++
+ .message {
+   gap: 12px;
+ }
+diff --git a/chrome/browser/resources/settings/tantalum_page/tantalum_page.html.ts b/chrome/browser/resources/settings/tantalum_page/tantalum_page.html.ts
+index f85b241ff3..6d6c75fd05 100644
+--- a/chrome/browser/resources/settings/tantalum_page/tantalum_page.html.ts
++++ b/chrome/browser/resources/settings/tantalum_page/tantalum_page.html.ts
+@@ -61,6 +61,83 @@ export function getHtml(this: SettingsTantalumPageElement) {
+       </div>
+     `)}
+ 
++    ${this.containers_ ? html`
++      <div class="group" id="containers">
++        <h2>$i18n{tantalumContainersTitle}</h2>
++        <div class="secondary intro-text">
++          $i18n{tantalumContainersSecondary}
++        </div>
++        ${this.containers_.containers.map(c => html`
++          <div class="toggle-row container" data-key="${c.key}"
++              ?editing="${this.editing_?.key === c.key}">
++            <span class="swatch" style="--swatch: ${this.colourOf_(c.colour)}">
++            </span>
++            <div class="flex">${c.name}</div>
++            <cr-icon-button iron-icon="cr:edit-filled" data-key="${c.key}"
++                aria-label="${this.i18n('tantalumContainerEdit', c.name)}"
++                ?disabled="${!!this.editing_}"
++                @click="${this.onEditContainerClick_}">
++            </cr-icon-button>
++          </div>
++        `)}
++        ${this.editing_ ? html`
++          <div class="editor" id="containerEditor">
++            <cr-input id="containerName" label="$i18n{tantalumContainerName}"
++                .value="${this.editing_.name}"
++                maxlength="${this.containers_.maxName}"
++                ?invalid="${this.nameTaken_()}"
++                error-message="$i18n{tantalumContainerNameTaken}"
++                @value-changed="${this.onNameValueChanged_}"
++                @keydown="${this.onEditorKeydown_}" autofocus>
++            </cr-input>
++            <div class="secondary colour-label" id="colourLabel">
++              $i18n{tantalumContainerColour}
++            </div>
++            <div class="swatches" role="radiogroup"
++                aria-labelledby="colourLabel">
++              ${this.colours_.map((c, i) => html`
++                <button class="swatch choice" role="radio" data-colour="${i}"
++                    style="--swatch: ${c.value}"
++                    aria-checked="${this.editing_?.colour === i}"
++                    aria-label="${this.i18n(c.label)}"
++                    @click="${this.onColourClick_}">
++                </button>
++              `)}
++            </div>
++            ${this.editError_ ? html`
++              <div class="secondary" id="editError" role="alert">
++                ${this.editError_}
++              </div>
++            ` : ''}
++            <div class="editor-buttons">
++              <cr-button id="cancelContainer"
++                  @click="${this.onCancelEditClick_}">
++                $i18n{tantalumContainerCancel}
++              </cr-button>
++              <cr-button id="saveContainer" class="action-button"
++                  ?disabled="${!this.canSave_()}"
++                  @click="${this.onSaveContainerClick_}">
++                $i18n{tantalumContainerSave}
++              </cr-button>
++            </div>
++          </div>
++        ` : ''}
++        ${!this.editing_ && this.containersFull_() ? html`
++          <div class="toggle-row secondary" id="containersFull">
++            ${this.i18n('tantalumContainersFull',
++                        String(this.containers_.max))}
++          </div>
++        ` : ''}
++        ${!this.editing_ && !this.containersFull_() ? html`
++          <div class="toggle-row">
++            <cr-button id="addContainer" @click="${this.onAddContainerClick_}">
++              $i18n{tantalumContainerAdd}
++            </cr-button>
++          </div>
++        ` : ''}
++      </div>
++    ` : ''}
++
+     <div class="group" id="blockLists">
+       <h2>$i18n{tantalumBlockListsTitle}</h2>
+       <div class="secondary intro-text">
+diff --git a/chrome/browser/resources/settings/tantalum_page/tantalum_page.ts b/chrome/browser/resources/settings/tantalum_page/tantalum_page.ts
+index 90d716aa8b..8197857641 100644
+--- a/chrome/browser/resources/settings/tantalum_page/tantalum_page.ts
++++ b/chrome/browser/resources/settings/tantalum_page/tantalum_page.ts
+@@ -13,10 +13,13 @@ import 'chrome://resources/cr_elements/cr_button/cr_button.js';
+ import 'chrome://resources/cr_elements/cr_collapse/cr_collapse.js';
+ import 'chrome://resources/cr_elements/cr_expand_button/cr_expand_button.js';
+ import 'chrome://resources/cr_elements/cr_icon/cr_icon.js';
++import 'chrome://resources/cr_elements/cr_icon_button/cr_icon_button.js';
++import 'chrome://resources/cr_elements/cr_input/cr_input.js';
+ import 'chrome://resources/cr_elements/cr_toggle/cr_toggle.js';
+ import '../relaunch_confirmation_dialog.js';
+ import '../settings_page/settings_section.js';
+ 
++import {I18nMixinLit} from 'chrome://resources/cr_elements/i18n_mixin_lit.js';
+ import {CrLitElement} from 'chrome://resources/lit/v3_0/lit.rollup.js';
+ 
+ import {loadTimeData} from '../i18n_setup.js';
+@@ -26,10 +29,18 @@ import type {SettingsPlugin} from '../settings_main/settings_plugin.js';
+ 
+ import {getCss} from './tantalum_page.css.js';
+ import {getHtml} from './tantalum_page.html.js';
+-import {TantalumBrowserProxyImpl} from './tantalum_browser_proxy.js';
+-import type {TantalumBrowserOffer, TantalumChanges, TantalumFilterCategory, TantalumSettings} from './tantalum_browser_proxy.js';
++import {CONTAINER_COLOURS, TantalumBrowserProxyImpl} from './tantalum_browser_proxy.js';
++import type {TantalumBrowserOffer, TantalumChanges, TantalumContainers, TantalumFilterCategory, TantalumSettings} from './tantalum_browser_proxy.js';
+ 
+-const SettingsTantalumPageElementBase = RelaunchMixinLit(CrLitElement);
++/** A container being edited; an empty key is a new one. */
++interface ContainerEdit {
++  key: string;
++  name: string;
++  colour: number;
++}
++
++const SettingsTantalumPageElementBase =
++    RelaunchMixinLit(I18nMixinLit(CrLitElement));
+ 
+ export class SettingsTantalumPageElement extends
+     SettingsTantalumPageElementBase implements SettingsPlugin {
+@@ -55,6 +66,9 @@ export class SettingsTantalumPageElement extends
+       offers_: {type: Array},
+       importing_: {type: String},
+       importMessage_: {type: String},
++      containers_: {type: Object},
++      editing_: {type: Object},
++      editError_: {type: String},
+     };
+   }
+ 
+@@ -66,6 +80,10 @@ export class SettingsTantalumPageElement extends
+   protected accessor offers_: TantalumBrowserOffer[] = [];
+   protected accessor importing_: string = '';
+   protected accessor importMessage_: string = '';
++  protected accessor containers_: TantalumContainers|null = null;
++  protected accessor editing_: ContainerEdit|null = null;
++  protected accessor editError_: string = '';
++  protected colours_ = CONTAINER_COLOURS;
+ 
+   private browserProxy_ = TantalumBrowserProxyImpl.getInstance();
+ 
+@@ -75,6 +93,84 @@ export class SettingsTantalumPageElement extends
+         s => this.settings_ = s, () => this.loadFailed_ = true);
+     this.browserProxy_.listBrowsers().then(
+         offers => this.offers_ = offers, () => this.offers_ = []);
++    this.browserProxy_.getContainers().then(c => this.containers_ = c);
++  }
++
++  // Containers change at once; they need no relaunch.
++
++  protected colourOf_(colour: number): string {
++    return (CONTAINER_COLOURS[colour] ?? CONTAINER_COLOURS[0]).value;
++  }
++
++  protected containersFull_(): boolean {
++    const c = this.containers_!;
++    return c.containers.length >= c.max;
++  }
++
++  protected onAddContainerClick_() {
++    // A new container takes the first colour no other has.
++    const used = new Set(this.containers_!.containers.map(c => c.colour));
++    const colour = CONTAINER_COLOURS.findIndex((_, i) => !used.has(i));
++    this.editError_ = '';
++    this.editing_ = {key: '', name: '', colour: Math.max(colour, 0)};
++  }
++
++  protected onEditContainerClick_(e: Event) {
++    const key = (e.currentTarget as HTMLElement).dataset['key']!;
++    const c = this.containers_!.containers.find(c => c.key === key);
++    if (c) {
++      this.editError_ = '';
++      this.editing_ = {...c};
++    }
++  }
++
++  protected onNameValueChanged_(e: CustomEvent<{value: string}>) {
++    this.editing_ = {...this.editing_!, name: e.detail.value};
++  }
++
++  protected onColourClick_(e: Event) {
++    const colour = Number((e.currentTarget as HTMLElement).dataset['colour']);
++    this.editing_ = {...this.editing_!, colour};
++  }
++
++  protected nameTaken_(): boolean {
++    const e = this.editing_!;
++    const name = e.name.trim().toLocaleLowerCase();
++    return this.containers_!.containers.some(
++        c => c.key !== e.key && c.name.toLocaleLowerCase() === name);
++  }
++
++  protected canSave_(): boolean {
++    return !!this.editing_ && this.editing_.name.trim() !== '' &&
++        !this.nameTaken_();
++  }
++
++  protected onEditorKeydown_(e: KeyboardEvent) {
++    if (e.key === 'Enter' && this.canSave_()) {
++      this.onSaveContainerClick_();
++    } else if (e.key === 'Escape') {
++      e.stopPropagation();
++      this.onCancelEditClick_();
++    }
++  }
++
++  protected onCancelEditClick_() {
++    this.editing_ = null;
++    this.editError_ = '';
++  }
++
++  protected async onSaveContainerClick_() {
++    const e = this.editing_!;
++    try {
++      this.containers_ = await this.browserProxy_.saveContainer(
++          e.key, e.name.trim(), e.colour);
++      this.editing_ = null;
++      this.editError_ = '';
++    } catch (reason) {
++      this.editError_ = loadTimeData.getString(
++          reason === 'taken' ? 'tantalumContainerNameTaken' :
++                               'tantalumContainerSaveFailed');
++    }
+   }
+ 
+   private async apply_(changes: TantalumChanges) {
+diff --git a/chrome/browser/ui/navigator/tantalum_containers.cc b/chrome/browser/ui/navigator/tantalum_containers.cc
+index 9d1263d816..efdacc188a 100644
+--- a/chrome/browser/ui/navigator/tantalum_containers.cc
++++ b/chrome/browser/ui/navigator/tantalum_containers.cc
+@@ -4,8 +4,11 @@
+ 
+ #include "chrome/browser/ui/navigator/tantalum_containers.h"
+ 
++#include <array>
+ #include <set>
+ 
++#include "base/rand_util.h"
++#include "base/strings/string_number_conversions.h"
+ #include "base/strings/string_util.h"
+ #include "base/values.h"
+ #include "chrome/browser/ui/tantalum_container_prefs.h"
+@@ -65,6 +68,32 @@ std::vector<Container> List(content::BrowserContext* context) {
+   return containers;
+ }
+ 
++void Store(content::BrowserContext* context,
++           const std::vector<Container>& containers) {
++  base::ListValue list;
++  for (const Container& container : containers) {
++    list.Append(base::DictValue()
++                    .Set("key", container.key)
++                    .Set("name", container.name)
++                    .Set("colour", container.colour));
++  }
++  user_prefs::UserPrefs::Get(context)->SetList(kContainersPref,
++                                               std::move(list));
++}
++
++std::string NewKey(content::BrowserContext* context) {
++  // 48 random bits: a deleted container's folder is gone by the time a key
++  // could come round again.
++  for (;;) {
++    std::array<uint8_t, 6> bytes;
++    base::RandBytes(bytes);
++    std::string key = "c" + base::ToLowerASCII(base::HexEncode(bytes));
++    if (!Find(context, key)) {
++      return key;
++    }
++  }
++}
++
+ std::optional<Container> Find(content::BrowserContext* context,
+                               std::string_view key) {
+   for (Container& container : List(context)) {
+diff --git a/chrome/browser/ui/navigator/tantalum_containers.h b/chrome/browser/ui/navigator/tantalum_containers.h
+index f147a4098d..42ca80dd3f 100644
+--- a/chrome/browser/ui/navigator/tantalum_containers.h
++++ b/chrome/browser/ui/navigator/tantalum_containers.h
+@@ -65,6 +65,18 @@ std::optional<std::string> KeyForName(content::BrowserContext* context,
+ // Whether `key` can name a container: 1 to 32 lowercase letters and digits.
+ bool IsValidKey(std::string_view key);
+ 
++// The most containers a profile can have, and the longest name, in UTF-16
++// code units.
++inline constexpr size_t kMaxContainers = 8;
++inline constexpr size_t kMaxNameLength = 40;
++
++// Replaces the profile's list. Callers check names and colours first.
++void Store(content::BrowserContext* context,
++           const std::vector<Container>& containers);
++
++// A key no container in the profile has, for a new container.
++std::string NewKey(content::BrowserContext* context);
++
+ // The folder every container's partition lives in.
+ base::FilePath DomainPath(content::BrowserContext* context);
+ 
+diff --git a/chrome/browser/ui/webui/settings/tantalum_handler.h b/chrome/browser/ui/webui/settings/tantalum_handler.h
+index 66e9ff2590..d6e10c5e7e 100644
+--- a/chrome/browser/ui/webui/settings/tantalum_handler.h
++++ b/chrome/browser/ui/webui/settings/tantalum_handler.h
+@@ -56,6 +56,8 @@ class TantalumHandler : public SettingsPageUIHandler,
+   void HandleSetSettings(const base::ListValue& args);
+   void HandleListBrowsers(const base::ListValue& args);
+   void HandleImport(const base::ListValue& args);
++  void HandleGetContainers(const base::ListValue& args);
++  void HandleSaveContainer(const base::ListValue& args);
+ 
+   void ResolveOrReject(const std::string& callback_id, LauncherResult result);
+   void OnBrowsersListed(const std::string& callback_id, LauncherResult result);
+diff --git a/chrome/browser/ui/webui/settings/tantalum_handler.mm b/chrome/browser/ui/webui/settings/tantalum_handler.mm
+index 5284e91144..9a3ac97907 100644
+--- a/chrome/browser/ui/webui/settings/tantalum_handler.mm
++++ b/chrome/browser/ui/webui/settings/tantalum_handler.mm
+@@ -21,10 +21,17 @@
+ #include "base/task/thread_pool.h"
+ #include "chrome/browser/importer/external_process_importer_host.h"
+ #include "chrome/browser/importer/profile_writer.h"
++#include "base/i18n/case_conversion.h"
++#include "base/strings/string_util.h"
++#include "base/strings/utf_string_conversions.h"
+ #include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/ui/navigator/tantalum_containers.h"
++#include "chrome/browser/ui/tantalum_container_prefs.h"
++#include "chrome/grit/generated_resources.h"
+ #include "components/user_data_importer/common/importer_data_types.h"
+ #include "content/public/browser/web_ui.h"
+ #include "content/public/browser/web_ui_data_source.h"
++#include "ui/base/l10n/l10n_util.h"
+ 
+ namespace settings {
+ 
+@@ -79,6 +86,43 @@ std::optional<base::Value> RunLauncher(std::vector<std::string> args) {
+   return base::JSONReader::Read(output, base::JSON_PARSE_RFC);
+ }
+ 
++namespace containers = tantalum::containers;
++
++// What Settings calls a container: its own name, or for a built-in one that
++// was never renamed, its translated name.
++std::u16string DisplayName(const containers::Container& container) {
++  if (!container.name.empty()) {
++    return base::UTF8ToUTF16(container.name);
++  }
++  if (container.key == "personal") {
++    return l10n_util::GetStringUTF16(IDS_TANTALUM_CONTAINER_PERSONAL);
++  }
++  if (container.key == "work") {
++    return l10n_util::GetStringUTF16(IDS_TANTALUM_CONTAINER_WORK);
++  }
++  if (container.key == "banking") {
++    return l10n_util::GetStringUTF16(IDS_TANTALUM_CONTAINER_BANKING);
++  }
++  if (container.key == "shopping") {
++    return l10n_util::GetStringUTF16(IDS_TANTALUM_CONTAINER_SHOPPING);
++  }
++  return base::UTF8ToUTF16(container.key);
++}
++
++base::DictValue ContainersValue(Profile* profile) {
++  base::ListValue list;
++  for (const containers::Container& container : containers::List(profile)) {
++    list.Append(base::DictValue()
++                    .Set("key", container.key)
++                    .Set("name", DisplayName(container))
++                    .Set("colour", container.colour));
++  }
++  return base::DictValue()
++      .Set("containers", std::move(list))
++      .Set("max", static_cast<int>(containers::kMaxContainers))
++      .Set("maxName", static_cast<int>(containers::kMaxNameLength));
++}
++
+ }  // namespace
+ 
+ // static
+@@ -136,6 +180,28 @@ void TantalumHandler::AddStrings(content::WebUIDataSource* source) {
+       {"tantalumImportDone", u"Imported $1 bookmarks from $2."},
+       {"tantalumImportFailed", u"The import didn't finish."},
+       {"tantalumResetAll", u"Reset to defaults"},
++      {"tantalumContainersTitle", u"Containers"},
++      {"tantalumContainersSecondary",
++       u"Each container keeps its own cookies and site data, so sites in "
++       u"one can't see what you do in another. Open a tab in one from "
++       u"File > New Container Tab."},
++      {"tantalumContainerAdd", u"Add container"},
++      {"tantalumContainerEdit", u"Edit $1"},
++      {"tantalumContainerName", u"Name"},
++      {"tantalumContainerColour", u"Colour"},
++      {"tantalumContainerSave", u"Save"},
++      {"tantalumContainerCancel", u"Cancel"},
++      {"tantalumContainerNameTaken", u"Another container has that name."},
++      {"tantalumContainersFull", u"You can have up to $1 containers."},
++      {"tantalumContainerSaveFailed", u"That container couldn't be saved."},
++      {"tantalumColourBlue", u"Blue"},
++      {"tantalumColourOrange", u"Orange"},
++      {"tantalumColourGreen", u"Green"},
++      {"tantalumColourPink", u"Pink"},
++      {"tantalumColourPurple", u"Purple"},
++      {"tantalumColourTeal", u"Teal"},
++      {"tantalumColourYellow", u"Yellow"},
++      {"tantalumColourRed", u"Red"},
+   };
+   for (const auto& s : kStrings) {
+     source->AddString(s.name, s.value);
+@@ -158,6 +224,14 @@ void TantalumHandler::RegisterMessages() {
+   web_ui()->RegisterMessageCallback(
+       "tantalumImport", base::BindRepeating(&TantalumHandler::HandleImport,
+                                             base::Unretained(this)));
++  web_ui()->RegisterMessageCallback(
++      "tantalumGetContainers",
++      base::BindRepeating(&TantalumHandler::HandleGetContainers,
++                          base::Unretained(this)));
++  web_ui()->RegisterMessageCallback(
++      "tantalumSaveContainer",
++      base::BindRepeating(&TantalumHandler::HandleSaveContainer,
++                          base::Unretained(this)));
+ }
+ 
+ void TantalumHandler::OnJavascriptDisallowed() {
+@@ -202,6 +276,63 @@ void TantalumHandler::HandleSetSettings(const base::ListValue& args) {
+                      weak_factory_.GetWeakPtr(), callback_id));
+ }
+ 
++void TantalumHandler::HandleGetContainers(const base::ListValue& args) {
++  AllowJavascript();
++  ResolveJavascriptCallback(args[0],
++                            ContainersValue(Profile::FromWebUI(web_ui())));
++}
++
++// Adds a container (an empty key) or renames and recolours one. Rejects
++// with the reason when the change can't be made.
++void TantalumHandler::HandleSaveContainer(const base::ListValue& args) {
++  AllowJavascript();
++  const base::Value& callback_id = args[0];
++  const auto reject = [&](const char* reason) {
++    RejectJavascriptCallback(callback_id, base::Value(reason));
++  };
++  if (args.size() != 4 || !args[1].is_string() || !args[2].is_string() ||
++      !args[3].is_int()) {
++    return reject("invalid");
++  }
++  const std::string& key = args[1].GetString();
++  std::u16string name;
++  base::TrimWhitespace(base::UTF8ToUTF16(args[2].GetString()), base::TRIM_ALL,
++                       &name);
++  const int colour = args[3].GetInt();
++  if (name.empty() || name.size() > containers::kMaxNameLength ||
++      colour < 0 || colour >= containers::kColourCount) {
++    return reject("invalid");
++  }
++
++  Profile* profile = Profile::FromWebUI(web_ui());
++  std::vector<containers::Container> list = containers::List(profile);
++  containers::Container* target = nullptr;
++  for (containers::Container& container : list) {
++    if (container.key == key) {
++      target = &container;
++    } else if (base::i18n::FoldCase(DisplayName(container)) ==
++               base::i18n::FoldCase(name)) {
++      return reject("taken");
++    }
++  }
++  if (key.empty()) {
++    if (list.size() >= containers::kMaxContainers) {
++      return reject("full");
++    }
++    target = &list.emplace_back();
++    target->key = containers::NewKey(profile);
++  } else if (!target) {
++    return reject("unknown");
++  }
++  // A built-in container keeps its translated name until it's renamed.
++  const bool default_name = containers::IsBuiltInKey(target->key) &&
++                            DisplayName({target->key, "", 0}) == name;
++  target->name = default_name ? std::string() : base::UTF16ToUTF8(name);
++  target->colour = colour;
++  containers::Store(profile, list);
++  ResolveJavascriptCallback(callback_id, ContainersValue(profile));
++}
++
+ void TantalumHandler::ResolveOrReject(const std::string& callback_id,
+                                       LauncherResult result) {
+   if (result && result->is_dict()) {
