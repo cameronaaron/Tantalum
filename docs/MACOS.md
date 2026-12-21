@@ -689,7 +689,15 @@ Chromium's subresource filter, and there is no second engine.
 
 Not built, and why:
 
-- **Containers** and a **three-pane split**: not decided yet.
+- **Containers**: in progress. Tabs opened with
+  `--tantalum-container=<name>` (Personal, Work, Banking or Shopping) get
+  their own cookies, site storage and cache, and links, Command-clicks and
+  pop-ups from them stay in the container; checked by
+  `node macos/tests/containers.mjs` (`separate-storage-in-container-tabs.patch`).
+  There's no menu for them yet, and a container tab that sleeps, is
+  restored or reopened loses its container, so don't rely on the
+  separation yet. Clear Browsing Data doesn't reach them either.
+- **Three-pane split**: not decided yet.
 - **Touch ID passkeys in iCloud Keychain**: need an Apple Developer team
   and provisioning profile; Tantalum isn't signed with one.
 - **Sync**: left out on purpose.

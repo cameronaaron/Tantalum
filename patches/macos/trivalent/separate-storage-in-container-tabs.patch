@@ -1,0 +1,279 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+Adds container tabs: a container is a storage partition of its own, so
+its tabs keep cookies, site storage and cache apart from the rest of the
+profile. Personal, Work, Banking and Shopping are built in.
+
+This first step opens the URLs given at launch in a container with
+--tantalum-container=<name>, and keeps a container's links there: a new
+tab or window opened from a container tab, with or without an opener,
+inherits its partition. Content gives noopener windows from a tab with a
+fixed partition that same partition, as it does for guests.
+
+Sleeping, restoring and Clear Browsing Data don't follow containers yet.
+---
+diff --git a/chrome/browser/sessions/session_restore.cc b/chrome/browser/sessions/session_restore.cc
+index 88f54cfd36..6e3e9f7d9f 100644
+--- a/chrome/browser/sessions/session_restore.cc
++++ b/chrome/browser/sessions/session_restore.cc
+@@ -73,6 +73,7 @@
+ #include "chrome/browser/ui/browser_window/public/profile_browser_collection.h"
+ #include "chrome/browser/ui/navigator/browser_navigator.h"
+ #include "chrome/browser/ui/navigator/browser_navigator_params.h"
++#include "chrome/browser/ui/navigator/tantalum_containers.h"
+ #include "chrome/browser/ui/startup/startup_browser_creator.h"
+ #include "chrome/browser/ui/startup/startup_tab.h"
+ #include "chrome/browser/ui/startup/startup_types.h"
+@@ -1466,6 +1467,13 @@ class SessionRestoreImpl : public BrowserCollectionObserver {
+           is_first_tab ? ui::mojom::WindowOpenDisposition::kNewForegroundTab
+                        : ui::mojom::WindowOpenDisposition::kNewBackgroundTab;
+       params.tabstrip_add_types = add_types;
++      // Tantalum: --tantalum-container=<name> opens these URLs in a container.
++      if (std::optional<std::string> container =
++              tantalum::containers::KeyForName(
++                  base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII(
++                      tantalum::containers::kSwitch))) {
++        params.tantalum_container = *container;
++      }
+       is_first_tab = false;
+       Navigate(&params);
+     }
+diff --git a/chrome/browser/ui/navigator/BUILD.gn b/chrome/browser/ui/navigator/BUILD.gn
+index 29e1385322..851283563e 100644
+--- a/chrome/browser/ui/navigator/BUILD.gn
++++ b/chrome/browser/ui/navigator/BUILD.gn
+@@ -9,6 +9,7 @@ source_set("navigator") {
+     "browser_navigator.h",
+     "browser_navigator_params.h",
+     "browser_navigator_params_utils.h",
++    "tantalum_containers.h",
+   ]
+ 
+   if (!is_android) {
+@@ -84,6 +85,7 @@ source_set("impl") {
+     sources += [
+       "browser_navigator.cc",
+       "browser_navigator_tab_modal.cc",
++      "tantalum_containers.cc",
+     ]
+ 
+     deps += [
+diff --git a/chrome/browser/ui/navigator/browser_navigator.cc b/chrome/browser/ui/navigator/browser_navigator.cc
+index 7cea3a0c9a..723e4a7640 100644
+--- a/chrome/browser/ui/navigator/browser_navigator.cc
++++ b/chrome/browser/ui/navigator/browser_navigator.cc
+@@ -40,6 +40,7 @@
+ #include "chrome/browser/ui/location_bar/location_bar.h"
+ #include "chrome/browser/ui/navigator/browser_navigator_params.h"
+ #include "chrome/browser/ui/navigator/browser_navigator_params_utils.h"
++#include "chrome/browser/ui/navigator/tantalum_containers.h"
+ #include "chrome/browser/ui/singleton_tabs.h"
+ #include "chrome/browser/ui/status_bubble.h"
+ #include "chrome/browser/ui/tabs/split_tab_metrics.h"
+@@ -590,6 +591,18 @@ std::unique_ptr<content::WebContents> CreateTargetContents(
+                     : tab_util::GetSiteInstanceForNewTab(
+                           params.browser->GetProfile(), url);
+ 
++  // Tantalum: a link opened in a new tab or window stays in its container.
++  std::string container = params.tantalum_container;
++  if (container.empty() && !params.opener && params.initiator_origin &&
++      params.source_contents) {
++    container = tantalum::containers::ContainerOf(*params.source_contents);
++  }
++  if (!container.empty()) {
++    initial_site_instance_for_new_contents =
++        tantalum::containers::SiteInstanceFor(params.browser->GetProfile(),
++                                              container, url);
++  }
++
+   WebContents::CreateParams create_params(
+       params.browser->GetProfile(), initial_site_instance_for_new_contents);
+   create_params.main_frame_name = params.frame_name;
+diff --git a/chrome/browser/ui/navigator/browser_navigator_params.h b/chrome/browser/ui/navigator/browser_navigator_params.h
+index 2323487829..e6198e6130 100644
+--- a/chrome/browser/ui/navigator/browser_navigator_params.h
++++ b/chrome/browser/ui/navigator/browser_navigator_params.h
+@@ -326,6 +326,10 @@ struct NavigateParams {
+   // "noopener" was used.
+   bool opened_by_another_window = false;
+ 
++  // Tantalum: the container a new tab or window opens in; empty for the
++  // source tab's container on a link, or none.
++  std::string tantalum_container;
++
+   // Whether or not the related navigation was started in the context menu.
+   bool started_from_context_menu = false;
+ 
+diff --git a/chrome/browser/ui/navigator/tantalum_containers.cc b/chrome/browser/ui/navigator/tantalum_containers.cc
+new file mode 100644
+index 0000000000..e90eee824a
+--- /dev/null
++++ b/chrome/browser/ui/navigator/tantalum_containers.cc
+@@ -0,0 +1,60 @@
++// Copyright 2026 The Tantalum Authors
++// Licensed under the Apache License, Version 2.0; see
++// http://www.apache.org/licenses/LICENSE-2.0
++
++#include "chrome/browser/ui/navigator/tantalum_containers.h"
++
++#include <array>
++
++#include "base/strings/string_util.h"
++#include "content/public/browser/browser_context.h"
++#include "content/public/browser/site_instance.h"
++#include "content/public/browser/storage_partition.h"
++#include "content/public/browser/storage_partition_config.h"
++#include "content/public/browser/web_contents.h"
++#include "url/gurl.h"
++
++namespace tantalum::containers {
++
++namespace {
++
++constexpr std::array<std::string_view, 4> kBuiltIn = {"personal", "work",
++                                                      "banking", "shopping"};
++
++}  // namespace
++
++std::optional<std::string> KeyForName(std::string_view name) {
++  for (std::string_view key : kBuiltIn) {
++    if (base::EqualsCaseInsensitiveASCII(name, key)) {
++      return std::string(key);
++    }
++  }
++  return std::nullopt;
++}
++
++std::string ContainerOf(content::SiteInstance& site_instance) {
++  content::StoragePartition* partition =
++      site_instance.GetBrowserContext()->GetStoragePartition(&site_instance);
++  if (!partition ||
++      partition->GetConfig().partition_domain() != kPartitionDomain) {
++    return std::string();
++  }
++  return partition->GetConfig().partition_name();
++}
++
++std::string ContainerOf(content::WebContents& contents) {
++  return ContainerOf(*contents.GetSiteInstance());
++}
++
++scoped_refptr<content::SiteInstance> SiteInstanceFor(
++    content::BrowserContext* context,
++    std::string_view key,
++    const GURL& url) {
++  return content::SiteInstance::CreateForFixedStoragePartition(
++      context, url,
++      content::StoragePartitionConfig::Create(context, kPartitionDomain,
++                                              std::string(key),
++                                              context->IsOffTheRecord()));
++}
++
++}  // namespace tantalum::containers
+diff --git a/chrome/browser/ui/navigator/tantalum_containers.h b/chrome/browser/ui/navigator/tantalum_containers.h
+new file mode 100644
+index 0000000000..5725db0155
+--- /dev/null
++++ b/chrome/browser/ui/navigator/tantalum_containers.h
+@@ -0,0 +1,51 @@
++// Copyright 2026 The Tantalum Authors
++// Licensed under the Apache License, Version 2.0; see
++// http://www.apache.org/licenses/LICENSE-2.0
++
++// Tantalum: container tabs. A container is a storage partition of its own,
++// so its tabs keep cookies, site storage and cache apart from the rest of
++// the profile. The partition is the only record of a tab's container.
++
++#ifndef CHROME_BROWSER_UI_NAVIGATOR_TANTALUM_CONTAINERS_H_
++#define CHROME_BROWSER_UI_NAVIGATOR_TANTALUM_CONTAINERS_H_
++
++#include <optional>
++#include <string>
++#include <string_view>
++
++#include "base/memory/scoped_refptr.h"
++
++class GURL;
++
++namespace content {
++class BrowserContext;
++class SiteInstance;
++class WebContents;
++}  // namespace content
++
++namespace tantalum::containers {
++
++// Opens the URLs given at launch in this container, by key or name.
++inline constexpr char kSwitch[] = "tantalum-container";
++
++// The partition domain every container's partition uses. It can't be an
++// extension id, which is 32 letters from a to p.
++inline constexpr char kPartitionDomain[] = "tantalum-container";
++
++// The key of the built-in container called `name`, ignoring case.
++std::optional<std::string> KeyForName(std::string_view name);
++
++// The container a tab's page or a SiteInstance lives in; empty for none.
++std::string ContainerOf(content::WebContents& contents);
++std::string ContainerOf(content::SiteInstance& site_instance);
++
++// A SiteInstance in a new BrowsingInstance that keeps `key`'s partition
++// across every navigation.
++scoped_refptr<content::SiteInstance> SiteInstanceFor(
++    content::BrowserContext* context,
++    std::string_view key,
++    const GURL& url);
++
++}  // namespace tantalum::containers
++
++#endif  // CHROME_BROWSER_UI_NAVIGATOR_TANTALUM_CONTAINERS_H_
+diff --git a/chrome/browser/ui/startup/startup_browser_creator_impl.cc b/chrome/browser/ui/startup/startup_browser_creator_impl.cc
+index 76fae29e58..2ecd1a0884 100644
+--- a/chrome/browser/ui/startup/startup_browser_creator_impl.cc
++++ b/chrome/browser/ui/startup/startup_browser_creator_impl.cc
+@@ -3,6 +3,7 @@
+ // found in the LICENSE file.
+ 
+ #include "chrome/browser/ui/startup/startup_browser_creator_impl.h"
++#include "chrome/browser/ui/navigator/tantalum_containers.h"
+ 
+ #include <algorithm>
+ #include <memory>
+@@ -457,6 +458,12 @@ BrowserWindowInterface* StartupBrowserCreatorImpl::OpenTabsInBrowser(
+             ? ui::mojom::WindowOpenDisposition::kNewForegroundTab
+             : ui::mojom::WindowOpenDisposition::kNewBackgroundTab;
+     params.tabstrip_add_types = add_types;
++    // Tantalum: --tantalum-container=<name> opens these URLs in a container.
++    if (std::optional<std::string> container =
++            tantalum::containers::KeyForName(command_line_->GetSwitchValueASCII(
++                tantalum::containers::kSwitch))) {
++      params.tantalum_container = *container;
++    }
+ 
+ #if BUILDFLAG(ENABLE_RLZ)
+     if (process_startup == chrome::startup::IsProcessStartup::kYes &&
+diff --git a/content/browser/web_contents/web_contents_impl.cc b/content/browser/web_contents/web_contents_impl.cc
+index cc09f29d95..d567a0b6de 100644
+--- a/content/browser/web_contents/web_contents_impl.cc
++++ b/content/browser/web_contents/web_contents_impl.cc
+@@ -5862,6 +5862,11 @@ FrameTree* WebContentsImpl::CreateNewWindow(
+       // as long as they preserve the guest's StoragePartition.
+       site_instance =
+           SiteInstance::CreateForGuest(GetBrowserContext(), partition_config);
++    } else if (source_site_instance->IsFixedStoragePartition()) {
++      // Tantalum: a tab kept in one StoragePartition keeps noopener windows
++      // there too, as guests do.
++      site_instance = SiteInstance::CreateForFixedStoragePartition(
++          GetBrowserContext(), params.target_url, partition_config);
+     } else {
+       site_instance = SiteInstance::Create(GetBrowserContext());
+     }
