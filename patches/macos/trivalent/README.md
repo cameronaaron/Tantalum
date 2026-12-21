@@ -118,3 +118,4 @@ Windows. Resolve it when the series moves.
 | `zip-more-commands-into-the-menus.patch` | More commands in the Mac menus (and so the command bar): Tab > Tidy Pinned Tabs (close duplicate pins, put each site's pins together), History > Clear Recently Closed, Tab > Go to Other Side of Split and Swap Sides of Split, File > Capture Area (Chromium's region screenshot, turned on) and Copy Visible Page as Image, Help > Report a Problem (a new issue with the versions filled in) and Copy Diagnostics. Nothing leaves the Mac unless the user submits the issue. |
 | `zzzzzzzzzzzzzzzzz-copy-a-freeze-report.patch` | Adds Help > Copy Freeze Report. |
 | `zzzzzzzzzzzzzzzzzz-set-up-and-tour-page.patch` | Adds chrome://tantalum-welcome, the first-run setup page and tour. |
+| `zzzzzzzzzzzzzzzzzzz-minimal-window.patch` | Adds a minimal window that hides the sidebar's address bar until it's wanted. |

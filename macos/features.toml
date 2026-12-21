@@ -700,3 +700,11 @@ kind = "introduced"
 default = "disabled"
 patch = "macos/trivalent/zzzzzzzzzzzzzzzz-compact-toolbar.patch"
 description = "Tantalum: a shorter toolbar, with smaller buttons and address bar."
+
+[[feature]]
+name = "TantalumMinimalMode"
+ident = "kTantalumMinimalMode"
+kind = "introduced"
+default = "disabled"
+patch = "macos/trivalent/zzzzzzzzzzzzzzzzzzz-minimal-window.patch"
+description = "Tantalum: hides the sidebar's address bar until it is wanted."

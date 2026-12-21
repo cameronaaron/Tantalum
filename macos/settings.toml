@@ -226,3 +226,9 @@ name = "TantalumCompactToolbar"
 section = "look"
 label = "Compact toolbar"
 summary = "Makes the toolbar shorter, with smaller buttons and address bar."
+
+[[feature]]
+name = "TantalumMinimalMode"
+section = "look"
+label = "Minimal window"
+summary = "Hides the address bar in the sidebar until you want it: Command-L or a new tab brings it back, and it tucks away again when you're done."

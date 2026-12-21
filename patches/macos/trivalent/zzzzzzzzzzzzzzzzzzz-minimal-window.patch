@@ -1,0 +1,149 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+Adds a minimal window, off by default with a switch in Settings >
+Tantalum. With the toolbar in the sidebar, the address bar's row stays
+hidden until the omnibox is wanted: Command-L or a new tab brings it back,
+and it tucks away again once the omnibox loses focus.
+---
+diff --git a/chrome/browser/ui/views/frame/browser_view.cc b/chrome/browser/ui/views/frame/browser_view.cc
+index 266b7110d5..befbf74422 100644
+--- a/chrome/browser/ui/views/frame/browser_view.cc
++++ b/chrome/browser/ui/views/frame/browser_view.cc
+@@ -2434,6 +2434,10 @@ void BrowserView::SetFocusToLocationBar(bool is_user_initiated) {
+   if (auto* hider = tantalum::ToolbarScrollHider::From(*this)) {
+     hider->Reveal();
+   }
++  // Tantalum: minimal mode keeps the location bar hidden until now.
++  if (toolbar_) {
++    toolbar_->SetMinimalLocationBarFocused(true);
++  }
+   // On Windows, changing focus to the location bar causes the browser window to
+   // become active. This can steal focus if the user has another window open
+   // already. On Chrome OS, changing focus makes a view believe it has a focus
+diff --git a/chrome/browser/ui/views/location_bar/location_bar_view.cc b/chrome/browser/ui/views/location_bar/location_bar_view.cc
+index 6978945509..b5c6b0219f 100644
+--- a/chrome/browser/ui/views/location_bar/location_bar_view.cc
++++ b/chrome/browser/ui/views/location_bar/location_bar_view.cc
+@@ -2353,6 +2353,9 @@ const LocationBarModel* LocationBarView::GetLocationBarModel() const {
+ }
+ 
+ void LocationBarView::OnOmniboxFocused() {
++  if (auto* toolbar = views::AsViewClass<ToolbarView>(parent())) {
++    toolbar->SetMinimalLocationBarFocused(true);
++  }
+   if (views::FocusRing::Get(this)) {
+     views::FocusRing::Get(this)->Refresh();
+   }
+@@ -2388,6 +2391,9 @@ void LocationBarView::OpenOmniboxPopup(bool query_zps) {
+ }
+ 
+ void LocationBarView::OnOmniboxBlurred() {
++  if (auto* toolbar = views::AsViewClass<ToolbarView>(parent())) {
++    toolbar->SetMinimalLocationBarFocused(false);
++  }
+   if (views::FocusRing::Get(this)) {
+     views::FocusRing::Get(this)->Refresh();
+   }
+diff --git a/chrome/browser/ui/views/toolbar/toolbar_view.cc b/chrome/browser/ui/views/toolbar/toolbar_view.cc
+index 25802eb7b1..4c585a6882 100644
+--- a/chrome/browser/ui/views/toolbar/toolbar_view.cc
++++ b/chrome/browser/ui/views/toolbar/toolbar_view.cc
+@@ -1489,14 +1489,48 @@ gfx::Size ToolbarView::GetMinimumSize() const {
+   return size;
+ }
+ 
++// Tantalum: hides the sidebar's address bar until it is wanted.
++BASE_FEATURE(kTantalumMinimalMode, base::FEATURE_DISABLED_BY_DEFAULT);
++
+ int ToolbarView::GetStackedLocationBarRowHeight() const {
+   // Tantalum: the gap between the two rows plus the location bar's row.
+   constexpr int kStackedRowGap = 4;
+-  return stacked_location_bar_ && location_bar_view_
++  return stacked_location_bar_ && location_bar_view_ &&
++                 !MinimalHidesLocationBar()
+              ? kStackedRowGap + location_bar_view_->GetPreferredSize().height()
+              : 0;
+ }
+ 
++bool ToolbarView::MinimalHidesLocationBar() const {
++  return stacked_location_bar_ && !minimal_location_bar_focused_ &&
++         base::FeatureList::IsEnabled(kTantalumMinimalMode);
++}
++
++void ToolbarView::SetMinimalLocationBarFocused(bool focused) {
++  if (focused == minimal_location_bar_focused_) {
++    return;
++  }
++  const bool was_hidden = MinimalHidesLocationBar();
++  minimal_location_bar_focused_ = focused;
++  if (was_hidden != MinimalHidesLocationBar()) {
++    UpdateMinimalLocationBar();
++  }
++}
++
++void ToolbarView::UpdateMinimalLocationBar() {
++  if (location_bar_view_) {
++    location_bar_view_->SetVisible(!MinimalHidesLocationBar());
++  }
++  if (initialized_ && layout_manager_) {
++    LayoutCommon();
++  }
++  PreferredSizeChanged();
++  // Lay out now, so a revealed omnibox can take focus straight away.
++  if (views::Widget* widget = GetWidget()) {
++    widget->LayoutRootViewIfNecessary();
++  }
++}
++
+ void ToolbarView::SetStackedLocationBar(bool stacked, int leading_inset) {
+   if (!location_bar_view_ || display_mode_ != DisplayMode::kNormal) {
+     stacked = false;
+@@ -1514,6 +1548,7 @@ void ToolbarView::SetStackedLocationBar(bool stacked, int leading_inset) {
+     // The first row's FlexLayout leaves the location bar out; Layout() puts
+     // it on the second row.
+     location_bar_view_->SetProperty(views::kViewIgnoredByLayoutKey, stacked);
++    location_bar_view_->SetVisible(!MinimalHidesLocationBar());
+   }
+   // The second row is only as wide as the sidebar, too narrow for a full URL:
+   // the idle omnibox shows the host alone, elided from the start, so the
+diff --git a/chrome/browser/ui/views/toolbar/toolbar_view.h b/chrome/browser/ui/views/toolbar/toolbar_view.h
+index 6a2ea95c37..62c02f5450 100644
+--- a/chrome/browser/ui/views/toolbar/toolbar_view.h
++++ b/chrome/browser/ui/views/toolbar/toolbar_view.h
+@@ -129,9 +129,14 @@ class ToolbarView : public views::AccessiblePaneView,
+   void SetStackedLocationBar(bool stacked, int leading_inset);
+ 
+   // Tantalum: the height the stacked location bar's row adds to the
+-  // toolbar, or 0 when it is not stacked.
++  // toolbar, or 0 when it is not stacked or minimal mode hides it.
+   int GetStackedLocationBarRowHeight() const;
+ 
++  // Tantalum: in minimal mode the stacked location bar shows only while the
++  // omnibox has focus. Called as the omnibox gains and loses focus, and
++  // before something focuses it.
++  void SetMinimalLocationBarFocused(bool focused);
++
+   // Forces the toolbar (and transitively the location bar) to update its
+   // current state.  If |tab| is non-NULL, we're switching (back?) to this tab
+   // and should restore any previous location bar state (such as user editing)
+@@ -484,6 +489,11 @@ class ToolbarView : public views::AccessiblePaneView,
+   bool stacked_location_bar_ = false;
+   int stacked_leading_inset_ = 0;
+ 
++  // Tantalum: see SetMinimalLocationBarFocused().
++  bool MinimalHidesLocationBar() const;
++  void UpdateMinimalLocationBar();
++  bool minimal_location_bar_focused_ = false;
++
+   // A chevron button that indicates some toolbar elements have overflowed
+   // due to small toolbar view width. Visibility controlled by
+   // `toolbar_controller_`.
