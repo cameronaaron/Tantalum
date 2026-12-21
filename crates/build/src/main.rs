@@ -279,6 +279,9 @@ enum ReleaseAction {
         /// Signing identity; "-" signs ad hoc.
         #[arg(long, default_value = "-")]
         identity: String,
+        /// Package here instead of `<work>/dist`, e.g. while a copy there is open.
+        #[arg(long)]
+        dist: Option<PathBuf>,
     },
 }
 
@@ -1413,8 +1416,8 @@ fn main() -> ExitCode {
         Step::Release { action: ReleaseAction::Verify { dir } } => tantalum_build::release::verify_dir(&dir).map(|m| {
             println!("{} build {} ({}) verifies: {}", m.product, m.build, m.version, m.image.name);
         }),
-        Step::Release { action: ReleaseAction::Publish { notes, identity } } => {
-            release_publish_step(&layout, &notes, &identity)
+        Step::Release { action: ReleaseAction::Publish { notes, identity, dist } } => {
+            release_publish_step(&layout, &notes, &identity, dist)
         }
     };
     match result {
@@ -1450,7 +1453,7 @@ fn release_pem_keys_step(l: &Layout) -> Result {
     Ok(())
 }
 
-fn release_publish_step(l: &Layout, notes: &str, identity: &str) -> Result {
+fn release_publish_step(l: &Layout, notes: &str, identity: &str, dist: Option<PathBuf>) -> Result {
     use tantalum_build::release;
     use tantalum_launcher::update;
     let home = std::env::var_os("HOME").map(PathBuf::from).ok_or("HOME is not set")?;
@@ -1491,18 +1494,19 @@ fn release_publish_step(l: &Layout, notes: &str, identity: &str) -> Result {
             source_url: None,
             allow_dirty: false,
             build,
-            dist: None,
+            dist: dist.clone(),
         },
     )?;
+    let out = dist.unwrap_or_else(|| l.dist());
     let commit = capture(Command::new("git").arg("-C").arg(&l.repo).args(["rev-parse", "HEAD"]))?.trim().to_owned();
-    let dir = l.dist().join(&version);
+    let dir = out.join(&version);
     fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let image = dir.join(format!("{}-{version}.dmg", tantalum_patchset::product::NAME));
-    fs::rename(l.dist().join(format!("{}.dmg", tantalum_patchset::product::NAME)), &image)
+    fs::rename(out.join(format!("{}.dmg", tantalum_patchset::product::NAME)), &image)
         .map_err(|e| format!("{}: {e}", image.display()))?;
     let codesign = Command::new("/usr/bin/codesign")
         .args(["-dvvv"])
-        .arg(l.dist().join(tantalum_patchset::product::APP_BUNDLE))
+        .arg(out.join(tantalum_patchset::product::APP_BUNDLE))
         .output()
         .map_err(|e| format!("codesign: {e}"))?;
     let cdhash = update::parse_cdhash(&String::from_utf8_lossy(&codesign.stderr))
@@ -1539,4 +1543,23 @@ fn release_publish_step(l: &Layout, notes: &str, identity: &str) -> Result {
         .arg(&sums_sig_path))?;
     println!("published {title}");
     Ok(())
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::panic)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn publish_packages_where_it_is_told() {
+        let cli = Cli::try_parse_from(["tantalum-build", "release", "publish", "--dist", "/elsewhere"]).unwrap();
+        match cli.step {
+            Step::Release { action: ReleaseAction::Publish { dist, .. } } => {
+                assert_eq!(dist, Some(PathBuf::from("/elsewhere")));
+            }
+            other => panic!("parsed as {other:?}"),
+        }
+        let cli = Cli::try_parse_from(["tantalum-build", "release", "publish"]).unwrap();
+        assert!(matches!(cli.step, Step::Release { action: ReleaseAction::Publish { dist: None, .. } }));
+    }
 }
