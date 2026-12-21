@@ -697,15 +697,18 @@ Not built, and why:
   relaunch or are reopened; Clear Browsing Data reaches it too. Open Link in
   Little Window and Move to Profile keep the container. History, bookmarks,
   passwords, autofill, downloads and site permissions are shared with the
-  rest of the profile. Clearing browsing data creates the four containers'
-  folders if they don't exist yet. A container tab shows a pill with the
+  rest of the profile. Each profile keeps its own list of containers, and a
+  container the list doesn't have (from an old session or a launch switch)
+  opens the tab outside any container. Clearing browsing data creates
+  folders for the listed containers if they don't exist yet. A container tab shows a pill with the
   container's name in the address bar while it's active (it steps
   aside when the address bar is short of room, so the end of the site's
   domain stays readable), and a bar or line in the container's colour
-  on the tab itself. Containers can't be added, renamed
-  or deleted yet. Checked by `node macos/tests/containers.mjs` and
+  on the tab itself. Settings can't change the list yet. Checked by
+  `node macos/tests/containers.mjs`,
+  `node macos/tests/container_list.mjs` and
   `TANTALUM_WINDOW_TESTS=1 node macos/tests/container_indicator.mjs`
-  (`separate-storage-in-container-tabs.patch` and the five container
+  (`separate-storage-in-container-tabs.patch` and the six container
   patches after it). The File menu, the little window, Move to Profile and
   the colours are checked by hand.
 - **Three-pane split**: not decided yet.

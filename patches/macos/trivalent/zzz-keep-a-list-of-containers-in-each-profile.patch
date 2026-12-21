@@ -1,0 +1,528 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+Keeps a list of containers in each profile, in the tantalum.containers
+pref, which starts with Personal, Work, Banking and Shopping. Every way into a
+container goes through the list: the launch switch, restored and closed
+tabs, sleeping tabs and links opened from a container tab. A container
+the profile doesn't have opens the tab outside any container and makes
+no folder. Names and colours on the tab strip come from the list.
+
+The storage clean-up now keeps the folder all containers share by its
+path, so an empty list can't crash it.
+---
+diff --git a/chrome/browser/sessions/session_restore.cc b/chrome/browser/sessions/session_restore.cc
+index 6e3e9f7d9f..d1e8762233 100644
+--- a/chrome/browser/sessions/session_restore.cc
++++ b/chrome/browser/sessions/session_restore.cc
+@@ -1470,6 +1470,7 @@ class SessionRestoreImpl : public BrowserCollectionObserver {
+       // Tantalum: --tantalum-container=<name> opens these URLs in a container.
+       if (std::optional<std::string> container =
+               tantalum::containers::KeyForName(
++                  browser->GetProfile(),
+                   base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII(
+                       tantalum::containers::kSwitch))) {
+         params.tantalum_container = *container;
+diff --git a/chrome/browser/ui/BUILD.gn b/chrome/browser/ui/BUILD.gn
+index 0a26552824..c1d4476b75 100644
+--- a/chrome/browser/ui/BUILD.gn
++++ b/chrome/browser/ui/BUILD.gn
+@@ -1060,9 +1060,16 @@ source_set("incognito_allowed_url") {
+ }
+ 
+ source_set("browser_ui_prefs") {
+-  public = [ "browser_ui_prefs.h" ]
+-  sources = [ "browser_ui_prefs.cc" ]
++  public = [
++    "browser_ui_prefs.h",
++    "tantalum_container_prefs.h",
++  ]
++  sources = [
++    "browser_ui_prefs.cc",
++    "tantalum_container_prefs.cc",
++  ]
+   deps = [
++    "//base",
+     "//chrome/browser/profiles:profile",
+     "//chrome/browser/ui:ui_features",
+     "//chrome/browser/upgrade_detector",
+diff --git a/chrome/browser/ui/browser_tabrestore.cc b/chrome/browser/ui/browser_tabrestore.cc
+index 4747b4efe6..8bab36ed06 100644
+--- a/chrome/browser/ui/browser_tabrestore.cc
++++ b/chrome/browser/ui/browser_tabrestore.cc
+@@ -83,7 +83,8 @@ std::unique_ptr<WebContents> CreateRestoredTab(
+   if (auto it = extra_data.find(tantalum::containers::kExtraDataKey);
+       it != extra_data.end()) {
+     if (std::optional<std::string> container =
+-            tantalum::containers::KeyForName(it->second)) {
++            tantalum::containers::KeyForName(browser->GetProfile(),
++                                             it->second)) {
+       GURL url;
+       if (selected_navigation >= 0 &&
+           static_cast<size_t>(selected_navigation) < navigations.size()) {
+diff --git a/chrome/browser/ui/browser_ui_prefs.cc b/chrome/browser/ui/browser_ui_prefs.cc
+index da2adf315c..a17b6a56e3 100644
+--- a/chrome/browser/ui/browser_ui_prefs.cc
++++ b/chrome/browser/ui/browser_ui_prefs.cc
+@@ -11,6 +11,7 @@
+ #include "build/branding_buildflags.h"
+ #include "build/build_config.h"
+ #include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/ui/tantalum_container_prefs.h"
+ #include "chrome/browser/ui/ui_features.h"
+ #include "chrome/browser/upgrade_detector/upgrade_detector.h"
+ #include "chrome/common/buildflags.h"
+@@ -131,6 +132,7 @@ void RegisterBrowserUserPrefs(user_prefs::PrefRegistrySyncable* registry) {
+ 
+   registry->RegisterBooleanPref(prefs::kShowForwardButton, true,
+                                 pref_registration_flags);
++  tantalum::containers::RegisterProfilePrefs(registry);
+   registry->RegisterInt64Pref(prefs::kBookmarkBarHoverCount, 0);
+   registry->RegisterInt64Pref(prefs::kBookmarkBarNavigationCount, 0);
+   registry->RegisterTimePref(prefs::kBookmarkBarPreviousInitialRenderOnNtpTime,
+diff --git a/chrome/browser/ui/navigator/BUILD.gn b/chrome/browser/ui/navigator/BUILD.gn
+index 851283563e..cdd1b52cf3 100644
+--- a/chrome/browser/ui/navigator/BUILD.gn
++++ b/chrome/browser/ui/navigator/BUILD.gn
+@@ -89,6 +89,8 @@ source_set("impl") {
+     ]
+ 
+     deps += [
++      "//chrome/browser/ui:browser_ui_prefs",
++      "//components/user_prefs",
+       "//chrome/browser/apps/app_service",
+       "//chrome/browser/apps/link_capturing",
+       "//chrome/browser/ui:browser_init_state",
+diff --git a/chrome/browser/ui/navigator/browser_navigator.cc b/chrome/browser/ui/navigator/browser_navigator.cc
+index 723e4a7640..5ed2329424 100644
+--- a/chrome/browser/ui/navigator/browser_navigator.cc
++++ b/chrome/browser/ui/navigator/browser_navigator.cc
+@@ -597,10 +597,13 @@ std::unique_ptr<content::WebContents> CreateTargetContents(
+       params.source_contents) {
+     container = tantalum::containers::ContainerOf(*params.source_contents);
+   }
++  // A container the profile no longer has opens the tab outside any.
+   if (!container.empty()) {
+-    initial_site_instance_for_new_contents =
+-        tantalum::containers::SiteInstanceFor(params.browser->GetProfile(),
+-                                              container, url);
++    if (scoped_refptr<content::SiteInstance> site_instance =
++            tantalum::containers::SiteInstanceFor(
++                params.browser->GetProfile(), container, url)) {
++      initial_site_instance_for_new_contents = std::move(site_instance);
++    }
+   }
+ 
+   WebContents::CreateParams create_params(
+diff --git a/chrome/browser/ui/navigator/tantalum_containers.cc b/chrome/browser/ui/navigator/tantalum_containers.cc
+index b2b59807ff..9d1263d816 100644
+--- a/chrome/browser/ui/navigator/tantalum_containers.cc
++++ b/chrome/browser/ui/navigator/tantalum_containers.cc
+@@ -4,9 +4,13 @@
+ 
+ #include "chrome/browser/ui/navigator/tantalum_containers.h"
+ 
+-#include <array>
++#include <set>
+ 
+ #include "base/strings/string_util.h"
++#include "base/values.h"
++#include "chrome/browser/ui/tantalum_container_prefs.h"
++#include "components/prefs/pref_service.h"
++#include "components/user_prefs/user_prefs.h"
+ #include "content/public/browser/browser_context.h"
+ #include "content/public/browser/site_instance.h"
+ #include "content/public/browser/storage_partition.h"
+@@ -16,29 +20,93 @@
+ 
+ namespace tantalum::containers {
+ 
+-namespace {
++bool IsValidKey(std::string_view key) {
++  if (key.empty() || key.size() > 32) {
++    return false;
++  }
++  for (char c : key) {
++    if (!base::IsAsciiLower(c) && !base::IsAsciiDigit(c)) {
++      return false;
++    }
++  }
++  return true;
++}
+ 
+-constexpr std::array<std::string_view, 4> kBuiltIn = {"personal", "work",
+-                                                      "banking", "shopping"};
++std::vector<Container> List(content::BrowserContext* context) {
++  std::vector<Container> containers;
++  PrefService* prefs = user_prefs::UserPrefs::Get(context);
++  if (!prefs) {
++    return containers;
++  }
++  std::set<std::string> seen;
++  for (const base::Value& entry : prefs->GetList(kContainersPref)) {
++    const base::DictValue* dict = entry.GetIfDict();
++    if (!dict) {
++      continue;
++    }
++    const std::string* key = dict->FindString("key");
++    const std::string* name = dict->FindString("name");
++    std::optional<int> colour = dict->FindInt("colour");
++    if (!key || !IsValidKey(*key) || !seen.insert(*key).second) {
++      continue;
++    }
++    std::string trimmed;
++    if (name) {
++      base::TrimWhitespaceASCII(*name, base::TRIM_ALL, &trimmed);
++    }
++    // Only a built-in container can go without a name of its own.
++    if (trimmed.empty() && !IsBuiltInKey(*key)) {
++      continue;
++    }
++    containers.push_back(
++        {*key, std::move(trimmed),
++         colour && *colour >= 0 && *colour < kColourCount ? *colour : 0});
++  }
++  return containers;
++}
+ 
+-}  // namespace
+-
+-std::optional<std::string> KeyForName(std::string_view name) {
+-  for (std::string_view key : kBuiltIn) {
+-    if (base::EqualsCaseInsensitiveASCII(name, key)) {
+-      return std::string(key);
++std::optional<Container> Find(content::BrowserContext* context,
++                              std::string_view key) {
++  for (Container& container : List(context)) {
++    if (container.key == key) {
++      return std::move(container);
+     }
+   }
+   return std::nullopt;
+ }
+ 
++std::optional<std::string> KeyForName(content::BrowserContext* context,
++                                      std::string_view name) {
++  const std::vector<Container> containers = List(context);
++  // A key wins over a name, so a container renamed to another's key can't
++  // take its place.
++  for (const Container& container : containers) {
++    if (base::EqualsCaseInsensitiveASCII(name, container.key)) {
++      return container.key;
++    }
++  }
++  for (const Container& container : containers) {
++    if (!container.name.empty() &&
++        base::EqualsCaseInsensitiveASCII(name, container.name)) {
++      return container.key;
++    }
++  }
++  return std::nullopt;
++}
++
++base::FilePath DomainPath(content::BrowserContext* context) {
++  return context->GetPath()
++      .Append(FILE_PATH_LITERAL("Storage"))
++      .Append(FILE_PATH_LITERAL("ext"))
++      .AppendASCII(kPartitionDomain);
++}
++
+ std::vector<content::StoragePartitionConfig> PartitionConfigs(
+     content::BrowserContext* context) {
+   std::vector<content::StoragePartitionConfig> configs;
+-  for (std::string_view key : kBuiltIn) {
++  for (const Container& container : List(context)) {
+     configs.push_back(content::StoragePartitionConfig::Create(
+-        context, kPartitionDomain, std::string(key),
+-        context->IsOffTheRecord()));
++        context, kPartitionDomain, container.key, context->IsOffTheRecord()));
+   }
+   return configs;
+ }
+@@ -61,6 +129,9 @@ scoped_refptr<content::SiteInstance> SiteInstanceFor(
+     content::BrowserContext* context,
+     std::string_view key,
+     const GURL& url) {
++  if (!Find(context, key)) {
++    return nullptr;
++  }
+   return content::SiteInstance::CreateForFixedStoragePartition(
+       context, url,
+       content::StoragePartitionConfig::Create(context, kPartitionDomain,
+diff --git a/chrome/browser/ui/navigator/tantalum_containers.h b/chrome/browser/ui/navigator/tantalum_containers.h
+index 8698db36e2..f147a4098d 100644
+--- a/chrome/browser/ui/navigator/tantalum_containers.h
++++ b/chrome/browser/ui/navigator/tantalum_containers.h
+@@ -4,7 +4,8 @@
+ 
+ // Tantalum: container tabs. A container is a storage partition of its own,
+ // so its tabs keep cookies, site storage and cache apart from the rest of
+-// the profile. The partition is the only record of a tab's container.
++// the profile. The partition is the only record of a tab's container, and
++// the profile's container list decides which partitions may be opened.
+ 
+ #ifndef CHROME_BROWSER_UI_NAVIGATOR_TANTALUM_CONTAINERS_H_
+ #define CHROME_BROWSER_UI_NAVIGATOR_TANTALUM_CONTAINERS_H_
+@@ -14,6 +15,7 @@
+ #include <string_view>
+ #include <vector>
+ 
++#include "base/files/file_path.h"
+ #include "base/memory/scoped_refptr.h"
+ 
+ class GURL;
+@@ -37,10 +39,36 @@ inline constexpr char kPartitionDomain[] = "tantalum-container";
+ // The key a tab's container is saved under in session and closed-tab data.
+ inline constexpr char kExtraDataKey[] = "tantalum_container";
+ 
+-// The key of the built-in container called `name`, ignoring case.
+-std::optional<std::string> KeyForName(std::string_view name);
++// One entry of a profile's container list. A built-in container's name is
++// empty until it's renamed, and the UI shows its translated name instead.
++struct Container {
++  std::string key;
++  std::string name;
++  int colour = 0;
++};
+ 
+-// The partitions of every built-in container in `context`.
++// The number of colours a container can have.
++inline constexpr int kColourCount = 8;
++
++// The profile's containers, in order. Malformed and repeated entries in the
++// stored list are skipped.
++std::vector<Container> List(content::BrowserContext* context);
++
++// The container with `key`, if the profile still has it.
++std::optional<Container> Find(content::BrowserContext* context,
++                              std::string_view key);
++
++// The key of the container whose key or name is `name`, ignoring ASCII case.
++std::optional<std::string> KeyForName(content::BrowserContext* context,
++                                      std::string_view name);
++
++// Whether `key` can name a container: 1 to 32 lowercase letters and digits.
++bool IsValidKey(std::string_view key);
++
++// The folder every container's partition lives in.
++base::FilePath DomainPath(content::BrowserContext* context);
++
++// The partitions of every container in the profile's list.
+ std::vector<content::StoragePartitionConfig> PartitionConfigs(
+     content::BrowserContext* context);
+ 
+@@ -49,7 +77,7 @@ std::string ContainerOf(content::WebContents& contents);
+ std::string ContainerOf(content::SiteInstance& site_instance);
+ 
+ // A SiteInstance in a new BrowsingInstance that keeps `key`'s partition
+-// across every navigation.
++// across every navigation, or null when the profile has no such container.
+ scoped_refptr<content::SiteInstance> SiteInstanceFor(
+     content::BrowserContext* context,
+     std::string_view key,
+diff --git a/chrome/browser/ui/startup/startup_browser_creator_impl.cc b/chrome/browser/ui/startup/startup_browser_creator_impl.cc
+index 2ecd1a0884..8f4901c8e2 100644
+--- a/chrome/browser/ui/startup/startup_browser_creator_impl.cc
++++ b/chrome/browser/ui/startup/startup_browser_creator_impl.cc
+@@ -460,8 +460,9 @@ BrowserWindowInterface* StartupBrowserCreatorImpl::OpenTabsInBrowser(
+     params.tabstrip_add_types = add_types;
+     // Tantalum: --tantalum-container=<name> opens these URLs in a container.
+     if (std::optional<std::string> container =
+-            tantalum::containers::KeyForName(command_line_->GetSwitchValueASCII(
+-                tantalum::containers::kSwitch))) {
++            tantalum::containers::KeyForName(
++                profile_, command_line_->GetSwitchValueASCII(
++                              tantalum::containers::kSwitch))) {
+       params.tantalum_container = *container;
+     }
+ 
+diff --git a/chrome/browser/ui/tantalum_container_prefs.cc b/chrome/browser/ui/tantalum_container_prefs.cc
+new file mode 100644
+index 0000000000..630ce3ce6d
+--- /dev/null
++++ b/chrome/browser/ui/tantalum_container_prefs.cc
+@@ -0,0 +1,37 @@
++// Copyright 2026 The Tantalum Authors
++// Licensed under the Apache License, Version 2.0; see
++// http://www.apache.org/licenses/LICENSE-2.0
++
++#include "chrome/browser/ui/tantalum_container_prefs.h"
++
++#include <algorithm>
++#include <array>
++
++#include "base/values.h"
++#include "components/pref_registry/pref_registry_syncable.h"
++
++namespace tantalum::containers {
++
++namespace {
++
++constexpr std::array<std::string_view, 4> kBuiltIn = {"personal", "work",
++                                                      "banking", "shopping"};
++
++}  // namespace
++
++bool IsBuiltInKey(std::string_view key) {
++  return std::ranges::contains(kBuiltIn, key);
++}
++
++void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
++  base::ListValue defaults;
++  for (size_t i = 0; i < kBuiltIn.size(); ++i) {
++    defaults.Append(base::DictValue()
++                        .Set("key", kBuiltIn[i])
++                        .Set("name", "")
++                        .Set("colour", static_cast<int>(i)));
++  }
++  registry->RegisterListPref(kContainersPref, std::move(defaults));
++}
++
++}  // namespace tantalum::containers
+diff --git a/chrome/browser/ui/tantalum_container_prefs.h b/chrome/browser/ui/tantalum_container_prefs.h
+new file mode 100644
+index 0000000000..199452ba19
+--- /dev/null
++++ b/chrome/browser/ui/tantalum_container_prefs.h
+@@ -0,0 +1,26 @@
++// Copyright 2026 The Tantalum Authors
++// Licensed under the Apache License, Version 2.0; see
++// http://www.apache.org/licenses/LICENSE-2.0
++
++#ifndef CHROME_BROWSER_UI_TANTALUM_CONTAINER_PREFS_H_
++#define CHROME_BROWSER_UI_TANTALUM_CONTAINER_PREFS_H_
++
++#include <string_view>
++
++namespace user_prefs {
++class PrefRegistrySyncable;
++}
++
++namespace tantalum::containers {
++
++// The profile's containers: a list of {key, name, colour} dictionaries.
++inline constexpr char kContainersPref[] = "tantalum.containers";
++
++// Whether `key` is one of the containers a new profile starts with.
++bool IsBuiltInKey(std::string_view key);
++
++void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry);
++
++}  // namespace tantalum::containers
++
++#endif  // CHROME_BROWSER_UI_TANTALUM_CONTAINER_PREFS_H_
+diff --git a/chrome/browser/ui/views/tabs/tab/tantalum_container_style.cc b/chrome/browser/ui/views/tabs/tab/tantalum_container_style.cc
+index 6bba734925..5b74e893f5 100644
+--- a/chrome/browser/ui/views/tabs/tab/tantalum_container_style.cc
++++ b/chrome/browser/ui/views/tabs/tab/tantalum_container_style.cc
+@@ -4,6 +4,7 @@
+ 
+ #include "chrome/browser/ui/views/tabs/tab/tantalum_container_style.h"
+ 
++#include "base/strings/utf_string_conversions.h"
+ #include "chrome/browser/ui/navigator/tantalum_containers.h"
+ #include "chrome/grit/generated_resources.h"
+ #include "content/public/browser/web_contents.h"
+@@ -11,30 +12,57 @@
+ 
+ namespace tantalum::containers {
+ 
++namespace {
++
++// Mid-tone colours that read on both light and dark backgrounds, in the
++// order containers number them.
++constexpr SkColor kPalette[kColourCount] = {
++    SkColorSetRGB(0x3B, 0x82, 0xF6),  // Blue
++    SkColorSetRGB(0xF9, 0x73, 0x16),  // Orange
++    SkColorSetRGB(0x16, 0xA3, 0x4A),  // Green
++    SkColorSetRGB(0xDB, 0x27, 0x77),  // Pink
++    SkColorSetRGB(0x93, 0x33, 0xEA),  // Purple
++    SkColorSetRGB(0x0D, 0x94, 0x88),  // Teal
++    SkColorSetRGB(0xCA, 0x8A, 0x04),  // Yellow
++    SkColorSetRGB(0xDC, 0x26, 0x26),  // Red
++};
++
++std::u16string BuiltInName(std::string_view key) {
++  if (key == "personal") {
++    return l10n_util::GetStringUTF16(IDS_TANTALUM_CONTAINER_PERSONAL);
++  }
++  if (key == "work") {
++    return l10n_util::GetStringUTF16(IDS_TANTALUM_CONTAINER_WORK);
++  }
++  if (key == "banking") {
++    return l10n_util::GetStringUTF16(IDS_TANTALUM_CONTAINER_BANKING);
++  }
++  if (key == "shopping") {
++    return l10n_util::GetStringUTF16(IDS_TANTALUM_CONTAINER_SHOPPING);
++  }
++  return base::UTF8ToUTF16(key);
++}
++
++}  // namespace
++
+ std::optional<Style> StyleOf(content::WebContents* contents) {
+   // Accessible names are also updated while a tab is torn down.
+   if (!contents || contents->IsBeingDestroyed()) {
+     return std::nullopt;
+   }
+   const std::string key = ContainerOf(*contents);
+-  // Mid-tone colours that read on both light and dark backgrounds.
+-  if (key == "personal") {
+-    return Style{l10n_util::GetStringUTF16(IDS_TANTALUM_CONTAINER_PERSONAL),
+-                 SkColorSetRGB(0x3B, 0x82, 0xF6)};
++  if (key.empty()) {
++    return std::nullopt;
+   }
+-  if (key == "work") {
+-    return Style{l10n_util::GetStringUTF16(IDS_TANTALUM_CONTAINER_WORK),
+-                 SkColorSetRGB(0xF9, 0x73, 0x16)};
++  // A tab whose container was deleted while it was open keeps a plain look.
++  std::optional<Container> container =
++      Find(contents->GetBrowserContext(), key);
++  if (!container) {
++    return std::nullopt;
+   }
+-  if (key == "banking") {
+-    return Style{l10n_util::GetStringUTF16(IDS_TANTALUM_CONTAINER_BANKING),
+-                 SkColorSetRGB(0x16, 0xA3, 0x4A)};
+-  }
+-  if (key == "shopping") {
+-    return Style{l10n_util::GetStringUTF16(IDS_TANTALUM_CONTAINER_SHOPPING),
+-                 SkColorSetRGB(0xDB, 0x27, 0x77)};
+-  }
+-  return std::nullopt;
++  return Style{container->name.empty() ? BuiltInName(key)
++                                       : base::UTF8ToUTF16(container->name),
++               kPalette[container->colour]};
+ }
+ 
+ }  // namespace tantalum::containers
+diff --git a/chrome/browser/web_applications/commands/garbage_collect_storage_partitions_command.cc b/chrome/browser/web_applications/commands/garbage_collect_storage_partitions_command.cc
+index 9b3bfaf85b..5ded449160 100644
+--- a/chrome/browser/web_applications/commands/garbage_collect_storage_partitions_command.cc
++++ b/chrome/browser/web_applications/commands/garbage_collect_storage_partitions_command.cc
+@@ -77,13 +77,9 @@ void GarbageCollectStoragePartitionsCommand::DoGarbageCollection() {
+   // Get all paths from Web App system.
+   allowlist.merge(lock_->isolation_delegate().GetIsolatedStoragePaths());
+ 
+-  // Tantalum: keep containers. Any one container's path keeps the folder
+-  // every container shares.
+-  allowlist.insert(
+-      profile_
+-          ->GetStoragePartition(
+-              tantalum::containers::PartitionConfigs(profile_).front())
+-          ->GetPath());
++  // Tantalum: keep the folder every container's partition lives in. A
++  // deleted container's data is wiped when it's deleted.
++  allowlist.insert(tantalum::containers::DomainPath(profile_));
+ 
+   base::ListValue* debug_paths =
+       GetMutableDebugValue().EnsureList("allow_list_paths");
