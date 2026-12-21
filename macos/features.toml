@@ -712,10 +712,10 @@ description = "Tantalum: the sidebar shows no navigation, profile, menu, extensi
 [[feature]]
 name = "TantalumNewTabRowOnTop"
 ident = "kTantalumNewTabRowOnTop"
-kind = "default-changed"
+kind = "introduced"
 default = "disabled"
-upstream_default = "enabled"
 patch = "macos/trivalent/zzzzzzzzzzzzzzzzzzzzzzzz-clear-sidebar-buttons-and-move-new-tab-down.patch"
+description = 'Tantalum: the "+ New tab" row sits above the tabs instead of below them, as an option.'
 
 [[feature]]
 name = "TantalumQuietAddressBar"

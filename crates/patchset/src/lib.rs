@@ -100,7 +100,18 @@ impl Catalog {
     pub fn from_patches(patches: &[LoadedPatch]) -> Self {
         let mut features: Vec<FeatureChange> = Vec::new();
         for p in patches {
-            for change in features::changes_in(&p.entry.path, &p.files) {
+            for mut change in features::changes_in(&p.entry.path, &p.files) {
+                // A feature this series introduced stays introduced when a later
+                // patch flips its default; upstream never had it.
+                if let Some(earlier) = features.iter().find(|f| f.name == change.name)
+                    && earlier.kind == FeatureKind::Introduced
+                {
+                    change.kind = FeatureKind::Introduced;
+                    change.upstream_default = None;
+                    if change.description.is_none() {
+                        change.description.clone_from(&earlier.description);
+                    }
+                }
                 features.retain(|f| f.name != change.name);
                 features.push(change);
             }

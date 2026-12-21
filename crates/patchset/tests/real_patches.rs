@@ -402,3 +402,20 @@ fn the_macos_build_compiles_with_the_strong_stack_protector_and_fwrapv() {
     assert!(added.contains(&r#"cflags += [ "-fstack-protector-strong" ]"#.to_owned()), "{added:?}");
     assert!(added.contains(&r#"cflags += [ "-fwrapv" ]"#.to_owned()), "{added:?}");
 }
+
+/// A feature the series introduced stays a user switch when a later patch
+/// flips its default: upstream never had it, so it is not a baseline change.
+#[test]
+fn a_later_default_flip_keeps_a_series_feature_introduced() {
+    let catalog = Catalog::from_patches(&tantalum_patchset::load(&patches_dir()).unwrap());
+    let f = catalog.get("TantalumNewTabRowOnTop").unwrap();
+    assert_eq!((f.kind, f.default), (FeatureKind::Introduced, FeatureDefault::Disabled));
+    assert_eq!(f.upstream_default, None);
+    assert!(f.patch.contains("move-new-tab-down"), "{}", f.patch);
+    assert!(f.description.is_some(), "lost the description from the patch that added it");
+    for f in &catalog.features {
+        if f.kind == FeatureKind::DefaultChanged {
+            assert!(!f.name.starts_with("Tantalum"), "{} is ours but listed as a baseline change", f.name);
+        }
+    }
+}
