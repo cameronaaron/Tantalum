@@ -716,3 +716,11 @@ kind = "default-changed"
 default = "disabled"
 upstream_default = "enabled"
 patch = "macos/trivalent/zzzzzzzzzzzzzzzzzzzzzzzz-clear-sidebar-buttons-and-move-new-tab-down.patch"
+
+[[feature]]
+name = "TantalumQuietAddressBar"
+ident = "kTantalumQuietAddressBar"
+kind = "introduced"
+default = "enabled"
+patch = "macos/trivalent/zzzzzzzzzzzzzzzzzzzzzzzzz-quiet-address-bar.patch"
+description = "Tantalum: the address bar shows the bookmark star only on bookmarked pages, and no icon for JavaScript JIT being off, which is the default."

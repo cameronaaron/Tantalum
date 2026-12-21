@@ -238,3 +238,9 @@ name = "TantalumCleanSidebar"
 section = "look"
 label = "Clean sidebar"
 summary = "Keeps the sidebar clear: no back, forward, reload, profile, menu or extensions buttons, and no collapse, tab group or tab search buttons. The menu bar, keyboard shortcuts, swipes and mouse gestures still do all of these."
+
+[[feature]]
+name = "TantalumQuietAddressBar"
+section = "look"
+label = "Quiet address bar"
+summary = "Shows the bookmark star only on pages you've bookmarked, and no icon for JavaScript JIT being off, since that is the default. Command-D still bookmarks a page, and the site info menu still turns JIT on for a site."

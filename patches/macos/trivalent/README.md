@@ -124,3 +124,4 @@ Windows. Resolve it when the series moves.
 | `zzzzzzzzzzzzzzzzzzzzzz-hold-tabs-after-a-quick-move.patch` | Keeps a dragged sidebar tab held over another after a quick move; the rule moves into Rust. |
 | `zzzzzzzzzzzzzzzzzzzzzzz-clean-sidebar.patch` | Hides the sidebar's navigation, profile, menu and extensions buttons; on by default. |
 | `zzzzzzzzzzzzzzzzzzzzzzzz-clear-sidebar-buttons-and-move-new-tab-down.patch` | Hides the sidebar's collapse, tab group and tab search buttons and puts New Tab at its foot. |
+| `zzzzzzzzzzzzzzzzzzzzzzzzz-quiet-address-bar.patch` | Shows the bookmark star only on bookmarked pages and drops the JIT-off icon, which is the default. |

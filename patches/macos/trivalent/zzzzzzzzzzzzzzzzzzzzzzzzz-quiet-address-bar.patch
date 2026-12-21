@@ -1,0 +1,97 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+Quiets the address bar.
+
+The bookmark star shows only on pages that are bookmarked, filled; Command-D
+still bookmarks any page. Chromium's JavaScript JIT icon, shown on every
+page where JIT is off, doesn't show, since off is the default here; the site
+info menu still turns JIT on for a site. On by default; Settings > Tantalum,
+or --disable-features=TantalumQuietAddressBar.
+---
+diff --git a/chrome/browser/ui/ui_features.cc b/chrome/browser/ui/ui_features.cc
+index e88940919f..e312fd8e98 100644
+--- a/chrome/browser/ui/ui_features.cc
++++ b/chrome/browser/ui/ui_features.cc
+@@ -21,6 +21,8 @@ namespace features {
+ 
+ BASE_FEATURE(kTantalumCleanSidebar, base::FEATURE_ENABLED_BY_DEFAULT);
+ 
++BASE_FEATURE(kTantalumQuietAddressBar, base::FEATURE_ENABLED_BY_DEFAULT);
++
+ BASE_FEATURE(kHideProfileIcon, base::FEATURE_DISABLED_BY_DEFAULT);
+ 
+ // Enables the migration of browser commands to Action API.
+diff --git a/chrome/browser/ui/ui_features.h b/chrome/browser/ui/ui_features.h
+index d93d1dee77..9645914ea3 100644
+--- a/chrome/browser/ui/ui_features.h
++++ b/chrome/browser/ui/ui_features.h
+@@ -20,6 +20,10 @@ namespace features {
+ // tab-strip buttons; the menu bar and shortcuts still reach them.
+ BASE_DECLARE_FEATURE(kTantalumCleanSidebar);
+ 
++// Tantalum: the address bar shows the bookmark star only on bookmarked pages,
++// and no icon for JavaScript JIT being off, which is the default.
++BASE_DECLARE_FEATURE(kTantalumQuietAddressBar);
++
+ BASE_DECLARE_FEATURE(kHideProfileIcon);
+ 
+ // All features in alphabetical order. The features should be documented
+diff --git a/chrome/browser/ui/views/bookmarks/bookmark_page_action_controller.cc b/chrome/browser/ui/views/bookmarks/bookmark_page_action_controller.cc
+index 565c1eaec2..5e6112967f 100644
+--- a/chrome/browser/ui/views/bookmarks/bookmark_page_action_controller.cc
++++ b/chrome/browser/ui/views/bookmarks/bookmark_page_action_controller.cc
+@@ -109,6 +109,14 @@ void BookmarkPageActionController::UpdatePageActionVisibility() {
+ 
+ bool BookmarkPageActionController::ShouldShowPageAction() const {
+   const auto& url = tab().GetContents()->GetLastCommittedURL();
++  if (base::FeatureList::IsEnabled(features::kTantalumQuietAddressBar)) {
++    // Tantalum: only a bookmarked page shows its star; Command-D still
++    // bookmarks any page.
++    const auto* helper = BookmarkTabHelper::FromWebContents(tab().GetContents());
++    if (!helper || !helper->is_starred()) {
++      return false;
++    }
++  }
+   return browser_defaults::bookmarks_enabled &&
+          edit_bookmarks_enabled_.GetValue() && url.is_valid() && !IsNTPUrl(url);
+ }
+@@ -140,4 +148,6 @@ void BookmarkPageActionController::SetStarred(bool starred,
+                  .duration = starred ? base::Milliseconds(400)
+                                      : base::Milliseconds(250)})
+           : std::nullopt);
++  // Tantalum: with the quiet address bar the star comes and goes with it.
++  UpdatePageActionVisibility();
+ }
+diff --git a/chrome/browser/ui/views/js_optimization/js_optimizations_page_action_controller.cc b/chrome/browser/ui/views/js_optimization/js_optimizations_page_action_controller.cc
+index 56605a23ff..337571229f 100644
+--- a/chrome/browser/ui/views/js_optimization/js_optimizations_page_action_controller.cc
++++ b/chrome/browser/ui/views/js_optimization/js_optimizations_page_action_controller.cc
+@@ -15,6 +15,7 @@
+ #include "chrome/browser/ui/actions/chrome_action_id.h"
+ #include "chrome/browser/ui/browser_element_identifiers.h"
+ #include "chrome/browser/ui/page_action/page_action_controller.h"
++#include "chrome/browser/ui/ui_features.h"
+ #include "chrome/browser/ui/views/js_optimization/js_optimizations_infobar_delegate.h"
+ #include "chrome/grit/branded_strings.h"
+ #include "chrome/grit/generated_resources.h"
+@@ -81,7 +82,10 @@ void JsOptimizationsPageActionController::PrimaryPageChanged(
+ }
+ 
+ void JsOptimizationsPageActionController::UpdateIconVisibility() {
+-  if (site_protection::AreV8OptimizationsDisabled(web_contents()) == true) {
++  // Tantalum: JIT is off by default, so with the quiet address bar the
++  // icon would show on every page; the site info menu still has the setting.
++  if (site_protection::AreV8OptimizationsDisabled(web_contents()) == true &&
++      !base::FeatureList::IsEnabled(features::kTantalumQuietAddressBar)) {
+     page_action_controller_->Show(kActionShowJsOptimizationsIcon);
+   } else {
+     page_action_controller_->Hide(kActionShowJsOptimizationsIcon);
