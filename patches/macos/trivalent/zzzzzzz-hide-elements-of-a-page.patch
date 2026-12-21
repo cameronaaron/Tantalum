@@ -1,0 +1,702 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+Adds Hide Element and Show Hidden Elements to a page's context menu.
+Hide Element finds a selector that matches only the clicked element (its
+nearest id, then nth-of-type steps), hides it with a user style sheet
+that beats the page's own !important rules, and saves the selector for
+the site. Each later page on that host hides the saved elements again.
+Show Hidden Elements forgets them and reloads. Only the main frame of web
+pages is covered, and saved selectors are checked against a short list of
+characters before use, so a stored entry can't add other CSS rules.
+---
+diff --git a/chrome/app/chrome_command_ids.h b/chrome/app/chrome_command_ids.h
+index 41710cb94c..8572b0107c 100644
+--- a/chrome/app/chrome_command_ids.h
++++ b/chrome/app/chrome_command_ids.h
+@@ -366,6 +366,9 @@
+ #define IDC_CONTENT_CONTEXT_OPENLINK_ISOLATED 50113
+ // Tantalum: peek at a link in a little window.
+ #define IDC_TANTALUM_CONTENT_CONTEXT_OPENLINKLITTLEWINDOW 50114
++// Tantalum: hide an element of a page, and bring them back.
++#define IDC_TANTALUM_CONTENT_CONTEXT_HIDE_ELEMENT 50115
++#define IDC_TANTALUM_CONTENT_CONTEXT_SHOW_HIDDEN_ELEMENTS 50116
+ // Image items.
+ #define IDC_CONTENT_CONTEXT_SAVEIMAGEAS 50120
+ #define IDC_CONTENT_CONTEXT_COPYIMAGELOCATION 50121
+diff --git a/chrome/app/generated_resources.grd b/chrome/app/generated_resources.grd
+index 831302e33d..7ec1ee50b7 100644
+--- a/chrome/app/generated_resources.grd
++++ b/chrome/app/generated_resources.grd
+@@ -14802,6 +14802,12 @@ Please help our engineers fix this problem. Tell us what happened right before y
+         <message name="IDS_TANTALUM_CONTENT_CONTEXT_OPENLINKLITTLEWINDOW" desc="In Title Case: The context menu item that opens a link in a little window, a small window for a quick look at one page.">
+           Open Link in Little Window
+         </message>
++        <message name="IDS_TANTALUM_CONTENT_CONTEXT_HIDE_ELEMENT" desc="In Title Case: The context menu item that hides the part of a web page the user right-clicked, on this site from now on.">
++          Hide Element
++        </message>
++        <message name="IDS_TANTALUM_CONTENT_CONTEXT_SHOW_HIDDEN_ELEMENTS" desc="In Title Case: The context menu item that brings back every part of this site the user hid.">
++          Show Hidden Elements
++        </message>
+         <message name="IDS_NEW_INCOGNITO_WINDOW_MAC" desc="In Title Case: The Mac menu item for opening a new Incognito window in the file menu.">
+           New Incognito Window
+         </message>
+diff --git a/chrome/browser/actor/execution_engine_unittest.cc b/chrome/browser/actor/execution_engine_unittest.cc
+index ef080830d9..cd101519a2 100644
+--- a/chrome/browser/actor/execution_engine_unittest.cc
++++ b/chrome/browser/actor/execution_engine_unittest.cc
+@@ -166,6 +166,8 @@ class FakeChromeRenderFrame : public chrome::mojom::ChromeRenderFrame {
+   void SetWindowFeatures(
+       blink::mojom::WindowFeaturesPtr window_features) override {}
+   void RequestReloadImageForContextNode() override {}
++  void HideContextNode(HideContextNodeCallback callback) override {}
++  void InsertUserStyleSheet(const std::string& css) override {}
+   void RequestBitmapForContextNode(
+       RequestBitmapForContextNodeCallback callback) override {}
+   void RequestBitmapForContextNodeWithBoundsHint(
+diff --git a/chrome/browser/password_manager/actor_login/internal/actor_login_siwg_controller_unittest.cc b/chrome/browser/password_manager/actor_login/internal/actor_login_siwg_controller_unittest.cc
+index e8a3f22fea..b5e17d0155 100644
+--- a/chrome/browser/password_manager/actor_login/internal/actor_login_siwg_controller_unittest.cc
++++ b/chrome/browser/password_manager/actor_login/internal/actor_login_siwg_controller_unittest.cc
+@@ -86,6 +86,8 @@ class MockChromeRenderFrame : public chrome::mojom::ChromeRenderFrame {
+               (blink::mojom::WindowFeaturesPtr),
+               (override));
+   MOCK_METHOD(void, RequestReloadImageForContextNode, (), (override));
++  MOCK_METHOD(void, HideContextNode, (HideContextNodeCallback), (override));
++  MOCK_METHOD(void, InsertUserStyleSheet, (const std::string&), (override));
+   MOCK_METHOD(void,
+               RequestBitmapForContextNode,
+               (RequestBitmapForContextNodeCallback),
+diff --git a/chrome/browser/renderer_context_menu/BUILD.gn b/chrome/browser/renderer_context_menu/BUILD.gn
+index af23cf45cd..214510607a 100644
+--- a/chrome/browser/renderer_context_menu/BUILD.gn
++++ b/chrome/browser/renderer_context_menu/BUILD.gn
+@@ -154,6 +154,7 @@ source_set("impl") {
+       "//chrome/browser/sync",
+       "//chrome/browser/translate",
+       "//chrome/browser/ui:browser_commands",
++      "//chrome/browser/ui:browser_ui_prefs",
+       "//chrome/browser/ui:browser_window_header",
+       "//chrome/browser/ui:chrome_pages",
+       "//chrome/browser/ui:confirm_bubble",
+diff --git a/chrome/browser/renderer_context_menu/render_view_context_menu.cc b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
+index 8864121cd4..b0ea1525d1 100644
+--- a/chrome/browser/renderer_context_menu/render_view_context_menu.cc
++++ b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
+@@ -131,6 +131,7 @@
+ #include "chrome/browser/ui/navigator/browser_navigator.h"
+ #include "chrome/browser/ui/navigator/browser_navigator_params.h"
+ #include "chrome/browser/ui/navigator/tantalum_containers.h"
++#include "chrome/browser/ui/tantalum_hidden_elements.h"
+ #include "chrome/browser/ui/omnibox/omnibox_controller.h"
+ #include "chrome/browser/ui/omnibox/omnibox_edit_model.h"
+ #include "chrome/browser/ui/omnibox/omnibox_view.h"
+@@ -821,6 +822,12 @@ int CollapseCommandsForUMA(int id) {
+     return IDC_CONTENT_CONTEXT_OPENLINKNEWWINDOW;
+   }
+ 
++  // Tantalum: hiding elements is counted with the other page tools.
++  if (id == IDC_TANTALUM_CONTENT_CONTEXT_HIDE_ELEMENT ||
++      id == IDC_TANTALUM_CONTENT_CONTEXT_SHOW_HIDDEN_ELEMENTS) {
++    return IDC_CONTENT_CONTEXT_INSPECTELEMENT;
++  }
++
+   return id;
+ }
+ 
+@@ -855,6 +862,36 @@ PrefService* GetPrefs(content::BrowserContext* context) {
+   return user_prefs::UserPrefs::Get(context);
+ }
+ 
++// Whether the context menu was opened in a web page's main frame, the only
++// place Tantalum hides elements.
++bool CanHideElementsIn(content::RenderFrameHost* render_frame_host) {
++  return render_frame_host && render_frame_host->IsInPrimaryMainFrame() &&
++         render_frame_host->GetLastCommittedURL().SchemeIsHTTPOrHTTPS();
++}
++
++// Asks the page to hide the element under the menu, then remembers it for
++// the site.
++void TantalumHideElement(content::RenderFrameHost* render_frame_host) {
++  if (!CanHideElementsIn(render_frame_host)) {
++    return;
++  }
++  mojo::AssociatedRemote<chrome::mojom::ChromeRenderFrame> chrome_render_frame;
++  render_frame_host->GetRemoteAssociatedInterfaces()->GetInterface(
++      &chrome_render_frame);
++  chrome::mojom::ChromeRenderFrame* frame = chrome_render_frame.get();
++  frame->HideContextNode(base::BindOnce(
++      [](mojo::AssociatedRemote<chrome::mojom::ChromeRenderFrame>,
++         content::GlobalRenderFrameHostId id, const std::string& selector) {
++        content::RenderFrameHost* host = content::RenderFrameHost::FromID(id);
++        if (host && !selector.empty()) {
++          tantalum::hidden_elements::Add(
++              GetPrefs(host->GetBrowserContext()),
++              host->GetLastCommittedURL(), selector);
++        }
++      },
++      std::move(chrome_render_frame), render_frame_host->GetGlobalId()));
++}
++
+ content::Referrer CreateReferrer(const GURL& url,
+                                  const content::ContextMenuParams& params) {
+   const GURL& referring_url = params.frame_url;
+@@ -1954,6 +1991,17 @@ void RenderViewContextMenu::AppendDeveloperItems() {
+   // In the DevTools popup menu, "developer items" is normally the only
+   // section, so omit the separator there.
+   menu_model_.AddSeparator(ui::NORMAL_SEPARATOR);
++  if (CanHideElementsIn(GetRenderFrameHost()) &&
++      !params_.is_editable) {
++    menu_model_.AddItemWithStringId(IDC_TANTALUM_CONTENT_CONTEXT_HIDE_ELEMENT,
++                                    IDS_TANTALUM_CONTENT_CONTEXT_HIDE_ELEMENT);
++    if (tantalum::hidden_elements::HasAny(GetPrefs(browser_context_),
++                                          params_.page_url)) {
++      menu_model_.AddItemWithStringId(
++          IDC_TANTALUM_CONTENT_CONTEXT_SHOW_HIDDEN_ELEMENTS,
++          IDS_TANTALUM_CONTENT_CONTEXT_SHOW_HIDDEN_ELEMENTS);
++    }
++  }
+   if (content_type_->SupportsGroup(ContextMenuContentType::ITEM_GROUP_PAGE)) {
+     menu_model_.AddItemWithStringId(IDC_VIEW_SOURCE,
+                                     IDS_CONTENT_CONTEXT_VIEWPAGESOURCE);
+@@ -3718,6 +3766,10 @@ bool RenderViewContextMenu::IsCommandIdEnabled(int id) const {
+              params_.link_url.IsStandard() &&
+              IsOpenLinkAllowedByDlp(params_.link_url);
+ 
++    case IDC_TANTALUM_CONTENT_CONTEXT_HIDE_ELEMENT:
++    case IDC_TANTALUM_CONTENT_CONTEXT_SHOW_HIDDEN_ELEMENTS:
++      return CanHideElementsIn(GetRenderFrameHost());
++
+     case IDC_TANTALUM_CONTENT_CONTEXT_OPENLINKLITTLEWINDOW:
+       return navigation_allowed && params_.link_url.is_valid() &&
+              params_.link_url.IsStandard() &&
+@@ -4093,6 +4145,17 @@ void RenderViewContextMenu::ExecuteCommand(int id, int event_flags) {
+               chrome_navigation_initiator::kContextMenuOpenLink));
+       break;
+ 
++    case IDC_TANTALUM_CONTENT_CONTEXT_HIDE_ELEMENT:
++      TantalumHideElement(GetRenderFrameHost());
++      break;
++
++    case IDC_TANTALUM_CONTENT_CONTEXT_SHOW_HIDDEN_ELEMENTS:
++      tantalum::hidden_elements::Clear(GetPrefs(browser_context_),
++                                       params_.page_url);
++      source_web_contents_->GetController().Reload(content::ReloadType::NORMAL,
++                                                   /*check_for_repost=*/true);
++      break;
++
+ #if BUILDFLAG(IS_MAC)
+     case IDC_TANTALUM_CONTENT_CONTEXT_OPENLINKLITTLEWINDOW: {
+       // Tantalum: open the little window in this profile (incognito stays
+diff --git a/chrome/browser/ui/BUILD.gn b/chrome/browser/ui/BUILD.gn
+index c1d4476b75..70a1b724c9 100644
+--- a/chrome/browser/ui/BUILD.gn
++++ b/chrome/browser/ui/BUILD.gn
+@@ -1063,10 +1063,12 @@ source_set("browser_ui_prefs") {
+   public = [
+     "browser_ui_prefs.h",
+     "tantalum_container_prefs.h",
++    "tantalum_hidden_elements.h",
+   ]
+   sources = [
+     "browser_ui_prefs.cc",
+     "tantalum_container_prefs.cc",
++    "tantalum_hidden_elements.cc",
+   ]
+   deps = [
+     "//base",
+@@ -1079,6 +1081,7 @@ source_set("browser_ui_prefs") {
+     "//components/prefs",
+     "//components/sharing_message",
+     "//components/translate/core/browser:translate_pref_names",
++    "//url",
+   ]
+   if (is_win && is_chrome_branded) {
+     deps += [ "//chrome/browser/win/installer_downloader:prefs" ]
+diff --git a/chrome/browser/ui/browser_ui_prefs.cc b/chrome/browser/ui/browser_ui_prefs.cc
+index a17b6a56e3..d6ea709276 100644
+--- a/chrome/browser/ui/browser_ui_prefs.cc
++++ b/chrome/browser/ui/browser_ui_prefs.cc
+@@ -12,6 +12,7 @@
+ #include "build/build_config.h"
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/ui/tantalum_container_prefs.h"
++#include "chrome/browser/ui/tantalum_hidden_elements.h"
+ #include "chrome/browser/ui/ui_features.h"
+ #include "chrome/browser/upgrade_detector/upgrade_detector.h"
+ #include "chrome/common/buildflags.h"
+@@ -133,6 +134,7 @@ void RegisterBrowserUserPrefs(user_prefs::PrefRegistrySyncable* registry) {
+   registry->RegisterBooleanPref(prefs::kShowForwardButton, true,
+                                 pref_registration_flags);
+   tantalum::containers::RegisterProfilePrefs(registry);
++  tantalum::hidden_elements::RegisterProfilePrefs(registry);
+   registry->RegisterInt64Pref(prefs::kBookmarkBarHoverCount, 0);
+   registry->RegisterInt64Pref(prefs::kBookmarkBarNavigationCount, 0);
+   registry->RegisterTimePref(prefs::kBookmarkBarPreviousInitialRenderOnNtpTime,
+diff --git a/chrome/browser/ui/tabs/BUILD.gn b/chrome/browser/ui/tabs/BUILD.gn
+index 261aef2bb9..3d914bc82a 100644
+--- a/chrome/browser/ui/tabs/BUILD.gn
++++ b/chrome/browser/ui/tabs/BUILD.gn
+@@ -527,6 +527,8 @@ if (!is_android) {
+       "tab_style.cc",
+       "tab_utils.cc",
+       "tantalum_gesture_strokes.h",
++      "tantalum_hidden_elements_tab_helper.cc",
++      "tantalum_hidden_elements_tab_helper.h",
+       "tantalum_mouse_gestures.cc",
+       "tantalum_mouse_gestures.h",
+       "vertical_tab_iph_controller.cc",
+@@ -629,6 +631,7 @@ if (!is_android) {
+       "//chrome/browser/ui:browser_actions",
+       "//chrome/browser/ui:browser_commands",
+       "//chrome/browser/ui:browser_init_state",
++      "//chrome/browser/ui:browser_ui_prefs",
+       "//chrome/browser/ui:browser_live_tab_context",
+       "//chrome/browser/ui:browser_window_header",
+       "//chrome/browser/ui:focus_tab_after_navigation_helper",
+@@ -748,12 +751,15 @@ if (!is_android) {
+       "//components/tab_groups",
+       "//components/tabs:impl",
+       "//components/ukm/content",
++      "//components/user_prefs",
+       "//components/wallet/core/common:features",
+       "//components/web_modal",
+       "//components/webapps/browser",
+       "//components/zoom",
++      "//mojo/public/cpp/bindings",
+       "//net",
+       "//printing/buildflags",
++      "//third_party/blink/public/common",
+       "//ui/base/unowned_user_data",
+       "//ui/webui",
+     ]
+diff --git a/chrome/browser/ui/tabs/tab_features.cc b/chrome/browser/ui/tabs/tab_features.cc
+index cf683b2746..d1e98c7c2d 100644
+--- a/chrome/browser/ui/tabs/tab_features.cc
++++ b/chrome/browser/ui/tabs/tab_features.cc
+@@ -177,6 +177,7 @@
+ #include "chrome/browser/ui/tabs/tab_model.h"
+ #include "chrome/browser/ui/tabs/tab_strip_model.h"
+ #include "chrome/browser/ui/tabs/tab_strip_model_delegate.h"
++#include "chrome/browser/ui/tabs/tantalum_hidden_elements_tab_helper.h"
+ #include "chrome/browser/ui/tabs/tantalum_mouse_gestures.h"
+ #include "chrome/browser/ui/thumbnails/thumbnail_tab_helper.h"
+ #include "chrome/browser/ui/toolbar/pinned_toolbar/pinned_toolbar_actions_model.h"
+@@ -442,6 +443,7 @@ void TabFeatures::Init(TabInterface& tab, Profile* profile) {
+   if (base::FeatureList::IsEnabled(tantalum::kTantalumMouseGestures)) {
+     tantalum::MouseGestures::CreateForWebContents(tab.GetContents());
+   }
++  tantalum::HiddenElementsTabHelper::CreateForWebContents(tab.GetContents());
+ 
+   infobars::ContentInfoBarManager::CreateForWebContents(tab.GetContents());
+ 
+@@ -1536,6 +1538,7 @@ void TabFeatures::WillDiscardContents(tabs::TabInterface* tab,
+   if (base::FeatureList::IsEnabled(tantalum::kTantalumMouseGestures)) {
+     tantalum::MouseGestures::CreateForWebContents(new_contents);
+   }
++  tantalum::HiddenElementsTabHelper::CreateForWebContents(new_contents);
+ 
+   infobars::ContentInfoBarManager::CreateForWebContents(new_contents);
+ 
+diff --git a/chrome/browser/ui/tabs/tantalum_hidden_elements_tab_helper.cc b/chrome/browser/ui/tabs/tantalum_hidden_elements_tab_helper.cc
+new file mode 100644
+index 0000000000..bdeadbd24e
+--- /dev/null
++++ b/chrome/browser/ui/tabs/tantalum_hidden_elements_tab_helper.cc
+@@ -0,0 +1,42 @@
++// Copyright 2026 The Tantalum Authors
++// Licensed under the Apache License, Version 2.0; see
++// http://www.apache.org/licenses/LICENSE-2.0
++
++#include "chrome/browser/ui/tabs/tantalum_hidden_elements_tab_helper.h"
++
++#include <string>
++
++#include "chrome/browser/ui/tantalum_hidden_elements.h"
++#include "chrome/common/chrome_render_frame.mojom.h"
++#include "components/user_prefs/user_prefs.h"
++#include "content/public/browser/browser_context.h"
++#include "content/public/browser/render_frame_host.h"
++#include "content/public/browser/web_contents.h"
++#include "mojo/public/cpp/bindings/associated_remote.h"
++#include "third_party/blink/public/common/associated_interfaces/associated_interface_provider.h"
++
++namespace tantalum {
++
++HiddenElementsTabHelper::HiddenElementsTabHelper(
++    content::WebContents* web_contents)
++    : content::WebContentsObserver(web_contents),
++      content::WebContentsUserData<HiddenElementsTabHelper>(*web_contents) {}
++
++HiddenElementsTabHelper::~HiddenElementsTabHelper() = default;
++
++void HiddenElementsTabHelper::PrimaryMainDocumentElementAvailable() {
++  content::RenderFrameHost* frame = web_contents()->GetPrimaryMainFrame();
++  const std::string css = hidden_elements::CssFor(
++      user_prefs::UserPrefs::Get(web_contents()->GetBrowserContext()),
++      frame->GetLastCommittedURL());
++  if (css.empty()) {
++    return;
++  }
++  mojo::AssociatedRemote<chrome::mojom::ChromeRenderFrame> chrome_render_frame;
++  frame->GetRemoteAssociatedInterfaces()->GetInterface(&chrome_render_frame);
++  chrome_render_frame->InsertUserStyleSheet(css);
++}
++
++WEB_CONTENTS_USER_DATA_KEY_IMPL(HiddenElementsTabHelper);
++
++}  // namespace tantalum
+diff --git a/chrome/browser/ui/tabs/tantalum_hidden_elements_tab_helper.h b/chrome/browser/ui/tabs/tantalum_hidden_elements_tab_helper.h
+new file mode 100644
+index 0000000000..3dc5a14de6
+--- /dev/null
++++ b/chrome/browser/ui/tabs/tantalum_hidden_elements_tab_helper.h
+@@ -0,0 +1,35 @@
++// Copyright 2026 The Tantalum Authors
++// Licensed under the Apache License, Version 2.0; see
++// http://www.apache.org/licenses/LICENSE-2.0
++
++#ifndef CHROME_BROWSER_UI_TABS_TANTALUM_HIDDEN_ELEMENTS_TAB_HELPER_H_
++#define CHROME_BROWSER_UI_TABS_TANTALUM_HIDDEN_ELEMENTS_TAB_HELPER_H_
++
++#include "content/public/browser/web_contents_observer.h"
++#include "content/public/browser/web_contents_user_data.h"
++
++namespace tantalum {
++
++// Hides the elements the user hid on a site again each time one of its pages
++// loads in this tab.
++class HiddenElementsTabHelper
++    : public content::WebContentsObserver,
++      public content::WebContentsUserData<HiddenElementsTabHelper> {
++ public:
++  HiddenElementsTabHelper(const HiddenElementsTabHelper&) = delete;
++  HiddenElementsTabHelper& operator=(const HiddenElementsTabHelper&) = delete;
++  ~HiddenElementsTabHelper() override;
++
++ private:
++  friend class content::WebContentsUserData<HiddenElementsTabHelper>;
++  explicit HiddenElementsTabHelper(content::WebContents* web_contents);
++
++  // content::WebContentsObserver:
++  void PrimaryMainDocumentElementAvailable() override;
++
++  WEB_CONTENTS_USER_DATA_KEY_DECL();
++};
++
++}  // namespace tantalum
++
++#endif  // CHROME_BROWSER_UI_TABS_TANTALUM_HIDDEN_ELEMENTS_TAB_HELPER_H_
+diff --git a/chrome/browser/ui/tantalum_hidden_elements.cc b/chrome/browser/ui/tantalum_hidden_elements.cc
+new file mode 100644
+index 0000000000..60db7c94ff
+--- /dev/null
++++ b/chrome/browser/ui/tantalum_hidden_elements.cc
+@@ -0,0 +1,100 @@
++// Copyright 2026 The Tantalum Authors
++// Licensed under the Apache License, Version 2.0; see
++// http://www.apache.org/licenses/LICENSE-2.0
++
++#include "chrome/browser/ui/tantalum_hidden_elements.h"
++
++#include <algorithm>
++
++#include "base/strings/string_util.h"
++#include "base/values.h"
++#include "components/pref_registry/pref_registry_syncable.h"
++#include "components/prefs/pref_service.h"
++#include "components/prefs/scoped_user_pref_update.h"
++#include "url/gurl.h"
++
++namespace tantalum::hidden_elements {
++
++namespace {
++
++constexpr size_t kMaxSelectorLength = 1024;
++
++// The host the entries are kept under, or "" for pages that can't have any.
++std::string HostOf(const GURL& url) {
++  if (!url.is_valid() || !url.SchemeIsHTTPOrHTTPS()) {
++    return std::string();
++  }
++  return std::string(url.host());
++}
++
++}  // namespace
++
++bool IsSafeSelector(std::string_view selector) {
++  if (selector.empty() || selector.size() > kMaxSelectorLength) {
++    return false;
++  }
++  return std::ranges::all_of(selector, [](char c) {
++    return base::IsAsciiAlphaNumeric(c) || c == '#' || c == '>' ||
++           c == ':' || c == '(' || c == ')' || c == '_' || c == '-' ||
++           c == ' ';
++  });
++}
++
++void Add(PrefService* prefs, const GURL& url, std::string_view selector) {
++  const std::string host = HostOf(url);
++  if (!prefs || host.empty() || !IsSafeSelector(selector)) {
++    return;
++  }
++  ScopedDictPrefUpdate update(prefs, kHiddenElementsPref);
++  base::ListValue* list = update->EnsureList(host);
++  if (std::ranges::contains(*list, base::Value(selector)) ||
++      list->size() >= kMaxPerHost) {
++    return;
++  }
++  list->Append(selector);
++}
++
++bool HasAny(PrefService* prefs, const GURL& url) {
++  const std::string host = HostOf(url);
++  if (!prefs || host.empty()) {
++    return false;
++  }
++  const base::ListValue* list =
++      prefs->GetDict(kHiddenElementsPref).FindList(host);
++  return list && !list->empty();
++}
++
++void Clear(PrefService* prefs, const GURL& url) {
++  const std::string host = HostOf(url);
++  if (!prefs || host.empty()) {
++    return;
++  }
++  ScopedDictPrefUpdate update(prefs, kHiddenElementsPref);
++  update->Remove(host);
++}
++
++std::string CssFor(PrefService* prefs, const GURL& url) {
++  const std::string host = HostOf(url);
++  if (!prefs || host.empty()) {
++    return std::string();
++  }
++  const base::ListValue* list =
++      prefs->GetDict(kHiddenElementsPref).FindList(host);
++  if (!list) {
++    return std::string();
++  }
++  std::string css;
++  for (const base::Value& entry : *list) {
++    // The pref file can be edited by hand, so check again before use.
++    if (entry.is_string() && IsSafeSelector(entry.GetString())) {
++      css += entry.GetString() + "{display:none!important}";
++    }
++  }
++  return css;
++}
++
++void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
++  registry->RegisterDictionaryPref(kHiddenElementsPref);
++}
++
++}  // namespace tantalum::hidden_elements
+diff --git a/chrome/browser/ui/tantalum_hidden_elements.h b/chrome/browser/ui/tantalum_hidden_elements.h
+new file mode 100644
+index 0000000000..02eac318c6
+--- /dev/null
++++ b/chrome/browser/ui/tantalum_hidden_elements.h
+@@ -0,0 +1,47 @@
++// Copyright 2026 The Tantalum Authors
++// Licensed under the Apache License, Version 2.0; see
++// http://www.apache.org/licenses/LICENSE-2.0
++
++#ifndef CHROME_BROWSER_UI_TANTALUM_HIDDEN_ELEMENTS_H_
++#define CHROME_BROWSER_UI_TANTALUM_HIDDEN_ELEMENTS_H_
++
++#include <string>
++#include <string_view>
++
++class GURL;
++class PrefService;
++
++namespace user_prefs {
++class PrefRegistrySyncable;
++}
++
++namespace tantalum::hidden_elements {
++
++// Elements the user hid, as {host: [selector, ...]}.
++inline constexpr char kHiddenElementsPref[] = "tantalum.hidden_elements";
++
++// At most this many selectors are kept for one host.
++inline constexpr size_t kMaxPerHost = 100;
++
++// Whether `selector` is one the page's renderer could have produced: ids, tag
++// names, nth-of-type and child combinators, nothing that ends the rule.
++bool IsSafeSelector(std::string_view selector);
++
++// Saves `selector` for the host of `url`. Ignores unsafe selectors and
++// non-web URLs.
++void Add(PrefService* prefs, const GURL& url, std::string_view selector);
++
++// Whether anything is hidden on the host of `url`.
++bool HasAny(PrefService* prefs, const GURL& url);
++
++// Forgets everything hidden on the host of `url`.
++void Clear(PrefService* prefs, const GURL& url);
++
++// A user style sheet that hides the saved elements, or "" if there are none.
++std::string CssFor(PrefService* prefs, const GURL& url);
++
++void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry);
++
++}  // namespace tantalum::hidden_elements
++
++#endif  // CHROME_BROWSER_UI_TANTALUM_HIDDEN_ELEMENTS_H_
+diff --git a/chrome/common/chrome_render_frame.mojom b/chrome/common/chrome_render_frame.mojom
+index de6e6c8d88..7ee69df853 100644
+--- a/chrome/common/chrome_render_frame.mojom
++++ b/chrome/common/chrome_render_frame.mojom
+@@ -36,6 +36,13 @@ interface ChromeRenderFrame {
+   // (if there indeed is an image at that location).
+   RequestReloadImageForContextNode();
+ 
++  // Hides the element the most recently opened context menu was opened on and
++  // returns a CSS selector that finds it again, or "" if there is none.
++  HideContextNode() => (string selector);
++
++  // Adds `css` to the current document as a user style sheet.
++  InsertUserStyleSheet(string css);
++
+   // Requests the bitmap selected by the most recently opened context menu.
+   RequestBitmapForContextNode() => (skia.mojom.BitmapN32? bitmap);
+ 
+diff --git a/chrome/renderer/chrome_render_frame_observer.cc b/chrome/renderer/chrome_render_frame_observer.cc
+index 0cd3d2a1fb..79e63c457b 100644
+--- a/chrome/renderer/chrome_render_frame_observer.cc
++++ b/chrome/renderer/chrome_render_frame_observer.cc
+@@ -7,11 +7,15 @@
+ #include <stddef.h>
+ #include <string.h>
+ 
++#include <algorithm>
+ #include <limits>
+ #include <map>
+ #include <memory>
+ #include <set>
++#include <string>
++#include <string_view>
+ #include <utility>
++#include <vector>
+ 
+ #include "base/base_switches.h"
+ #include "base/command_line.h"
+@@ -651,6 +655,94 @@ void ChromeRenderFrameObserver::RequestReloadImageForContextNode() {
+   }
+ }
+ 
++namespace {
++
++// Whether `s` can be written into a selector without escaping.
++bool IsPlainIdent(std::string_view s) {
++  if (s.empty() || s.size() > 64 || !(base::IsAsciiAlpha(s[0]) || s[0] == '_')) {
++    return false;
++  }
++  return std::ranges::all_of(s, [](char c) {
++    return base::IsAsciiAlphaNumeric(c) || c == '_' || c == '-';
++  });
++}
++
++// A selector that matches `element` and nothing else in its document, built
++// from the nearest id and a path of nth-of-type steps; "" if there is none.
++std::string SelectorFor(const WebElement& element) {
++  std::vector<std::string> parts;
++  WebNode node = element;
++  while (!node.IsNull() && node.IsElementNode()) {
++    const WebElement current = node.To<WebElement>();
++    const std::string tag = current.TagName().Utf8();
++    const std::string lower = base::ToLowerASCII(tag);
++    if (lower == "html" || lower == "body") {
++      if (parts.empty()) {
++        return std::string();
++      }
++      parts.push_back(lower);
++      break;
++    }
++    const std::string id = current.GetIdAttribute().Utf8();
++    if (IsPlainIdent(id)) {
++      parts.push_back("#" + id);
++      break;
++    }
++    if (!IsPlainIdent(tag)) {
++      return std::string();
++    }
++    int index = 1;
++    for (WebNode sibling = node.PreviousSibling(); !sibling.IsNull();
++         sibling = sibling.PreviousSibling()) {
++      if (sibling.IsElementNode() &&
++          sibling.To<WebElement>().TagName().Utf8() == tag) {
++        ++index;
++      }
++    }
++    parts.push_back(lower + ":nth-of-type(" + base::NumberToString(index) +
++                    ")");
++    node = node.ParentNode();
++  }
++  std::ranges::reverse(parts);
++  std::string selector = base::JoinString(parts, " > ");
++  if (selector.size() > 1024) {
++    return std::string();
++  }
++  // Only keep a selector that finds this element alone.
++  const std::vector<WebElement> matches =
++      element.GetDocument().QuerySelectorAll(WebString::FromUtf8(selector));
++  if (matches.size() != 1 || !matches[0].Equals(element)) {
++    return std::string();
++  }
++  return selector;
++}
++
++}  // namespace
++
++void ChromeRenderFrameObserver::HideContextNode(
++    HideContextNodeCallback callback) {
++  WebLocalFrame* frame = render_frame()->GetWebFrame();
++  WebNode node = frame->ContextMenuNode();
++  if (!node.IsNull() && !node.IsElementNode()) {
++    node = node.ParentNode();
++  }
++  std::string selector;
++  if (!node.IsNull() && node.IsElementNode()) {
++    selector = SelectorFor(node.To<WebElement>());
++  }
++  if (!selector.empty()) {
++    frame->GetDocument().InsertStyleSheet(
++        WebString::FromUtf8(selector + "{display:none!important}"), nullptr,
++        blink::WebCssOrigin::kUser);
++  }
++  std::move(callback).Run(selector);
++}
++
++void ChromeRenderFrameObserver::InsertUserStyleSheet(const std::string& css) {
++  render_frame()->GetWebFrame()->GetDocument().InsertStyleSheet(
++      WebString::FromUtf8(css), nullptr, blink::WebCssOrigin::kUser);
++}
++
+ #if BUILDFLAG(IS_ANDROID)
+ void ChromeRenderFrameObserver::SetCCTClientHeader(const std::string& header) {
+   auto* web_frame = render_frame()->GetWebFrame();
+diff --git a/chrome/renderer/chrome_render_frame_observer.h b/chrome/renderer/chrome_render_frame_observer.h
+index 6f06ca507e..96efced84a 100644
+--- a/chrome/renderer/chrome_render_frame_observer.h
++++ b/chrome/renderer/chrome_render_frame_observer.h
+@@ -127,6 +127,8 @@ class ChromeRenderFrameObserver : public content::RenderFrameObserver,
+   void FindImageElements(blink::WebElement element,
+                          std::vector<blink::WebElement>& images);
+   void RequestReloadImageForContextNode() override;
++  void HideContextNode(HideContextNodeCallback callback) override;
++  void InsertUserStyleSheet(const std::string& css) override;
+ #if BUILDFLAG(IS_ANDROID)
+   void SetCCTClientHeader(const std::string& header) override;
+ #endif

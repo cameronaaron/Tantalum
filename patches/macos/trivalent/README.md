@@ -90,6 +90,7 @@ Windows. Resolve it when the series moves.
 | `zzzz-manage-containers-in-settings.patch` | Settings > Tantalum > Containers: add a container, rename one or change its colour, up to eight. The browser checks every change itself. |
 | `zzzzz-delete-containers-from-settings.patch` | Deletes a container from Settings: closes its tabs, clears all its data at once and removes its folder at the next launch. |
 | `zzzzzz-list-containers-in-the-file-menu.patch` | Fills the File menu and the command bar from the profile's container list. |
+| `zzzzzzz-hide-elements-of-a-page.patch` | Adds Hide Element and Show Hidden Elements to a page's context menu, remembered per site. |
 | `detect-page-languages-offline.patch` | Detects page languages with CLD3, which is built in and runs offline, instead of a TFLite model that only Google's Optimization Guide service delivers. |
 | `use-on-device-translation-only-when-switched-on.patch` | Adds the on-device translation switch, on by default: only while it is on may Google's TranslateKit engine and its language packs download and update; while it is off each start deletes them. Websites may not use the engine through the Translator API. |
 | `wire-translate-menus-to-on-device-translation.patch` | With on-device translation on, the page menu's Translate item and the context menu's "Translate to ..." translate the page's main frame on this Mac with TranslateKit, in a network-less sandboxed process, and show the original again; text is written back as text, never HTML. |
