@@ -898,8 +898,9 @@ release and the version one past the last revision on this Chromium
 version, records the build in the app, signs the manifest and
 `SHA512SUMS`, checks the result as `release verify` will, pushes a signed
 tag to the remote that points at the repository, and creates the release
-with `gh` from that tag. Back up the
-private key: apps already shipped trust only it.
+with `gh` from that tag. If a copy in `work/dist` is open, `--dist <folder>`
+packages somewhere else. Back up the private key: apps already shipped trust
+only it.
 
 A public repository needs no token. For a private fork, or to lift
 GitHub's limit of 60 unauthenticated requests an hour, store a
