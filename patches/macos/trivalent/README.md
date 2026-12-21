@@ -98,6 +98,7 @@ Windows. Resolve it when the series moves.
 | `zzzzzzzzzzzz-give-a-tab-its-own-icon.patch` | Adds Tab > Change Tab Icon, an emoji shown instead of the site's icon. |
 | `zzzzzzzzzzzzz-fold-pinned-tabs-away.patch` | Adds Tab > Fold Pinned Tabs, which hides the sidebar's pinned tabs. |
 | `zzzzzzzzzzzzzz-find-and-replace-in-text-fields.patch` | Adds Edit > Find > Find and Replace for the page's text fields. |
+| `zzzzzzzzzzzzzzz-open-links-from-other-apps-in-little-windows.patch` | Opens links from other apps in little windows, and adds a system-wide little-window shortcut. |
 | `detect-page-languages-offline.patch` | Detects page languages with CLD3, which is built in and runs offline, instead of a TFLite model that only Google's Optimization Guide service delivers. |
 | `use-on-device-translation-only-when-switched-on.patch` | Adds the on-device translation switch, on by default: only while it is on may Google's TranslateKit engine and its language packs download and update; while it is off each start deletes them. Websites may not use the engine through the Translator API. |
 | `wire-translate-menus-to-on-device-translation.patch` | With on-device translation on, the page menu's Translate item and the context menu's "Translate to ..." translate the page's main frame on this Mac with TranslateKit, in a network-less sandboxed process, and show the original again; text is written back as text, never HTML. |

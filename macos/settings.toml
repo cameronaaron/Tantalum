@@ -208,3 +208,15 @@ name = "TantalumMouseGestures"
 section = "browsing"
 label = "Mouse gestures"
 summary = "Hold the right button over a page and drag: left goes back, right goes forward, up then down reloads, down opens a new tab, down then right closes the tab. While this is on, the page's menu opens when you let go of the button."
+
+[[feature]]
+name = "TantalumOpenLinksInLittleWindow"
+section = "browsing"
+label = "Open links from other apps in a little window"
+summary = "A link you click in Mail, Messages or any other app opens in a little window. Window > Show as Tab moves it into your main window."
+
+[[feature]]
+name = "TantalumLittleWindowFromAnyApp"
+section = "browsing"
+label = "Little window from any app"
+summary = "Option-Shift-Command-N opens a little window, ready for a search or an address, even while another app is in front."

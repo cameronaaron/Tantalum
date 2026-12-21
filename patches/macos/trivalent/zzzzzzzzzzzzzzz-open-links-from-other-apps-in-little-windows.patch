@@ -1,0 +1,182 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+Opens each web link that another app sends in a little window of its own,
+so a link from Mail or Messages doesn't land among your tabs; Show as Tab
+moves it into the main window. Also registers Option-Shift-Command-N as a
+system-wide shortcut, so a little window opens even while another app is
+in front. It uses a Carbon hot key, which needs no Accessibility
+permission. Both have a switch in Settings > Tantalum.
+---
+diff --git a/chrome/browser/app_controller_mac.mm b/chrome/browser/app_controller_mac.mm
+index 3402eadfd7..0846fed33d 100644
+--- a/chrome/browser/app_controller_mac.mm
++++ b/chrome/browser/app_controller_mac.mm
+@@ -22,6 +22,7 @@
+ #include "base/containers/flat_map.h"
+ #include "base/debug/dump_without_crashing.h"
+ #include "base/feature_list.h"
++#include "base/no_destructor.h"
+ #include "base/files/file_path.h"
+ #include "base/functional/bind.h"
+ #include "base/mac/mac_util.h"
+@@ -147,6 +148,8 @@
+ #include "ui/base/mojom/window_open_disposition.mojom.h"
+ #include "ui/color/color_provider.h"
+ #include "ui/color/color_provider_manager.h"
++#include "ui/base/accelerators/accelerator.h"
++#include "ui/base/accelerators/global_accelerator_listener/global_accelerator_listener.h"
+ #include "ui/color/color_provider_source.h"
+ #include "ui/gfx/native_ui_types.h"
+ #include "ui/menus/cocoa/menu_controller.h"
+@@ -155,6 +158,32 @@
+ 
+ namespace {
+ 
++// Tantalum: web links that other apps send open in a little window each.
++BASE_FEATURE(kTantalumOpenLinksInLittleWindow,
++             base::FEATURE_ENABLED_BY_DEFAULT);
++
++// Tantalum: Option-Shift-Command-N opens a little window from any app.
++BASE_FEATURE(kTantalumLittleWindowFromAnyApp,
++             base::FEATURE_ENABLED_BY_DEFAULT);
++
++// Tantalum: listens for the little window's shortcut while other apps are in
++// front. Carbon hot keys need no Accessibility permission.
++class LittleWindowHotKey : public ui::GlobalAcceleratorListener::Observer {
++ public:
++  LittleWindowHotKey() {
++    if (auto* listener = ui::GlobalAcceleratorListener::GetInstance()) {
++      listener->RegisterAccelerator(
++          ui::Accelerator(ui::VKEY_N, ui::EF_COMMAND_DOWN | ui::EF_ALT_DOWN |
++                                          ui::EF_SHIFT_DOWN),
++          this);
++    }
++  }
++
++  void OnKeyPressed(const ui::Accelerator& accelerator) override;
++  void ExecuteCommand(const std::string& accelerator_group_id,
++                      const std::string& command_id) override {}
++};
++
+ // Tantalum: Handoff gives macOS the URL and title of the active tab after
+ // every navigation, for the user's other Apple devices to pick up. That
+ // record lives outside the browser profile and its history controls, so it
+@@ -1309,6 +1338,11 @@ class AppControllerProfileObserver : public ProfileAttributesStorage::Observer,
+ 
+   [self setUpdateCheckInterval];
+ 
++  // Tantalum: the little window's shortcut works from any app.
++  if (base::FeatureList::IsEnabled(kTantalumLittleWindowFromAnyApp)) {
++    static base::NoDestructor<LittleWindowHotKey> hot_key;
++  }
++
+   // If enabled, keep Chrome alive when apps are open instead of quitting all
+   // apps.
+   _quitWithAppsController = new QuitWithAppsController();
+@@ -2660,7 +2694,7 @@ void UpdateProfileInUse(Profile* profile) {
+   [AppController.sharedController setLastProfile:profile];
+ }
+ 
+-void OpenStartupTabsInBrowserWithProfile(const StartupTabs& tabs,
++void OpenStartupTabsInBrowserWithProfile(const StartupTabs& all_tabs,
+                                          Profile* profile) {
+   if (!profile)
+     return;  // No suitable profile to open the URLs, do nothing.
+@@ -2669,6 +2703,19 @@ void OpenStartupTabsInBrowserWithProfile(const StartupTabs& tabs,
+     profile = ProfileManager::MaybeForceOffTheRecordMode(
+         profile->GetOriginalProfile());
+   }
++  // Tantalum: each web link goes to a little window of its own; anything
++  // else, or a link no little window could take, opens as before.
++  StartupTabs tabs;
++  for (const StartupTab& tab : all_tabs) {
++    if (!base::FeatureList::IsEnabled(kTantalumOpenLinksInLittleWindow) ||
++        profile->IsOffTheRecord() || !tab.url.SchemeIsHTTPOrHTTPS() ||
++        !chrome::OpenLittleWindow(profile, {}, tab.url)) {
++      tabs.push_back(tab);
++    }
++  }
++  if (tabs.empty()) {
++    return;
++  }
+   // Use FindTabbedBrowser() to ensure URLs open in a normal tabbed browser
+   // window, not in PWA/app windows which cannot accept new tabs.
+   BrowserWindowInterface* browser =
+@@ -2708,6 +2755,15 @@ void OpenStartupTabsInBrowserWithProfile(const StartupTabs& tabs,
+   }
+ }
+ 
++void LittleWindowHotKey::OnKeyPressed(const ui::Accelerator& accelerator) {
++  app_controller_mac::RunInLastProfileSafely(
++      base::BindOnce([](Profile* profile) {
++        [NSApp activateIgnoringOtherApps:YES];
++        chrome::NewLittleWindow(profile);
++      }),
++      app_controller_mac::kShowProfilePickerOnFailure);
++}
++
+ // Returns the profile to be used for new windows (or nullptr if it fails).
+ Profile* GetSafeProfile(Profile* loaded_profile) {
+   return
+diff --git a/chrome/browser/ui/browser_commands.cc b/chrome/browser/ui/browser_commands.cc
+index 873f28fece..4e3226672e 100644
+--- a/chrome/browser/ui/browser_commands.cc
++++ b/chrome/browser/ui/browser_commands.cc
+@@ -1387,7 +1387,8 @@ void NewLittleWindow(Profile* profile) {
+ }
+ 
+ BrowserWindowInterface* OpenLittleWindow(Profile* profile,
+-                                         std::string_view container) {
++                                         std::string_view container,
++                                         const GURL& url) {
+   if (GetBrowserWindowCreationStatusForProfile(*profile) !=
+           BrowserWindowInterface::CreationStatus::kOk ||
+       profile->ShutdownStarted()) {
+@@ -1420,9 +1421,10 @@ BrowserWindowInterface* OpenLittleWindow(Profile* profile,
+     return nullptr;
+   }
+   if (container.empty()) {
+-    AddTabAt(browser, GURL(), -1, true);
++    AddTabAt(browser, url, -1, true);
+   } else {
+-    NavigateParams tab(browser, GURL(chrome::kChromeUINewTabURL),
++    NavigateParams tab(browser,
++                       url.is_empty() ? GURL(chrome::kChromeUINewTabURL) : url,
+                        ui::PAGE_TRANSITION_TYPED);
+     tab.disposition = ui::mojom::WindowOpenDisposition::kNewForegroundTab;
+     tab.tantalum_container = std::string(container);
+diff --git a/chrome/browser/ui/browser_commands.h b/chrome/browser/ui/browser_commands.h
+index fcb9b7d565..a3fbec9c6b 100644
+--- a/chrome/browser/ui/browser_commands.h
++++ b/chrome/browser/ui/browser_commands.h
+@@ -28,7 +28,7 @@
+ 
+ class BrowserWindowInterface;
+ class CommandObserver;
+-class GURL;
++#include "url/gurl.h"
+ class Profile;
+ class PrefService;
+ enum class DevToolsOpenedByAction;
+@@ -144,9 +144,10 @@ void NewWindow(BrowserWindowInterface* browser);
+ void NewLittleWindow(Profile* profile);
+ // Tantalum: opens and shows a little window with one new tab; returns null
+ // if no window can be opened for |profile|. A non-empty |container| opens
+-// that tab in the container.
++// that tab in the container; a non-empty |url| loads it in the tab.
+ BrowserWindowInterface* OpenLittleWindow(Profile* profile,
+-                                         std::string_view container = {});
++                                         std::string_view container = {},
++                                         const GURL& url = GURL());
+ // Tantalum: moves a little window's page into the profile's main window (or
+ // a new one), which closes the little window.
+ void MoveLittleWindowTabToMainWindow(BrowserWindowInterface* browser);

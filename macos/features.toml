@@ -676,3 +676,19 @@ default = "enabled"
 upstream_default = "disabled"
 patch = "macos/trivalent/zip-more-commands-into-the-menus.patch"
 description = "Tantalum: on, so File > Capture Area works; the capture stays on the Mac (copied, or saved where the user chooses)."
+
+[[feature]]
+name = "TantalumOpenLinksInLittleWindow"
+ident = "kTantalumOpenLinksInLittleWindow"
+kind = "introduced"
+default = "enabled"
+patch = "macos/trivalent/zzzzzzzzzzzzzzz-open-links-from-other-apps-in-little-windows.patch"
+description = "Tantalum: web links that other apps send open in a little window each."
+
+[[feature]]
+name = "TantalumLittleWindowFromAnyApp"
+ident = "kTantalumLittleWindowFromAnyApp"
+kind = "introduced"
+default = "enabled"
+patch = "macos/trivalent/zzzzzzzzzzzzzzz-open-links-from-other-apps-in-little-windows.patch"
+description = "Tantalum: Option-Shift-Command-N opens a little window from any app."
