@@ -294,10 +294,10 @@ index 05f5ffe42f..e65f1a1dc2 100644
      return l10n_util::GetStringFUTF16(IDS_TAB_AX_LABEL_CRASHED_FORMAT, title);
 diff --git a/chrome/browser/ui/views/tabs/tab/tantalum_container_style.cc b/chrome/browser/ui/views/tabs/tab/tantalum_container_style.cc
 new file mode 100644
-index 0000000000..1ef9b53d79
+index 0000000000..6bba734925
 --- /dev/null
 +++ b/chrome/browser/ui/views/tabs/tab/tantalum_container_style.cc
-@@ -0,0 +1,39 @@
+@@ -0,0 +1,40 @@
 +// Copyright 2026 The Tantalum Authors
 +// Use of this source code is governed by a BSD-style license that can be
 +// found in the LICENSE file.
@@ -312,7 +312,8 @@ index 0000000000..1ef9b53d79
 +namespace tantalum::containers {
 +
 +std::optional<Style> StyleOf(content::WebContents* contents) {
-+  if (!contents) {
++  // Accessible names are also updated while a tab is torn down.
++  if (!contents || contents->IsBeingDestroyed()) {
 +    return std::nullopt;
 +  }
 +  const std::string key = ContainerOf(*contents);

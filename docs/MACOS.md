@@ -699,9 +699,10 @@ Not built, and why:
   passwords, autofill, downloads and site permissions are shared with the
   rest of the profile. Clearing browsing data creates the four containers'
   folders if they don't exist yet. A container tab shows a pill with the
-  container's name in the address bar while it's active (it gives way to
-  the security label when space is short), and a bar or line in the
-  container's colour on the tab itself. Containers can't be added, renamed
+  container's name in the address bar while it's active (it steps
+  aside when the address bar is short of room, so the end of the site's
+  domain stays readable), and a bar or line in the container's colour
+  on the tab itself. Containers can't be added, renamed
   or deleted yet. Checked by `node macos/tests/containers.mjs` and
   `TANTALUM_WINDOW_TESTS=1 node macos/tests/container_indicator.mjs`
   (`separate-storage-in-container-tabs.patch` and the five container
