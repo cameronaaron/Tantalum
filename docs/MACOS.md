@@ -694,9 +694,11 @@ Not built, and why:
   their own cookies, site storage and cache, and links, Command-clicks and
   pop-ups from them stay in the container; checked by
   `node macos/tests/containers.mjs` (`separate-storage-in-container-tabs.patch`).
-  There's no menu for them yet, and a container tab that sleeps, is
-  restored or reopened loses its container, so don't rely on the
-  separation yet. Clear Browsing Data doesn't reach them either.
+  They also stay in their container through sleep, a relaunch and
+  reopening a closed tab
+  (`stay-in-containers-through-sleep-and-restore.patch`). There's no menu
+  for them yet, and Clear Browsing Data doesn't reach them, so don't rely
+  on them yet.
 - **Three-pane split**: not decided yet.
 - **Touch ID passkeys in iCloud Keychain**: need an Apple Developer team
   and provisioning profile; Tantalum isn't signed with one.

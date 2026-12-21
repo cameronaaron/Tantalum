@@ -1,0 +1,177 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+Keeps a container tab in its container when Chromium rebuilds the tab:
+
+- Sleep (discard) builds the replacement contents in the same container,
+  so a tab that sleeps and is saved before it wakes still comes back in
+  it.
+- The session file records each tab's container when the tab is added
+  and on every rebuild, and restoring a session puts the tab back.
+- Closed-tab data records the container too, so reopening a closed
+  tab (Shift-Command-T, or Command-Z on a page) brings it back in it.
+
+A restored container tab starts with empty sessionStorage, since only
+the default partition's sessionStorage is saved.
+---
+diff --git a/chrome/browser/resource_coordinator/BUILD.gn b/chrome/browser/resource_coordinator/BUILD.gn
+index f324c915c4..01c0860921 100644
+--- a/chrome/browser/resource_coordinator/BUILD.gn
++++ b/chrome/browser/resource_coordinator/BUILD.gn
+@@ -129,6 +129,7 @@ source_set("impl") {
+       "//chrome/browser/sessions",
+       "//chrome/browser/ui:browser_window_header",
+       "//chrome/browser/ui/browser_window",
++      "//chrome/browser/ui/navigator",
+       "//chrome/browser/ui/tab_contents",
+       "//chrome/browser/ui/tabs:tab_strip",
+       "//chrome/browser/web_applications",
+diff --git a/chrome/browser/resource_coordinator/tab_lifecycle_unit.cc b/chrome/browser/resource_coordinator/tab_lifecycle_unit.cc
+index 3416296524..517333b971 100644
+--- a/chrome/browser/resource_coordinator/tab_lifecycle_unit.cc
++++ b/chrome/browser/resource_coordinator/tab_lifecycle_unit.cc
+@@ -30,6 +30,7 @@
+ #include "chrome/browser/resource_coordinator/tab_load_tracker.h"
+ #include "chrome/browser/resource_coordinator/time.h"
+ #include "chrome/browser/resource_coordinator/utils.h"
++#include "chrome/browser/ui/navigator/tantalum_containers.h"
+ #include "chrome/browser/ui/recently_audible_helper.h"
+ #include "chrome/browser/ui/tabs/tab_change_type.h"
+ #include "chrome/browser/ui/tabs/tab_strip_model.h"
+@@ -272,6 +273,14 @@ void TabLifecycleUnitSource::TabLifecycleUnit::FinishDiscard(
+     uint64_t tab_memory_footprint_estimate) {
+   content::WebContents* const old_contents = web_contents();
+   content::WebContents::CreateParams create_params(tab_strip_model_->profile());
++  // Tantalum: a sleeping container tab stays in its container.
++  if (std::string container =
++          tantalum::containers::ContainerOf(*old_contents);
++      !container.empty()) {
++    create_params.site_instance = tantalum::containers::SiteInstanceFor(
++        tab_strip_model_->profile(), container,
++        old_contents->GetLastCommittedURL());
++  }
+   // TODO(fdoray): Consider setting |initially_hidden| to true when the tab is
+   // OCCLUDED. Will require checking that the tab reload correctly when it
+   // becomes VISIBLE.
+diff --git a/chrome/browser/sessions/session_service_base.cc b/chrome/browser/sessions/session_service_base.cc
+index 59f610ada3..ed15e917e6 100644
+--- a/chrome/browser/sessions/session_service_base.cc
++++ b/chrome/browser/sessions/session_service_base.cc
+@@ -31,6 +31,7 @@
+ #include "chrome/browser/ui/browser_window.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface_iterator.h"
+ #include "chrome/browser/ui/browser_window/public/profile_browser_collection.h"
++#include "chrome/browser/ui/navigator/tantalum_containers.h"
+ #include "chrome/browser/ui/startup/startup_browser_creator.h"
+ #include "chrome/browser/ui/tabs/features.h"
+ #include "chrome/browser/ui/tabs/saved_tab_groups/saved_tab_group_utils.h"
+@@ -281,6 +282,13 @@ void SessionServiceBase::TabInserted(WebContents* contents) {
+   }
+   SetTabWindow(session_tab_helper->window_id(),
+                session_tab_helper->session_id());
++  // Tantalum: remember a container tab's container across restarts.
++  if (std::string container = tantalum::containers::ContainerOf(*contents);
++      !container.empty()) {
++    ScheduleCommand(sessions::CreateAddTabExtraDataCommand(
++        session_tab_helper->session_id(),
++        tantalum::containers::kExtraDataKey, container));
++  }
+   std::string app_id = apps::GetAppIdForWebContents(contents);
+   if (!app_id.empty()) {
+     SetTabExtensionAppID(session_tab_helper->window_id(),
+@@ -636,6 +644,14 @@ void SessionServiceBase::BuildCommandsForTab(
+       sessions::CreateLastActiveTimeCommand(session_id,
+                                             tab->GetLastActiveTime()));
+ 
++  // Tantalum: a rebuilt session file keeps each tab's container.
++  if (std::string container = tantalum::containers::ContainerOf(*tab);
++      !container.empty()) {
++    command_storage_manager()->AppendRebuildCommand(
++        sessions::CreateAddTabExtraDataCommand(
++            session_id, tantalum::containers::kExtraDataKey, container));
++  }
++
+   // TODO(stahon@microsoft.com) This might be movable to SessionService
+   // when Chrome OS uses AppSessionService for app restores.
+   // For now it needs to stay to support SessionService restoring apps.
+diff --git a/chrome/browser/ui/browser_live_tab_context.cc b/chrome/browser/ui/browser_live_tab_context.cc
+index cfca5cf128..02dafe2cbc 100644
+--- a/chrome/browser/ui/browser_live_tab_context.cc
++++ b/chrome/browser/ui/browser_live_tab_context.cc
+@@ -34,6 +34,7 @@
+ #include "chrome/browser/ui/browser_window/public/create_browser_window.h"
+ #include "chrome/browser/ui/browser_window/public/global_browser_collection.h"
+ #include "chrome/browser/ui/browser_window/public/profile_browser_collection.h"
++#include "chrome/browser/ui/navigator/tantalum_containers.h"
+ #include "chrome/browser/ui/tabs/saved_tab_groups/saved_tab_group_utils.h"
+ #include "chrome/browser/ui/tabs/tab_group_model.h"
+ #include "chrome/browser/ui/tabs/tab_strip_model.h"
+@@ -206,6 +207,12 @@ std::map<std::string, std::string> BrowserLiveTabContext::GetExtraDataForTab(
+               &browser_.get())) {
+     extra_data.merge(contextual_tasks_controller->GetTabRestoreData(tab));
+   }
++  // Tantalum: a reopened container tab goes back to its container.
++  if (std::string container =
++          tantalum::containers::ContainerOf(*tab->GetContents());
++      !container.empty()) {
++    extra_data[tantalum::containers::kExtraDataKey] = std::move(container);
++  }
+ 
+   return extra_data;
+ }
+diff --git a/chrome/browser/ui/browser_tabrestore.cc b/chrome/browser/ui/browser_tabrestore.cc
+index f2a9542aea..4747b4efe6 100644
+--- a/chrome/browser/ui/browser_tabrestore.cc
++++ b/chrome/browser/ui/browser_tabrestore.cc
+@@ -19,6 +19,7 @@
+ #include "chrome/browser/sessions/session_service_lookup.h"
+ #include "chrome/browser/ui/browser_window.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
++#include "chrome/browser/ui/navigator/tantalum_containers.h"
+ #include "chrome/browser/ui/send_tab_to_self/send_tab_to_self_activation_tracker.h"
+ #include "chrome/browser/ui/tab_ui_helper.h"
+ #include "chrome/browser/ui/tabs/public/tab_features.h"
+@@ -77,6 +78,21 @@ std::unique_ptr<WebContents> CreateRestoredTab(
+       WebContents::CreateParams::kNoRendererProcess;
+   create_params.last_active_time_ticks = last_active_time_ticks;
+   create_params.last_active_time = last_active_time;
++  // Tantalum: a restored container tab goes back to its container. Its
++  // sessionStorage isn't kept, as only the default partition's is.
++  if (auto it = extra_data.find(tantalum::containers::kExtraDataKey);
++      it != extra_data.end()) {
++    if (std::optional<std::string> container =
++            tantalum::containers::KeyForName(it->second)) {
++      GURL url;
++      if (selected_navigation >= 0 &&
++          static_cast<size_t>(selected_navigation) < navigations.size()) {
++        url = navigations[selected_navigation].virtual_url();
++      }
++      create_params.site_instance = tantalum::containers::SiteInstanceFor(
++          browser->GetProfile(), *container, url);
++    }
++  }
+   std::unique_ptr<WebContents> web_contents =
+       WebContents::CreateWithSessionStorage(create_params,
+                                             session_storage_namespace_map);
+diff --git a/chrome/browser/ui/navigator/tantalum_containers.h b/chrome/browser/ui/navigator/tantalum_containers.h
+index 5725db0155..52b40b9442 100644
+--- a/chrome/browser/ui/navigator/tantalum_containers.h
++++ b/chrome/browser/ui/navigator/tantalum_containers.h
+@@ -32,6 +32,9 @@ inline constexpr char kSwitch[] = "tantalum-container";
+ // extension id, which is 32 letters from a to p.
+ inline constexpr char kPartitionDomain[] = "tantalum-container";
+ 
++// The key a tab's container is saved under in session and closed-tab data.
++inline constexpr char kExtraDataKey[] = "tantalum_container";
++
+ // The key of the built-in container called `name`, ignoring case.
+ std::optional<std::string> KeyForName(std::string_view name);
+ 
