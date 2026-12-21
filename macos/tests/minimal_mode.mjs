@@ -106,6 +106,9 @@ async function toolbar(flags) {
             "--no-first-run",
             `--user-data-dir=${profile}`,
             `--enable-ui-devtools=${port}`,
+            // Measured on the full button row; toolbar_row.mjs checks the
+            // clean sidebar.
+            "--disable-features=TantalumCleanSidebar",
             ...flags,
             // A page, not the new tab page, which focuses the omnibox.
             "data:text/html,<title>Page</title>Page",

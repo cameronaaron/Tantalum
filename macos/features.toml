@@ -708,3 +708,11 @@ kind = "introduced"
 default = "disabled"
 patch = "macos/trivalent/zzzzzzzzzzzzzzzzzzz-minimal-window.patch"
 description = "Tantalum: hides the sidebar's address bar until it is wanted."
+
+[[feature]]
+name = "TantalumCleanSidebar"
+ident = "kTantalumCleanSidebar"
+kind = "introduced"
+default = "enabled"
+patch = "macos/trivalent/zzzzzzzzzzzzzzzzzzzzzzz-clean-sidebar.patch"
+description = "Tantalum: the sidebar's first row shows no navigation, profile, menu or extensions buttons; the Mac menu bar and shortcuts still reach them."

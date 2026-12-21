@@ -2,9 +2,11 @@
 // Licensed under the Apache License, Version 2.0; see
 // http://www.apache.org/licenses/LICENSE-2.0
 //
-// Checks the toolbar row at the top of the sidebar in a fresh profile: back,
-// forward, reload and the menu are drawn beside the window controls and
-// nothing is pushed behind the overflow chevron. Runs again on a profile
+// Checks the toolbar row at the top of the sidebar. By default it is clean:
+// no navigation, profile, menu or extensions buttons, only the address bar.
+// With the clean sidebar switched off, back, forward, reload and the menu
+// are drawn beside the window controls and nothing is pushed behind the
+// overflow chevron. Runs again on a profile
 // that saved Chromium's old 240-point default, which every profile from
 // builds 1 and 2 has. Reads the live views through Chromium's UI DevTools,
 // in a window that opens without taking focus.
@@ -88,7 +90,7 @@ async function toolbarChildren(port) {
     return out;
 }
 
-async function runCase(label, preferences) {
+async function runCase(label, preferences, flags, clean) {
     const port = 9300 + Math.floor(Math.random() * 600);
     const profile = mkdtempSync(join(tmpdir(), "tantalum-toolbar-"));
     if (preferences) {
@@ -107,6 +109,7 @@ async function runCase(label, preferences) {
             "--no-startup-window",
             `--user-data-dir=${profile}`,
             `--enable-ui-devtools=${port}`,
+            ...flags,
         ],
         { stdio: "ignore" },
     );
@@ -117,11 +120,32 @@ async function runCase(label, preferences) {
         for (let i = 0; i < 20; i++) {
             await sleep(1000);
             children = await toolbarChildren(port).catch(() => []);
-            if (children.some((c) => c.name === "ReloadButton" && c.drawn))
+            if (children.some((c) => c.name === "LocationBarView" && c.drawn))
                 break;
         }
         const drawn = children.filter((c) => c.drawn).map((c) => c.name);
         check(drawn.length > 0, `${label}: the toolbar is on screen`, children);
+        if (clean) {
+            const hidden = [
+                "BackForwardButton",
+                "ReloadButton",
+                "BrowserAppMenuButton",
+                "AvatarToolbarButton",
+                "ExtensionsToolbarDesktop",
+            ].filter((n) => drawn.includes(n));
+            check(
+                hidden.length === 0,
+                `${label}: no navigation, profile, menu or extensions buttons`,
+                drawn,
+            );
+            check(
+                drawn.includes("LocationBarView") &&
+                    !drawn.includes("OverflowButton"),
+                `${label}: the address bar shows, and nothing overflows`,
+                drawn,
+            );
+            return;
+        }
         check(
             drawn.filter((n) => n === "BackForwardButton").length === 2,
             `${label}: back and forward are both drawn`,
@@ -153,6 +177,13 @@ async function runCase(label, preferences) {
     }
 }
 
-await runCase("fresh profile");
-await runCase("saved 240 width", { vertical_tabs: { uncollapsed_width: 240 } });
+await runCase("clean sidebar (default)", undefined, [], true);
+const allButtons = ["--disable-features=TantalumCleanSidebar"];
+await runCase("all buttons, fresh profile", undefined, allButtons, false);
+await runCase(
+    "all buttons, saved 240 width",
+    { vertical_tabs: { uncollapsed_width: 240 } },
+    allButtons,
+    false,
+);
 process.exit(failures ? 1 : 0);

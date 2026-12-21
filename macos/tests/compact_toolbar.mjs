@@ -98,6 +98,9 @@ async function heights(flags) {
             "--no-startup-window",
             `--user-data-dir=${profile}`,
             `--enable-ui-devtools=${port}`,
+            // Measured on the full button row; toolbar_row.mjs checks the
+            // clean sidebar.
+            "--disable-features=TantalumCleanSidebar",
             ...flags,
         ],
         { stdio: "ignore" },

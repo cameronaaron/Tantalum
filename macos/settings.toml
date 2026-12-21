@@ -232,3 +232,9 @@ name = "TantalumMinimalMode"
 section = "look"
 label = "Minimal window"
 summary = "Hides the address bar in the sidebar until you want it: Command-L or a new tab brings it back, and it tucks away again when you're done."
+
+[[feature]]
+name = "TantalumCleanSidebar"
+section = "look"
+label = "Clean sidebar"
+summary = "Keeps the top of the sidebar clear: no back, forward, reload, profile, menu or extensions buttons. The menu bar, keyboard shortcuts, swipes and mouse gestures still do all of these."

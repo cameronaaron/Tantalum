@@ -1,0 +1,111 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+Keeps the top of the sidebar clean.
+
+With tabs in the sidebar, the toolbar row under the window controls shows
+no back, forward, reload, home, split, extensions, profile or menu buttons;
+the address bar keeps showing the site. Contextual buttons such as
+downloads and media still appear when there is something to show. The menu
+bar, keyboard shortcuts, swipes and mouse gestures do all of these, and
+each hidden button gets back the visibility it would have had when the
+switch is off or the tabs move to the top. On by default; Settings >
+Tantalum, or --disable-features=TantalumCleanSidebar.
+---
+diff --git a/chrome/browser/ui/views/toolbar/toolbar_view.cc b/chrome/browser/ui/views/toolbar/toolbar_view.cc
+index 4c585a6882..1a2f268dc6 100644
+--- a/chrome/browser/ui/views/toolbar/toolbar_view.cc
++++ b/chrome/browser/ui/views/toolbar/toolbar_view.cc
+@@ -1492,6 +1492,41 @@ gfx::Size ToolbarView::GetMinimumSize() const {
+ // Tantalum: hides the sidebar's address bar until it is wanted.
+ BASE_FEATURE(kTantalumMinimalMode, base::FEATURE_DISABLED_BY_DEFAULT);
+ 
++// Tantalum: the sidebar's first row shows no navigation, profile, menu or
++// extensions buttons; the Mac menu bar and shortcuts still reach them.
++BASE_FEATURE(kTantalumCleanSidebar, base::FEATURE_ENABLED_BY_DEFAULT);
++
++void ToolbarView::UpdateCleanSidebar() {
++  const bool clean = stacked_location_bar_ &&
++                     display_mode_ == DisplayMode::kNormal &&
++                     base::FeatureList::IsEnabled(kTantalumCleanSidebar);
++  if (!clean) {
++    for (auto& [view, visible] : clean_sidebar_hidden_) {
++      view->SetVisible(visible);
++    }
++    clean_sidebar_hidden_.clear();
++    return;
++  }
++  const std::array<views::View*, 9> views = {
++      back_,   forward_,          reload_,         home_,
++      split_tabs_, extensions_container_, toolbar_divider_, avatar_,
++      app_menu_button_};
++  for (views::View* view : views) {
++    if (!view) {
++      continue;
++    }
++    auto it = std::ranges::find(clean_sidebar_hidden_, view,
++                                [](const auto& entry) { return entry.first; });
++    if (it == clean_sidebar_hidden_.end()) {
++      clean_sidebar_hidden_.emplace_back(view, view->GetVisible());
++    } else if (view->GetVisible()) {
++      // Something showed it while hidden; that is what it gets back.
++      it->second = true;
++    }
++    view->SetVisible(false);
++  }
++}
++
+ int ToolbarView::GetStackedLocationBarRowHeight() const {
+   // Tantalum: the gap between the two rows plus the location bar's row.
+   constexpr int kStackedRowGap = 4;
+@@ -1544,6 +1579,7 @@ void ToolbarView::SetStackedLocationBar(bool stacked, int leading_inset) {
+   }
+   stacked_location_bar_ = stacked;
+   stacked_leading_inset_ = leading_inset;
++  UpdateCleanSidebar();
+   if (location_bar_view_) {
+     // The first row's FlexLayout leaves the location bar out; Layout() puts
+     // it on the second row.
+@@ -1583,6 +1619,9 @@ void ToolbarView::Layout(PassKey) {
+   }
+ 
+   if (display_mode_ == DisplayMode::kNormal) {
++    if (stacked_location_bar_) {
++      UpdateCleanSidebar();
++    }
+     LayoutCommon();
+   }
+ 
+diff --git a/chrome/browser/ui/views/toolbar/toolbar_view.h b/chrome/browser/ui/views/toolbar/toolbar_view.h
+index 62c02f5450..27186616ae 100644
+--- a/chrome/browser/ui/views/toolbar/toolbar_view.h
++++ b/chrome/browser/ui/views/toolbar/toolbar_view.h
+@@ -8,6 +8,7 @@
+ #include <memory>
+ #include <optional>
+ #include <vector>
++#include <utility>
+ 
+ #include "base/gtest_prod_util.h"
+ #include "base/memory/raw_ptr.h"
+@@ -494,6 +495,12 @@ class ToolbarView : public views::AccessiblePaneView,
+   void UpdateMinimalLocationBar();
+   bool minimal_location_bar_focused_ = false;
+ 
++  // Tantalum: in the sidebar the first row keeps only the window controls
++  // and contextual buttons (downloads, media); the rest hide, each with the
++  // visibility it should get back.
++  void UpdateCleanSidebar();
++  std::vector<std::pair<raw_ptr<views::View>, bool>> clean_sidebar_hidden_;
++
+   // A chevron button that indicates some toolbar elements have overflowed
+   // due to small toolbar view width. Visibility controlled by
+   // `toolbar_controller_`.

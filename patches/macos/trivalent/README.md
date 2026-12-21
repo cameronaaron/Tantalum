@@ -122,3 +122,4 @@ Windows. Resolve it when the series moves.
 | `zzzzzzzzzzzzzzzzzzzz-new-tab-group-menu-item.patch` | Adds File > New Tab Group. |
 | `zzzzzzzzzzzzzzzzzzzzz-move-gesture-reader-to-rust.patch` | Moves the mouse-gesture reader into Rust, behind Tantalum's one cxx bridge. |
 | `zzzzzzzzzzzzzzzzzzzzzz-hold-tabs-after-a-quick-move.patch` | Keeps a dragged sidebar tab held over another after a quick move; the rule moves into Rust. |
+| `zzzzzzzzzzzzzzzzzzzzzzz-clean-sidebar.patch` | Hides the sidebar's navigation, profile, menu and extensions buttons; on by default. |
