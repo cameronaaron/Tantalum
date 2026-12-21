@@ -134,6 +134,7 @@ try {
     [">copy whole", 34128, "Copy Whole Page as Image"],
     [">keyboard short", 34129, "Keyboard Shortcuts"],
     [">change tab icon", 34130, "Change Tab Icon"],
+    [">fold pinned", 34131, "Fold Pinned Tabs"],
     // File > New Container Tab: one command per container on the list,
     // in order, by its name.
     [">new office", 34110, "New Office Tab"],
