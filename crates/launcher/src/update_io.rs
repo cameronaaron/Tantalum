@@ -339,3 +339,33 @@ pub fn maybe_check_in_background(wrapper: &Path, app: &Path, home: &Path) {
     std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
     let _ = cmd.spawn();
 }
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+
+    fn app_with_id(dir: &Path, id: &str) -> PathBuf {
+        let app = dir.join(product::APP_BUNDLE);
+        fs::create_dir_all(app.join("Contents")).unwrap();
+        fs::write(
+            app.join("Contents/Info.plist"),
+            format!(
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict>\
+                 <key>CFBundleIdentifier</key><string>{id}</string></dict></plist>\n"
+            ),
+        )
+        .unwrap();
+        app
+    }
+
+    /// The gate reads the real bundle layout: the product's own app still
+    /// takes updates, and its test copy doesn't.
+    #[test]
+    fn only_an_app_with_the_products_bundle_id_takes_updates() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(takes_updates(&app_with_id(&dir.path().join("real"), product::BUNDLE_ID)));
+        assert!(!takes_updates(&app_with_id(&dir.path().join("test"), &format!("{}.test", product::BUNDLE_ID))));
+        assert!(!takes_updates(&dir.path().join("missing").join(product::APP_BUNDLE)));
+    }
+}
