@@ -1,0 +1,420 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+Lets a container be deleted from Settings > Tantalum, after a confirming
+second click. Deleting closes the container's tabs in every window of
+the profile, takes it off the list, and clears its cookies, site storage,
+code cache and HTTP cache at once. An open partition can't be removed from
+disk, so its emptied folder is deleted at the next launch, along with any
+other folder whose container is no longer listed. A reopened tab from a
+deleted container opens outside any container.
+---
+diff --git a/chrome/browser/resources/settings/tantalum_page/tantalum_browser_proxy.ts b/chrome/browser/resources/settings/tantalum_page/tantalum_browser_proxy.ts
+index 81e490a1a4..ceec24326a 100644
+--- a/chrome/browser/resources/settings/tantalum_page/tantalum_browser_proxy.ts
++++ b/chrome/browser/resources/settings/tantalum_page/tantalum_browser_proxy.ts
+@@ -95,6 +95,8 @@ export interface TantalumBrowserProxy {
+    * reason when the change can't be made. */
+   saveContainer(key: string, name: string, colour: number):
+       Promise<TantalumContainers>;
++  /** Closes the container's tabs and erases its data. */
++  deleteContainer(key: string): Promise<TantalumContainers>;
+   getSettings(): Promise<TantalumSettings>;
+   setSettings(changes: TantalumChanges): Promise<TantalumSettings>;
+   listBrowsers(): Promise<TantalumBrowserOffer[]>;
+@@ -111,6 +113,10 @@ export class TantalumBrowserProxyImpl implements TantalumBrowserProxy {
+         'tantalumSaveContainer', key, name, colour);
+   }
+ 
++  deleteContainer(key: string) {
++    return sendWithPromise<TantalumContainers>('tantalumDeleteContainer', key);
++  }
++
+   getSettings() {
+     return sendWithPromise<TantalumSettings>('tantalumGetSettings');
+   }
+diff --git a/chrome/browser/resources/settings/tantalum_page/tantalum_page.css b/chrome/browser/resources/settings/tantalum_page/tantalum_page.css
+index 03f9c8852e..6bc062d88c 100644
+--- a/chrome/browser/resources/settings/tantalum_page/tantalum_page.css
++++ b/chrome/browser/resources/settings/tantalum_page/tantalum_page.css
+@@ -112,7 +112,17 @@ cr-expand-button.category {
+ .editor-buttons {
+   display: flex;
+   gap: 8px;
+-  justify-content: flex-end;
++}
++
++cr-button.delete {
++  --cr-button-text-color: var(--cr-fallback-color-error,
++                              var(--google-red-600));
++}
++
++cr-button.delete.action-button {
++  --cr-button-background-color: var(--cr-fallback-color-error,
++                                    var(--google-red-600));
++  --cr-button-text-color: var(--cr-fallback-color-on-error, white);
+ }
+ 
+ .message {
+diff --git a/chrome/browser/resources/settings/tantalum_page/tantalum_page.html.ts b/chrome/browser/resources/settings/tantalum_page/tantalum_page.html.ts
+index 6d6c75fd05..fa6f543570 100644
+--- a/chrome/browser/resources/settings/tantalum_page/tantalum_page.html.ts
++++ b/chrome/browser/resources/settings/tantalum_page/tantalum_page.html.ts
+@@ -109,12 +109,32 @@ export function getHtml(this: SettingsTantalumPageElement) {
+                 ${this.editError_}
+               </div>
+             ` : ''}
++            ${this.confirmingDelete_ ? html`
++              <div class="secondary" id="deleteConfirm" role="alert">
++                ${this.i18n('tantalumContainerDeleteConfirm',
++                            this.editingName_())}
++              </div>
++            ` : ''}
+             <div class="editor-buttons">
++              ${this.editing_.key && !this.confirmingDelete_ ? html`
++                <cr-button id="deleteContainer" class="delete"
++                    @click="${this.onDeleteClick_}">
++                  $i18n{tantalumContainerDelete}
++                </cr-button>
++              ` : ''}
++              ${this.confirmingDelete_ ? html`
++                <cr-button id="confirmDelete" class="delete action-button"
++                    @click="${this.onConfirmDeleteClick_}">
++                  $i18n{tantalumContainerDeleteButton}
++                </cr-button>
++              ` : ''}
++              <span class="flex"></span>
+               <cr-button id="cancelContainer"
+                   @click="${this.onCancelEditClick_}">
+                 $i18n{tantalumContainerCancel}
+               </cr-button>
+               <cr-button id="saveContainer" class="action-button"
++                  ?hidden="${this.confirmingDelete_}"
+                   ?disabled="${!this.canSave_()}"
+                   @click="${this.onSaveContainerClick_}">
+                 $i18n{tantalumContainerSave}
+diff --git a/chrome/browser/resources/settings/tantalum_page/tantalum_page.ts b/chrome/browser/resources/settings/tantalum_page/tantalum_page.ts
+index 8197857641..43eeb0b3e0 100644
+--- a/chrome/browser/resources/settings/tantalum_page/tantalum_page.ts
++++ b/chrome/browser/resources/settings/tantalum_page/tantalum_page.ts
+@@ -69,6 +69,7 @@ export class SettingsTantalumPageElement extends
+       containers_: {type: Object},
+       editing_: {type: Object},
+       editError_: {type: String},
++      confirmingDelete_: {type: Boolean},
+     };
+   }
+ 
+@@ -83,6 +84,7 @@ export class SettingsTantalumPageElement extends
+   protected accessor containers_: TantalumContainers|null = null;
+   protected accessor editing_: ContainerEdit|null = null;
+   protected accessor editError_: string = '';
++  protected accessor confirmingDelete_: boolean = false;
+   protected colours_ = CONTAINER_COLOURS;
+ 
+   private browserProxy_ = TantalumBrowserProxyImpl.getInstance();
+@@ -157,6 +159,29 @@ export class SettingsTantalumPageElement extends
+   protected onCancelEditClick_() {
+     this.editing_ = null;
+     this.editError_ = '';
++    this.confirmingDelete_ = false;
++  }
++
++  // The saved name of the container being edited, not what's typed.
++  protected editingName_(): string {
++    const key = this.editing_?.key;
++    return this.containers_?.containers.find(c => c.key === key)?.name ?? '';
++  }
++
++  protected onDeleteClick_() {
++    this.confirmingDelete_ = true;
++  }
++
++  protected async onConfirmDeleteClick_() {
++    try {
++      this.containers_ =
++          await this.browserProxy_.deleteContainer(this.editing_!.key);
++      this.onCancelEditClick_();
++    } catch {
++      this.confirmingDelete_ = false;
++      this.editError_ =
++          loadTimeData.getString('tantalumContainerDeleteFailed');
++    }
+   }
+ 
+   protected async onSaveContainerClick_() {
+diff --git a/chrome/browser/ui/navigator/BUILD.gn b/chrome/browser/ui/navigator/BUILD.gn
+index cdd1b52cf3..49bde29f3b 100644
+--- a/chrome/browser/ui/navigator/BUILD.gn
++++ b/chrome/browser/ui/navigator/BUILD.gn
+@@ -91,6 +91,7 @@ source_set("impl") {
+     deps += [
+       "//chrome/browser/ui:browser_ui_prefs",
+       "//components/user_prefs",
++      "//crypto",
+       "//chrome/browser/apps/app_service",
+       "//chrome/browser/apps/link_capturing",
+       "//chrome/browser/ui:browser_init_state",
+diff --git a/chrome/browser/ui/navigator/tantalum_containers.cc b/chrome/browser/ui/navigator/tantalum_containers.cc
+index efdacc188a..2960c48af1 100644
+--- a/chrome/browser/ui/navigator/tantalum_containers.cc
++++ b/chrome/browser/ui/navigator/tantalum_containers.cc
+@@ -7,6 +7,12 @@
+ #include <array>
+ #include <set>
+ 
++#include "base/containers/span.h"
++#include "base/files/file_enumerator.h"
++#include "base/files/file_util.h"
++#include "base/barrier_closure.h"
++#include "base/functional/bind.h"
++#include "base/functional/callback.h"
+ #include "base/rand_util.h"
+ #include "base/strings/string_number_conversions.h"
+ #include "base/strings/string_util.h"
+@@ -14,7 +20,12 @@
+ #include "chrome/browser/ui/tantalum_container_prefs.h"
+ #include "components/prefs/pref_service.h"
+ #include "components/user_prefs/user_prefs.h"
++#include "base/task/thread_pool.h"
+ #include "content/public/browser/browser_context.h"
++#include "services/network/public/mojom/clear_data_filter.mojom.h"
++#include "services/network/public/mojom/network_context.mojom.h"
++#include "third_party/blink/public/common/storage_key/storage_key.h"
++#include "crypto/hash.h"
+ #include "content/public/browser/site_instance.h"
+ #include "content/public/browser/storage_partition.h"
+ #include "content/public/browser/storage_partition_config.h"
+@@ -23,6 +34,28 @@
+ 
+ namespace tantalum::containers {
+ 
++namespace {
++
++// The folder name content gives a partition: the first 6 bytes of the
++// SHA-256 of its name, in hex.
++std::string FolderName(std::string_view key) {
++  return base::HexEncode(base::span(crypto::hash::Sha256(key)).first<6>());
++}
++
++void DeleteFoldersExcept(const base::FilePath& dir,
++                         const std::set<std::string>& keep) {
++  base::FileEnumerator folders(dir, /*recursive=*/false,
++                               base::FileEnumerator::DIRECTORIES);
++  for (base::FilePath folder = folders.Next(); !folder.empty();
++       folder = folders.Next()) {
++    if (!keep.contains(folder.BaseName().AsUTF8Unsafe())) {
++      base::DeletePathRecursively(folder);
++    }
++  }
++}
++
++}  // namespace
++
+ bool IsValidKey(std::string_view key) {
+   if (key.empty() || key.size() > 32) {
+     return false;
+@@ -94,6 +127,60 @@ std::string NewKey(content::BrowserContext* context) {
+   }
+ }
+ 
++void Delete(content::BrowserContext* context,
++            std::string_view key,
++            base::OnceClosure done) {
++  std::vector<Container> containers = List(context);
++  std::erase_if(containers, [&](const Container& c) { return c.key == key; });
++  Store(context, containers);
++
++  // Only an open partition can hold anything another tab could read; one
++  // that isn't open is gone, folder and all, at the next launch.
++  content::StoragePartition* partition = context->GetStoragePartition(
++      content::StoragePartitionConfig::Create(context, kPartitionDomain,
++                                              std::string(key),
++                                              context->IsOffTheRecord()),
++      /*can_create=*/false);
++  if (!partition) {
++    std::move(done).Run();
++    return;
++  }
++  base::RepeatingClosure step = base::BarrierClosure(3, std::move(done));
++  // The shader cache is shared by the whole profile.
++  partition->ClearData(
++      content::StoragePartition::REMOVE_DATA_MASK_ALL &
++          ~content::StoragePartition::REMOVE_DATA_MASK_SHADER_CACHE,
++      blink::StorageKey(), base::Time(), base::Time::Max(), step);
++  partition->ClearCodeCaches(
++      base::Time(), base::Time::Max(),
++      base::BindRepeating([](const GURL&) { return true; }), step);
++  partition->GetNetworkContext()->ClearHttpCache(
++      base::Time(), base::Time::Max(), /*filter=*/nullptr, step);
++}
++
++void SweepRemoved(content::BrowserContext* context) {
++  if (context->IsOffTheRecord()) {
++    return;
++  }
++  std::set<std::string> keep;
++  for (const Container& container : List(context)) {
++    keep.insert(FolderName(container.key));
++  }
++  // A container deleted earlier in this run is still open.
++  context->ForEachLoadedStoragePartition(
++      [&](content::StoragePartition* partition) {
++        if (partition->GetConfig().partition_domain() == kPartitionDomain) {
++          keep.insert(partition->GetPath().BaseName().AsUTF8Unsafe());
++        }
++      });
++  base::ThreadPool::PostTask(
++      FROM_HERE,
++      {base::MayBlock(), base::TaskPriority::BEST_EFFORT,
++       base::TaskShutdownBehavior::SKIP_ON_SHUTDOWN},
++      base::BindOnce(&DeleteFoldersExcept, DomainPath(context),
++                     std::move(keep)));
++}
++
+ std::optional<Container> Find(content::BrowserContext* context,
+                               std::string_view key) {
+   for (Container& container : List(context)) {
+diff --git a/chrome/browser/ui/navigator/tantalum_containers.h b/chrome/browser/ui/navigator/tantalum_containers.h
+index 42ca80dd3f..d515c318e3 100644
+--- a/chrome/browser/ui/navigator/tantalum_containers.h
++++ b/chrome/browser/ui/navigator/tantalum_containers.h
+@@ -16,6 +16,7 @@
+ #include <vector>
+ 
+ #include "base/files/file_path.h"
++#include "base/functional/callback_forward.h"
+ #include "base/memory/scoped_refptr.h"
+ 
+ class GURL;
+@@ -77,6 +78,17 @@ void Store(content::BrowserContext* context,
+ // A key no container in the profile has, for a new container.
+ std::string NewKey(content::BrowserContext* context);
+ 
++// Takes `key` off the profile's list and erases its cookies, site storage
++// and cache, then runs `done`. Its tabs should be closed first. The emptied
++// folder goes at the next launch, as an open partition can't be deleted.
++void Delete(content::BrowserContext* context,
++            std::string_view key,
++            base::OnceClosure done);
++
++// Deletes the folders of containers that are no longer on the list and
++// aren't open, in the background.
++void SweepRemoved(content::BrowserContext* context);
++
+ // The folder every container's partition lives in.
+ base::FilePath DomainPath(content::BrowserContext* context);
+ 
+diff --git a/chrome/browser/ui/startup/startup_browser_creator_impl.cc b/chrome/browser/ui/startup/startup_browser_creator_impl.cc
+index 8f4901c8e2..e33e6c0876 100644
+--- a/chrome/browser/ui/startup/startup_browser_creator_impl.cc
++++ b/chrome/browser/ui/startup/startup_browser_creator_impl.cc
+@@ -261,6 +261,8 @@ void StartupBrowserCreatorImpl::Launch(
+     bool restore_tabbed_browser) {
+   CHECK(profile, base::NotFatalUntil::M162);
+   profile_ = profile;
++  // Tantalum: clear away the folders of containers deleted last time.
++  tantalum::containers::SweepRemoved(profile_);
+ 
+ #if BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC) || BUILDFLAG(IS_LINUX)
+   // Check for DSE integrity if flag is enabled.
+diff --git a/chrome/browser/ui/webui/settings/tantalum_handler.h b/chrome/browser/ui/webui/settings/tantalum_handler.h
+index d6e10c5e7e..87bf5999cf 100644
+--- a/chrome/browser/ui/webui/settings/tantalum_handler.h
++++ b/chrome/browser/ui/webui/settings/tantalum_handler.h
+@@ -58,6 +58,8 @@ class TantalumHandler : public SettingsPageUIHandler,
+   void HandleImport(const base::ListValue& args);
+   void HandleGetContainers(const base::ListValue& args);
+   void HandleSaveContainer(const base::ListValue& args);
++  void HandleDeleteContainer(const base::ListValue& args);
++  void OnContainerDeleted(const std::string& callback_id);
+ 
+   void ResolveOrReject(const std::string& callback_id, LauncherResult result);
+   void OnBrowsersListed(const std::string& callback_id, LauncherResult result);
+diff --git a/chrome/browser/ui/webui/settings/tantalum_handler.mm b/chrome/browser/ui/webui/settings/tantalum_handler.mm
+index 9a3ac97907..bbb5152534 100644
+--- a/chrome/browser/ui/webui/settings/tantalum_handler.mm
++++ b/chrome/browser/ui/webui/settings/tantalum_handler.mm
+@@ -25,7 +25,10 @@
+ #include "base/strings/string_util.h"
+ #include "base/strings/utf_string_conversions.h"
+ #include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
++#include "chrome/browser/ui/browser_window/public/browser_window_interface_iterator.h"
+ #include "chrome/browser/ui/navigator/tantalum_containers.h"
++#include "chrome/browser/ui/tabs/tab_strip_model.h"
+ #include "chrome/browser/ui/tantalum_container_prefs.h"
+ #include "chrome/grit/generated_resources.h"
+ #include "components/user_data_importer/common/importer_data_types.h"
+@@ -194,6 +197,12 @@ void TantalumHandler::AddStrings(content::WebUIDataSource* source) {
+       {"tantalumContainerNameTaken", u"Another container has that name."},
+       {"tantalumContainersFull", u"You can have up to $1 containers."},
+       {"tantalumContainerSaveFailed", u"That container couldn't be saved."},
++      {"tantalumContainerDelete", u"Delete"},
++      {"tantalumContainerDeleteConfirm",
++       u"Deleting $1 closes its tabs and erases its cookies and site data. "
++       u"History and bookmarks stay."},
++      {"tantalumContainerDeleteButton", u"Delete container"},
++      {"tantalumContainerDeleteFailed", u"That container couldn't be deleted."},
+       {"tantalumColourBlue", u"Blue"},
+       {"tantalumColourOrange", u"Orange"},
+       {"tantalumColourGreen", u"Green"},
+@@ -232,6 +241,10 @@ void TantalumHandler::RegisterMessages() {
+       "tantalumSaveContainer",
+       base::BindRepeating(&TantalumHandler::HandleSaveContainer,
+                           base::Unretained(this)));
++  web_ui()->RegisterMessageCallback(
++      "tantalumDeleteContainer",
++      base::BindRepeating(&TantalumHandler::HandleDeleteContainer,
++                          base::Unretained(this)));
+ }
+ 
+ void TantalumHandler::OnJavascriptDisallowed() {
+@@ -333,6 +346,39 @@ void TantalumHandler::HandleSaveContainer(const base::ListValue& args) {
+   ResolveJavascriptCallback(callback_id, ContainersValue(profile));
+ }
+ 
++// Closes the container's tabs in every window of the profile, then deletes
++// it and erases its data.
++void TantalumHandler::HandleDeleteContainer(const base::ListValue& args) {
++  AllowJavascript();
++  const std::string callback_id = args[0].GetString();
++  Profile* profile = Profile::FromWebUI(web_ui());
++  const std::string* key =
++      args.size() == 2 && args[1].is_string() ? &args[1].GetString() : nullptr;
++  if (!key || !containers::Find(profile, *key)) {
++    RejectJavascriptCallback(base::Value(callback_id), base::Value("unknown"));
++    return;
++  }
++  for (BrowserWindowInterface* browser : GetAllBrowserWindowInterfaces()) {
++    if (browser->GetProfile() != profile) {
++      continue;
++    }
++    TabStripModel* tabs = browser->GetTabStripModel();
++    for (int i = tabs->count() - 1; i >= 0; --i) {
++      if (containers::ContainerOf(*tabs->GetWebContentsAt(i)) == *key) {
++        tabs->CloseWebContentsAt(i, TabCloseTypes::CLOSE_NONE);
++      }
++    }
++  }
++  containers::Delete(profile, *key,
++                     base::BindOnce(&TantalumHandler::OnContainerDeleted,
++                                    weak_factory_.GetWeakPtr(), callback_id));
++}
++
++void TantalumHandler::OnContainerDeleted(const std::string& callback_id) {
++  ResolveJavascriptCallback(base::Value(callback_id),
++                            ContainersValue(Profile::FromWebUI(web_ui())));
++}
++
+ void TantalumHandler::ResolveOrReject(const std::string& callback_id,
+                                       LauncherResult result) {
+   if (result && result->is_dict()) {

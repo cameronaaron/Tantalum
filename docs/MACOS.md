@@ -705,13 +705,15 @@ Not built, and why:
   aside when the address bar is short of room, so the end of the site's
   domain stays readable), and a bar or line in the container's colour
   on the tab itself. Settings > Tantalum > Containers adds containers
-  (up to eight) and renames or recolours them; deleting one isn't built
-  yet. Checked by
+  (up to eight), renames or recolours them, and deletes them: deleting
+  closes the container's tabs, clears its data at once and removes its
+  folder at the next launch. Checked by
   `node macos/tests/containers.mjs`,
   `node macos/tests/container_list.mjs`,
-  `node macos/tests/container_settings.mjs` and
+  `node macos/tests/container_settings.mjs`,
+  `node macos/tests/container_delete.mjs` and
   `TANTALUM_WINDOW_TESTS=1 node macos/tests/container_indicator.mjs`
-  (`separate-storage-in-container-tabs.patch` and the seven container
+  (`separate-storage-in-container-tabs.patch` and the eight container
   patches after it). The File menu, the little window, Move to Profile and
   the colours are checked by hand.
 - **Three-pane split**: not decided yet.
