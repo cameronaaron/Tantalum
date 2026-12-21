@@ -119,3 +119,4 @@ Windows. Resolve it when the series moves.
 | `zzzzzzzzzzzzzzzzz-copy-a-freeze-report.patch` | Adds Help > Copy Freeze Report. |
 | `zzzzzzzzzzzzzzzzzz-set-up-and-tour-page.patch` | Adds chrome://tantalum-welcome, the first-run setup page and tour. |
 | `zzzzzzzzzzzzzzzzzzz-minimal-window.patch` | Adds a minimal window that hides the sidebar's address bar until it's wanted. |
+| `zzzzzzzzzzzzzzzzzzzz-new-tab-group-menu-item.patch` | Adds File > New Tab Group. |

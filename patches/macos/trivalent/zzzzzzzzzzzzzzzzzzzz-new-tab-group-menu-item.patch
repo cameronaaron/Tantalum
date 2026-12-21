@@ -1,0 +1,43 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+Adds File > New Tab Group, also in the command bar. In the sidebar a group
+is the folder: it folds and unfolds, and keeps its name and colour across
+restarts. The command is Chromium's own; only the menu item is new.
+---
+diff --git a/chrome/browser/autocomplete/chrome_autocomplete_provider_client.cc b/chrome/browser/autocomplete/chrome_autocomplete_provider_client.cc
+index 4ce2de028c..4eae624f6a 100644
+--- a/chrome/browser/autocomplete/chrome_autocomplete_provider_client.cc
++++ b/chrome/browser/autocomplete/chrome_autocomplete_provider_client.cc
+@@ -939,6 +939,7 @@ struct TantalumCommand {
+ };
+ constexpr TantalumCommand kTantalumCommands[] = {
+     {IDC_NEW_TAB, IDS_NEW_TAB_MAC},
++    {IDC_CREATE_NEW_TAB_GROUP, IDS_NEW_TAB_GROUP},
+     {IDC_NEW_WINDOW, IDS_NEW_WINDOW_MAC},
+     {IDC_TANTALUM_NEW_LITTLE_WINDOW, IDS_TANTALUM_NEW_LITTLE_WINDOW_MAC},
+     {IDC_NEW_INCOGNITO_WINDOW, IDS_NEW_INCOGNITO_WINDOW_MAC},
+diff --git a/chrome/browser/ui/cocoa/main_menu_builder.mm b/chrome/browser/ui/cocoa/main_menu_builder.mm
+index 627dbde282..777c00385f 100644
+--- a/chrome/browser/ui/cocoa/main_menu_builder.mm
++++ b/chrome/browser/ui/cocoa/main_menu_builder.mm
+@@ -123,6 +123,11 @@ NSMenuItem* BuildFileMenu(NSApplication* nsapp,
+               Item(IDS_NEW_TAB_MAC)
+                   .command_id(IDC_NEW_TAB)
+                   .remove_if(is_pwa),
++              // Tantalum: a group is the sidebar's folder; it folds and
++              // keeps its name and colour across restarts.
++              Item(IDS_NEW_TAB_GROUP)
++                  .command_id(IDC_CREATE_NEW_TAB_GROUP)
++                  .remove_if(is_pwa),
+               Item(IDS_NEW_WINDOW_MAC)
+                   .command_id(IDC_NEW_WINDOW),
+               Item(IDS_TANTALUM_NEW_LITTLE_WINDOW_MAC)

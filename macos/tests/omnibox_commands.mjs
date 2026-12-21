@@ -139,6 +139,7 @@ try {
     [">copy freeze", 34133, "Copy Freeze Report"],
     [">set up tant", 34134, "Set Up Tantalum"],
     [">tour of the", 34135, "Tour of the Window"],
+    [">new tab gro", 34101, "New Tab Group"],
     // File > New Container Tab: one command per container on the list,
     // in order, by its name.
     [">new office", 34110, "New Office Tab"],
