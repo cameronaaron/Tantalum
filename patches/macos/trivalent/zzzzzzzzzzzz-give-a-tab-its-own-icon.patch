@@ -1,0 +1,404 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+Adds Tab > Change Tab Icon, also in the command bar. It asks for an emoji
+and shows it on the tab instead of the site's icon; leaving it empty brings
+the site's icon back. Only the first character typed is kept, however many
+code points it takes, and it is saved with the session like a tab's name.
+---
+diff --git a/chrome/app/chrome_command_ids.h b/chrome/app/chrome_command_ids.h
+index edd4ba5f39..af6fd49268 100644
+--- a/chrome/app/chrome_command_ids.h
++++ b/chrome/app/chrome_command_ids.h
+@@ -119,6 +119,8 @@
+ #define IDC_TANTALUM_CAPTURE_FULL_PAGE 34128
+ // Tantalum: a window listing the menus' keyboard shortcuts (Help menu).
+ #define IDC_TANTALUM_KEYBOARD_SHORTCUTS 34129
++// Tantalum: gives the active tab an icon of its own (Tab menu).
++#define IDC_TANTALUM_CHANGE_TAB_ICON 34130
+ #define IDC_SEARCH                      34035
+ #define IDC_MINIMIZE_WINDOW             34046
+ #define IDC_MAXIMIZE_WINDOW             34047
+diff --git a/chrome/app/generated_resources.grd b/chrome/app/generated_resources.grd
+index 85ec250b9d..c705b2baee 100644
+--- a/chrome/app/generated_resources.grd
++++ b/chrome/app/generated_resources.grd
+@@ -15133,6 +15133,18 @@ Please help our engineers fix this problem. Tell us what happened right before y
+         <message name="IDS_TANTALUM_RENAME_TAB_FIELD" desc="Accessible name of the text field in the dialog that asks for a name for the current tab.">
+           Tab name
+         </message>
++        <message name="IDS_TANTALUM_CHANGE_TAB_ICON_MAC" desc="In Title Case: The Mac Tab menu item that asks for an icon, such as an emoji, shown on the current tab instead of the site's icon.">
++          Change Tab Icon...
++        </message>
++        <message name="IDS_TANTALUM_CHANGE_TAB_ICON_TITLE" desc="Title of the dialog that asks for an icon for the current tab.">
++          Change tab icon
++        </message>
++        <message name="IDS_TANTALUM_CHANGE_TAB_ICON_HINT" desc="Text in the dialog that asks for an icon for the current tab, explaining what to type.">
++          Type or paste an emoji. Leave it empty to show the site's icon again.
++        </message>
++        <message name="IDS_TANTALUM_CHANGE_TAB_ICON_FIELD" desc="Accessible name of the text field in the dialog that asks for an icon for the current tab.">
++          Tab icon
++        </message>
+         <message name="IDS_TANTALUM_RETURN_TO_PINNED_PAGE_MAC" desc="In Title Case: The Mac Tab menu item that sends a pinned tab back to the page it was pinned at.">
+           Go Back to Pinned Page
+         </message>
+diff --git a/chrome/browser/autocomplete/chrome_autocomplete_provider_client.cc b/chrome/browser/autocomplete/chrome_autocomplete_provider_client.cc
+index aff479b8af..0292f4625e 100644
+--- a/chrome/browser/autocomplete/chrome_autocomplete_provider_client.cc
++++ b/chrome/browser/autocomplete/chrome_autocomplete_provider_client.cc
+@@ -999,6 +999,7 @@ constexpr TantalumCommand kTantalumCommands[] = {
+     {IDC_TANTALUM_UNDO_CLEAR_TABS, IDS_TANTALUM_UNDO_CLEAR_TABS_MAC},
+     {IDC_TANTALUM_REOPEN_CLOSED_WINDOW, IDS_TANTALUM_REOPEN_CLOSED_WINDOW_MAC},
+     {IDC_TANTALUM_RENAME_TAB, IDS_TANTALUM_RENAME_TAB_MAC},
++    {IDC_TANTALUM_CHANGE_TAB_ICON, IDS_TANTALUM_CHANGE_TAB_ICON_MAC},
+     {IDC_TANTALUM_RETURN_TO_PINNED_PAGE,
+      IDS_TANTALUM_RETURN_TO_PINNED_PAGE_MAC},
+     {IDC_TANTALUM_DARKEN_SITE, IDS_TANTALUM_DARKEN_SITE_MAC},
+diff --git a/chrome/browser/ui/actions/chrome_action_id.h b/chrome/browser/ui/actions/chrome_action_id.h
+index 5dbb8a4351..8eb1f8e6aa 100644
+--- a/chrome/browser/ui/actions/chrome_action_id.h
++++ b/chrome/browser/ui/actions/chrome_action_id.h
+@@ -392,6 +392,7 @@
+   E(kActionTantalumCaptureVisiblePage, IDC_TANTALUM_CAPTURE_VISIBLE_PAGE) \
+   E(kActionTantalumCaptureFullPage, IDC_TANTALUM_CAPTURE_FULL_PAGE) \
+   E(kActionTantalumKeyboardShortcuts, IDC_TANTALUM_KEYBOARD_SHORTCUTS) \
++  E(kActionTantalumChangeTabIcon, IDC_TANTALUM_CHANGE_TAB_ICON) \
+   E(kActionTantalumCopyDiagnostics, IDC_TANTALUM_COPY_DIAGNOSTICS) \
+   E(kActionTantalumReportProblem, IDC_TANTALUM_REPORT_PROBLEM) \
+   E(kActionTantalumDarkenSite, IDC_TANTALUM_DARKEN_SITE) \
+diff --git a/chrome/browser/ui/browser_actions.cc b/chrome/browser/ui/browser_actions.cc
+index ecac2f2c89..4e64891058 100644
+--- a/chrome/browser/ui/browser_actions.cc
++++ b/chrome/browser/ui/browser_actions.cc
+@@ -473,6 +473,7 @@ void BrowserActions::InitializeTantalumActions() {
+            {kActionTantalumCaptureVisiblePage, IDC_TANTALUM_CAPTURE_VISIBLE_PAGE},
+            {kActionTantalumCaptureFullPage, IDC_TANTALUM_CAPTURE_FULL_PAGE},
+            {kActionTantalumKeyboardShortcuts, IDC_TANTALUM_KEYBOARD_SHORTCUTS},
++           {kActionTantalumChangeTabIcon, IDC_TANTALUM_CHANGE_TAB_ICON},
+            {kActionTantalumCopyDiagnostics, IDC_TANTALUM_COPY_DIAGNOSTICS},
+            {kActionTantalumReportProblem, IDC_TANTALUM_REPORT_PROBLEM},
+            {kActionTantalumDarkenSite, IDC_TANTALUM_DARKEN_SITE},
+diff --git a/chrome/browser/ui/browser_command_controller.cc b/chrome/browser/ui/browser_command_controller.cc
+index 864bd3459f..edecdca140 100644
+--- a/chrome/browser/ui/browser_command_controller.cc
++++ b/chrome/browser/ui/browser_command_controller.cc
+@@ -946,6 +946,9 @@ void BrowserCommandController::HandleCommandWithDisposition(
+     case IDC_TANTALUM_KEYBOARD_SHORTCUTS:
+       ShowKeyboardShortcuts();
+       break;
++    case IDC_TANTALUM_CHANGE_TAB_ICON:
++      ChangeTabIcon(browser_);
++      break;
+     case IDC_TANTALUM_COPY_DIAGNOSTICS:
+       CopyDiagnostics();
+       break;
+@@ -2250,7 +2253,7 @@ void BrowserCommandController::InitCommandState() {
+   for (int id : {IDC_TANTALUM_RENAME_TAB, IDC_TANTALUM_RETURN_TO_PINNED_PAGE,
+                  IDC_TANTALUM_NEW_SPLIT_BELOW, IDC_TANTALUM_MOVE_SPLIT_PAGE_UP,
+                  IDC_TANTALUM_MOVE_SPLIT_PAGE_DOWN, IDC_TANTALUM_CLOSE_ALL_TABS,
+-                 IDC_TANTALUM_UNDO_CLEAR_TABS}) {
++                 IDC_TANTALUM_UNDO_CLEAR_TABS, IDC_TANTALUM_CHANGE_TAB_ICON}) {
+     command_updater_->UpdateCommandEnabled(id, supports_tabs);
+   }
+   for (int id : {IDC_TANTALUM_NEXT_PROFILE, IDC_TANTALUM_PREVIOUS_PROFILE,
+diff --git a/chrome/browser/ui/browser_commands.cc b/chrome/browser/ui/browser_commands.cc
+index ee4d78ac3d..50093bd84c 100644
+--- a/chrome/browser/ui/browser_commands.cc
++++ b/chrome/browser/ui/browser_commands.cc
+@@ -2210,6 +2210,41 @@ void RenameTab(BrowserWindowInterface* browser) {
+           tab->GetWeakPtr()));
+ }
+ 
++void ChangeTabIcon(BrowserWindowInterface* browser) {
++  tabs::TabInterface* tab = browser->GetTabStripModel()->GetActiveTab();
++  if (!tab) {
++    return;
++  }
++  ShowTabIconPrompt(
++      browser, tantalum::tab_state::IconOf(*tab->GetContents()),
++      base::BindOnce(
++          [](base::WeakPtr<tabs::TabInterface> tab,
++             const std::u16string& icon) {
++            if (!tab || !tab->GetBrowserWindowInterface()) {
++              return;
++            }
++            content::WebContents* contents = tab->GetContents();
++            std::u16string trimmed;
++            base::TrimWhitespace(icon, base::TRIM_ALL, &trimmed);
++            tantalum::tab_state::SetIcon(*contents, trimmed);
++            Profile* profile =
++                Profile::FromBrowserContext(contents->GetBrowserContext());
++            if (SessionService* session =
++                    SessionServiceFactory::GetForProfileIfExisting(profile)) {
++              session->AddTabExtraData(
++                  sessions::SessionTabHelper::IdForWindowContainingTab(
++                      contents),
++                  sessions::SessionTabHelper::IdForTab(contents),
++                  tantalum::tab_state::kIconKey,
++                  base::UTF16ToUTF8(tantalum::tab_state::IconOf(*contents)));
++            }
++            TabStripModel* model =
++                tab->GetBrowserWindowInterface()->GetTabStripModel();
++            model->NotifyTabChanged(tab.get(), TabChangeType::kAll);
++          },
++          tab->GetWeakPtr()));
++}
++
+ void ReturnToPinnedPage(BrowserWindowInterface* browser) {
+   tabs::TabInterface* tab = browser->GetTabStripModel()->GetActiveTab();
+   if (!tab || !tab->IsPinned()) {
+diff --git a/chrome/browser/ui/browser_commands.h b/chrome/browser/ui/browser_commands.h
+index b6b9dc17bd..84c6db7195 100644
+--- a/chrome/browser/ui/browser_commands.h
++++ b/chrome/browser/ui/browser_commands.h
+@@ -275,6 +275,9 @@ void MoveSplitPage(BrowserWindowInterface* browser, bool up);
+ // Tantalum: asks for a name for the active tab, shown instead of its page's
+ // title; an empty name goes back to the title.
+ void RenameTab(BrowserWindowInterface* browser);
++// Tantalum: asks for an icon (an emoji) for the active tab, shown instead of
++// its site's; an empty one goes back to the site's.
++void ChangeTabIcon(BrowserWindowInterface* browser);
+ // Tantalum: loads the address the active pinned tab was pinned at.
+ void ReturnToPinnedPage(BrowserWindowInterface* browser);
+ // Tantalum: brings forward a window of the profile after (`forward`) or
+diff --git a/chrome/browser/ui/cocoa/main_menu_builder.mm b/chrome/browser/ui/cocoa/main_menu_builder.mm
+index 700e1f55f3..7e19da9a38 100644
+--- a/chrome/browser/ui/cocoa/main_menu_builder.mm
++++ b/chrome/browser/ui/cocoa/main_menu_builder.mm
+@@ -610,6 +610,8 @@ NSMenuItem* BuildTabMenu(NSApplication* nsapp,
+                   .command_id(IDC_TANTALUM_SLEEP_TABS),
+               Item(IDS_TANTALUM_RENAME_TAB_MAC)
+                   .command_id(IDC_TANTALUM_RENAME_TAB),
++              Item(IDS_TANTALUM_CHANGE_TAB_ICON_MAC)
++                  .command_id(IDC_TANTALUM_CHANGE_TAB_ICON),
+               Item(IDS_TANTALUM_RETURN_TO_PINNED_PAGE_MAC)
+                   .command_id(IDC_TANTALUM_RETURN_TO_PINNED_PAGE),
+               Item(IDS_TANTALUM_COPY_TAB_ADDRESSES_MAC)
+diff --git a/chrome/browser/ui/dialogs/browser_dialogs.h b/chrome/browser/ui/dialogs/browser_dialogs.h
+index 3abf6275cc..7443e9375d 100644
+--- a/chrome/browser/ui/dialogs/browser_dialogs.h
++++ b/chrome/browser/ui/dialogs/browser_dialogs.h
+@@ -159,6 +159,11 @@ void ShowWindowNamePrompt(BrowserWindowInterface* browser);
+ void ShowTabNamePrompt(BrowserWindowInterface* browser,
+                        const std::u16string& current,
+                        base::OnceCallback<void(const std::u16string&)> on_name);
++// Tantalum: asks for an icon (an emoji) for a tab, starting from `current`,
++// and runs `on_icon` with what was typed if the user presses OK.
++void ShowTabIconPrompt(BrowserWindowInterface* browser,
++                       const std::u16string& current,
++                       base::OnceCallback<void(const std::u16string&)> on_icon);
+ std::unique_ptr<ui::DialogModel> CreateWindowNamePromptDialogModelForTesting(
+     BrowserWindowInterface* browser);
+ 
+diff --git a/chrome/browser/ui/navigator/BUILD.gn b/chrome/browser/ui/navigator/BUILD.gn
+index 986a9f533a..2c0caf7491 100644
+--- a/chrome/browser/ui/navigator/BUILD.gn
++++ b/chrome/browser/ui/navigator/BUILD.gn
+@@ -91,6 +91,7 @@ source_set("impl") {
+     ]
+ 
+     deps += [
++      "//base:i18n",
+       "//chrome/app:generated_resources",
+       "//chrome/browser/ui:browser_ui_prefs",
+       "//components/user_prefs",
+diff --git a/chrome/browser/ui/navigator/tantalum_tab_state.cc b/chrome/browser/ui/navigator/tantalum_tab_state.cc
+index 5b1c24ee79..721e8f03f1 100644
+--- a/chrome/browser/ui/navigator/tantalum_tab_state.cc
++++ b/chrome/browser/ui/navigator/tantalum_tab_state.cc
+@@ -4,6 +4,7 @@
+ 
+ #include "chrome/browser/ui/navigator/tantalum_tab_state.h"
+ 
++#include "base/i18n/break_iterator.h"
+ #include "base/strings/utf_string_conversions.h"
+ #include "content/public/browser/web_contents.h"
+ #include "content/public/browser/web_contents_user_data.h"
+@@ -20,6 +21,7 @@ class TabState : public content::WebContentsUserData<TabState> {
+   ~TabState() override = default;
+ 
+   std::u16string name;
++  std::u16string icon;
+   GURL pinned_url;
+ 
+  private:
+@@ -55,6 +57,22 @@ void SetName(content::WebContents& contents, const std::u16string& name) {
+   GetOrCreate(contents).name = name.substr(0, kMaxNameLength);
+ }
+ 
++std::u16string IconOf(const content::WebContents& contents) {
++  const TabState* state = Get(contents);
++  return state ? state->icon : std::u16string();
++}
++
++void SetIcon(content::WebContents& contents, const std::u16string& icon) {
++  // One user-perceived character, however many code units it takes (an
++  // emoji with skin tone or joiners), capped so it can't grow without end.
++  std::u16string first;
++  base::i18n::BreakIterator iter(icon, base::i18n::BreakIterator::BREAK_CHARACTER);
++  if (iter.Init() && iter.Advance()) {
++    first = std::u16string(iter.GetString()).substr(0, 32);
++  }
++  GetOrCreate(contents).icon = first;
++}
++
+ GURL PinnedUrlOf(const content::WebContents& contents) {
+   const TabState* state = Get(contents);
+   return state ? state->pinned_url : GURL();
+@@ -86,6 +104,10 @@ void Restore(content::WebContents& contents,
+       it != extra_data.end() && !it->second.empty()) {
+     SetName(contents, base::UTF8ToUTF16(it->second));
+   }
++  if (auto it = extra_data.find(kIconKey);
++      it != extra_data.end() && !it->second.empty()) {
++    SetIcon(contents, base::UTF8ToUTF16(it->second));
++  }
+   if (auto it = extra_data.find(kPinnedUrlKey); it != extra_data.end()) {
+     const GURL url(it->second);
+     if (IsPinnable(url)) {
+@@ -101,6 +123,9 @@ std::map<std::string, std::string> ExtraData(
+     if (!state->name.empty()) {
+       out[kNameKey] = base::UTF16ToUTF8(state->name);
+     }
++    if (!state->icon.empty()) {
++      out[kIconKey] = base::UTF16ToUTF8(state->icon);
++    }
+     if (!state->pinned_url.is_empty()) {
+       out[kPinnedUrlKey] = state->pinned_url.spec();
+     }
+diff --git a/chrome/browser/ui/navigator/tantalum_tab_state.h b/chrome/browser/ui/navigator/tantalum_tab_state.h
+index 4511f71e6b..a1849ca375 100644
+--- a/chrome/browser/ui/navigator/tantalum_tab_state.h
++++ b/chrome/browser/ui/navigator/tantalum_tab_state.h
+@@ -20,12 +20,19 @@ namespace tantalum::tab_state {
+ // Session extra-data keys.
+ inline constexpr char kNameKey[] = "tantalum_tab_name";
+ inline constexpr char kPinnedUrlKey[] = "tantalum_pinned_url";
++inline constexpr char kIconKey[] = "tantalum_tab_icon";
+ 
+ // A name the user gave the tab, shown instead of the page's title; "" if
+ // none.
+ std::u16string NameOf(const content::WebContents& contents);
+ void SetName(content::WebContents& contents, const std::u16string& name);
+ 
++// An icon the user gave the tab, one character such as an emoji, shown
++// instead of the site's; "" if none. SetIcon keeps only the first
++// character of `icon`.
++std::u16string IconOf(const content::WebContents& contents);
++void SetIcon(content::WebContents& contents, const std::u16string& icon);
++
+ // The address a pinned tab goes back to; empty if none.
+ GURL PinnedUrlOf(const content::WebContents& contents);
+ 
+diff --git a/chrome/browser/ui/tab_ui_helper.cc b/chrome/browser/ui/tab_ui_helper.cc
+index e73029b715..440e0a5091 100644
+--- a/chrome/browser/ui/tab_ui_helper.cc
++++ b/chrome/browser/ui/tab_ui_helper.cc
+@@ -46,6 +46,10 @@
+ #include "content/public/common/url_constants.h"
+ #include "ui/base/l10n/l10n_util.h"
+ #include "ui/base/models/image_model.h"
++#include "ui/gfx/canvas.h"
++#include "ui/gfx/favicon_size.h"
++#include "ui/gfx/font_list.h"
++#include "ui/gfx/image/canvas_image_source.h"
+ #include "ui/gfx/image/image_skia.h"
+ #include "ui/resources/grit/ui_resources.h"
+ #include "url/gurl.h"
+@@ -217,7 +221,38 @@ bool TabUIHelper::IsMonochromeFavicon() {
+          !web_app_browser_controller->GetHomeTabIcon().isNull();
+ }
+ 
++namespace {
++
++// Tantalum: a tab's own icon, one character such as an emoji, drawn the
++// size of a favicon.
++class TantalumTabIcon : public gfx::CanvasImageSource {
++ public:
++  explicit TantalumTabIcon(std::u16string icon)
++      : gfx::CanvasImageSource(gfx::Size(gfx::kFaviconSize, gfx::kFaviconSize)),
++        icon_(std::move(icon)) {}
++
++  void Draw(gfx::Canvas* canvas) override {
++    const gfx::FontList base;
++    canvas->DrawStringRectWithFlags(
++        icon_, base.DeriveWithSizeDelta(14 - base.GetFontSize()),
++        SK_ColorBLACK, gfx::Rect(size()),
++        gfx::Canvas::TEXT_ALIGN_CENTER | gfx::Canvas::NO_ELLIPSIS |
++            gfx::Canvas::NO_SUBPIXEL_RENDERING);
++  }
++
++ private:
++  const std::u16string icon_;
++};
++
++}  // namespace
++
+ ui::ImageModel TabUIHelper::GetFavicon() {
++  if (std::u16string icon = tantalum::tab_state::IconOf(*web_contents());
++      !icon.empty()) {
++    return ui::ImageModel::FromImageSkia(
++        gfx::CanvasImageSource::MakeImageSkia<TantalumTabIcon>(
++            std::move(icon)));
++  }
+   if (pending_navigation_state_.has_value()) {
+     return pending_navigation_state_->favicon.IsEmpty()
+                ? GetDefaultFavicon()
+diff --git a/chrome/browser/ui/window_name_prompt/tantalum_tab_name_prompt.cc b/chrome/browser/ui/window_name_prompt/tantalum_tab_name_prompt.cc
+index c582bf02bc..711cd7cfcd 100644
+--- a/chrome/browser/ui/window_name_prompt/tantalum_tab_name_prompt.cc
++++ b/chrome/browser/ui/window_name_prompt/tantalum_tab_name_prompt.cc
+@@ -13,6 +13,7 @@ namespace chrome {
+ namespace {
+ 
+ DEFINE_LOCAL_ELEMENT_IDENTIFIER_VALUE(kTabNameFieldId);
++DEFINE_LOCAL_ELEMENT_IDENTIFIER_VALUE(kTabIconFieldId);
+ 
+ void RunWithName(base::OnceCallback<void(const std::u16string&)> on_name,
+                  ui::DialogModel* model) {
+@@ -20,6 +21,12 @@ void RunWithName(base::OnceCallback<void(const std::u16string&)> on_name,
+       model->GetTextfieldByUniqueId(kTabNameFieldId)->text());
+ }
+ 
++void RunWithIcon(base::OnceCallback<void(const std::u16string&)> on_icon,
++                 ui::DialogModel* model) {
++  std::move(on_icon).Run(
++      model->GetTextfieldByUniqueId(kTabIconFieldId)->text());
++}
++
+ }  // namespace
+ 
+ void ShowTabNamePrompt(
+@@ -42,4 +49,24 @@ void ShowTabNamePrompt(
+   ShowBrowserModal(browser, builder.Build());
+ }
+ 
++void ShowTabIconPrompt(
++    BrowserWindowInterface* browser,
++    const std::u16string& current,
++    base::OnceCallback<void(const std::u16string&)> on_icon) {
++  ui::DialogModel::Builder builder;
++  builder.SetInternalName("TantalumTabIconPrompt")
++      .SetTitle(l10n_util::GetStringUTF16(IDS_TANTALUM_CHANGE_TAB_ICON_TITLE))
++      .AddParagraph(ui::DialogModelLabel(
++          l10n_util::GetStringUTF16(IDS_TANTALUM_CHANGE_TAB_ICON_HINT)))
++      .AddOkButton(
++          base::BindOnce(&RunWithIcon, std::move(on_icon), builder.model()))
++      .AddCancelButton(base::DoNothing())
++      .AddTextfield(kTabIconFieldId, {}, current,
++                    ui::DialogModelTextfield::Params().SetAccessibleName(
++                        l10n_util::GetStringUTF16(
++                            IDS_TANTALUM_CHANGE_TAB_ICON_FIELD)))
++      .SetInitiallyFocusedField(kTabIconFieldId);
++  ShowBrowserModal(browser, builder.Build());
++}
++
+ }  // namespace chrome

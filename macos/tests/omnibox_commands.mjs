@@ -133,6 +133,7 @@ try {
     [">reopen closed window", 34127, "Reopen Closed Window"],
     [">copy whole", 34128, "Copy Whole Page as Image"],
     [">keyboard short", 34129, "Keyboard Shortcuts"],
+    [">change tab icon", 34130, "Change Tab Icon"],
     // File > New Container Tab: one command per container on the list,
     // in order, by its name.
     [">new office", 34110, "New Office Tab"],
