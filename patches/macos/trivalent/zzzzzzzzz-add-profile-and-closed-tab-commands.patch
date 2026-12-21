@@ -1,0 +1,414 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+Adds Next Profile and Previous Profile to the Window menu, Close All Tabs
+and Undo Clear Tabs to the Tab menu, and Reopen Closed Window to the File
+menu, all also in the command bar. The profile commands use the same order
+as the profile menu and the sidebar swipe, which now shares their code.
+Undo Clear Tabs reopens, where they were, the tabs the last Clear Unpinned
+Tabs or Close All Tabs closed in that profile, skipping any already
+reopened another way.
+---
+diff --git a/chrome/app/chrome_command_ids.h b/chrome/app/chrome_command_ids.h
+index 8ec5e7f9f9..42941c0b7b 100644
+--- a/chrome/app/chrome_command_ids.h
++++ b/chrome/app/chrome_command_ids.h
+@@ -108,6 +108,13 @@
+ #define IDC_TANTALUM_NEW_SPLIT_BELOW 34120
+ #define IDC_TANTALUM_MOVE_SPLIT_PAGE_UP 34121
+ #define IDC_TANTALUM_MOVE_SPLIT_PAGE_DOWN 34122
++// Tantalum: the next or previous profile's window (Window menu), closing
++// every tab, and bringing back cleared tabs or a closed window.
++#define IDC_TANTALUM_NEXT_PROFILE 34123
++#define IDC_TANTALUM_PREVIOUS_PROFILE 34124
++#define IDC_TANTALUM_CLOSE_ALL_TABS 34125
++#define IDC_TANTALUM_UNDO_CLEAR_TABS 34126
++#define IDC_TANTALUM_REOPEN_CLOSED_WINDOW 34127
+ #define IDC_SEARCH                      34035
+ #define IDC_MINIMIZE_WINDOW             34046
+ #define IDC_MAXIMIZE_WINDOW             34047
+diff --git a/chrome/app/generated_resources.grd b/chrome/app/generated_resources.grd
+index da830e70a9..7439cedce2 100644
+--- a/chrome/app/generated_resources.grd
++++ b/chrome/app/generated_resources.grd
+@@ -15106,6 +15106,21 @@ Please help our engineers fix this problem. Tell us what happened right before y
+         <message name="IDS_TANTALUM_MOVE_SPLIT_PAGE_DOWN_MAC" desc="In Title Case: The Mac Tab menu item that moves the current page to the bottom of a split view whose pages are one above the other.">
+           Move Page Down in Split
+         </message>
++        <message name="IDS_TANTALUM_NEXT_PROFILE_MAC" desc="In Title Case: The Mac Window menu item that brings forward a window of the next profile in the profile menu's order.">
++          Next Profile
++        </message>
++        <message name="IDS_TANTALUM_PREVIOUS_PROFILE_MAC" desc="In Title Case: The Mac Window menu item that brings forward a window of the previous profile in the profile menu's order.">
++          Previous Profile
++        </message>
++        <message name="IDS_TANTALUM_CLOSE_ALL_TABS_MAC" desc="In Title Case: The Mac Tab menu item that closes every tab in the window, pinned ones too, leaving a new tab.">
++          Close All Tabs
++        </message>
++        <message name="IDS_TANTALUM_UNDO_CLEAR_TABS_MAC" desc="In Title Case: The Mac Tab menu item that reopens the tabs closed by the last Clear Unpinned Tabs or Close All Tabs.">
++          Undo Clear Tabs
++        </message>
++        <message name="IDS_TANTALUM_REOPEN_CLOSED_WINDOW_MAC" desc="In Title Case: The Mac File menu item that reopens the window closed most recently.">
++          Reopen Closed Window
++        </message>
+         <message name="IDS_TANTALUM_RENAME_TAB_MAC" desc="In Title Case: The Mac Tab menu item that asks for a name for the current tab, shown instead of the page's title.">
+           Rename Tab...
+         </message>
+diff --git a/chrome/browser/autocomplete/chrome_autocomplete_provider_client.cc b/chrome/browser/autocomplete/chrome_autocomplete_provider_client.cc
+index 8b9e72f257..d6f1707254 100644
+--- a/chrome/browser/autocomplete/chrome_autocomplete_provider_client.cc
++++ b/chrome/browser/autocomplete/chrome_autocomplete_provider_client.cc
+@@ -993,6 +993,11 @@ constexpr TantalumCommand kTantalumCommands[] = {
+     {IDC_TANTALUM_NEW_SPLIT_BELOW, IDS_TANTALUM_NEW_SPLIT_BELOW_MAC},
+     {IDC_TANTALUM_MOVE_SPLIT_PAGE_UP, IDS_TANTALUM_MOVE_SPLIT_PAGE_UP_MAC},
+     {IDC_TANTALUM_MOVE_SPLIT_PAGE_DOWN, IDS_TANTALUM_MOVE_SPLIT_PAGE_DOWN_MAC},
++    {IDC_TANTALUM_NEXT_PROFILE, IDS_TANTALUM_NEXT_PROFILE_MAC},
++    {IDC_TANTALUM_PREVIOUS_PROFILE, IDS_TANTALUM_PREVIOUS_PROFILE_MAC},
++    {IDC_TANTALUM_CLOSE_ALL_TABS, IDS_TANTALUM_CLOSE_ALL_TABS_MAC},
++    {IDC_TANTALUM_UNDO_CLEAR_TABS, IDS_TANTALUM_UNDO_CLEAR_TABS_MAC},
++    {IDC_TANTALUM_REOPEN_CLOSED_WINDOW, IDS_TANTALUM_REOPEN_CLOSED_WINDOW_MAC},
+     {IDC_TANTALUM_RENAME_TAB, IDS_TANTALUM_RENAME_TAB_MAC},
+     {IDC_TANTALUM_RETURN_TO_PINNED_PAGE,
+      IDS_TANTALUM_RETURN_TO_PINNED_PAGE_MAC},
+diff --git a/chrome/browser/ui/actions/chrome_action_id.h b/chrome/browser/ui/actions/chrome_action_id.h
+index e3f452db30..243eb3e6c9 100644
+--- a/chrome/browser/ui/actions/chrome_action_id.h
++++ b/chrome/browser/ui/actions/chrome_action_id.h
+@@ -398,6 +398,11 @@
+   E(kActionTantalumNewSplitBelow, IDC_TANTALUM_NEW_SPLIT_BELOW) \
+   E(kActionTantalumMoveSplitPageUp, IDC_TANTALUM_MOVE_SPLIT_PAGE_UP) \
+   E(kActionTantalumMoveSplitPageDown, IDC_TANTALUM_MOVE_SPLIT_PAGE_DOWN) \
++  E(kActionTantalumNextProfile, IDC_TANTALUM_NEXT_PROFILE) \
++  E(kActionTantalumPreviousProfile, IDC_TANTALUM_PREVIOUS_PROFILE) \
++  E(kActionTantalumCloseAllTabs, IDC_TANTALUM_CLOSE_ALL_TABS) \
++  E(kActionTantalumUndoClearTabs, IDC_TANTALUM_UNDO_CLEAR_TABS) \
++  E(kActionTantalumReopenClosedWindow, IDC_TANTALUM_REOPEN_CLOSED_WINDOW) \
+   E(kActionTantalumNewContainerTab1, IDC_TANTALUM_NEW_CONTAINER_TAB_1) \
+   E(kActionTantalumNewContainerTab2, IDC_TANTALUM_NEW_CONTAINER_TAB_2) \
+   E(kActionTantalumNewContainerTab3, IDC_TANTALUM_NEW_CONTAINER_TAB_3) \
+diff --git a/chrome/browser/ui/browser_actions.cc b/chrome/browser/ui/browser_actions.cc
+index e6fdafe5da..4ccdf93586 100644
+--- a/chrome/browser/ui/browser_actions.cc
++++ b/chrome/browser/ui/browser_actions.cc
+@@ -481,6 +481,12 @@ void BrowserActions::InitializeTantalumActions() {
+            {kActionTantalumMoveSplitPageUp, IDC_TANTALUM_MOVE_SPLIT_PAGE_UP},
+            {kActionTantalumMoveSplitPageDown,
+             IDC_TANTALUM_MOVE_SPLIT_PAGE_DOWN},
++           {kActionTantalumNextProfile, IDC_TANTALUM_NEXT_PROFILE},
++           {kActionTantalumPreviousProfile, IDC_TANTALUM_PREVIOUS_PROFILE},
++           {kActionTantalumCloseAllTabs, IDC_TANTALUM_CLOSE_ALL_TABS},
++           {kActionTantalumUndoClearTabs, IDC_TANTALUM_UNDO_CLEAR_TABS},
++           {kActionTantalumReopenClosedWindow,
++            IDC_TANTALUM_REOPEN_CLOSED_WINDOW},
+            {kActionTantalumNewContainerTab1, IDC_TANTALUM_NEW_CONTAINER_TAB_1},
+            {kActionTantalumNewContainerTab2, IDC_TANTALUM_NEW_CONTAINER_TAB_2},
+            {kActionTantalumNewContainerTab3, IDC_TANTALUM_NEW_CONTAINER_TAB_3},
+diff --git a/chrome/browser/ui/browser_command_controller.cc b/chrome/browser/ui/browser_command_controller.cc
+index 238ad881f3..d8ee638f37 100644
+--- a/chrome/browser/ui/browser_command_controller.cc
++++ b/chrome/browser/ui/browser_command_controller.cc
+@@ -961,6 +961,21 @@ void BrowserCommandController::HandleCommandWithDisposition(
+     case IDC_TANTALUM_MOVE_SPLIT_PAGE_DOWN:
+       MoveSplitPage(browser_, /*up=*/false);
+       break;
++    case IDC_TANTALUM_NEXT_PROFILE:
++      SwitchToAdjacentProfile(profile(), /*forward=*/true);
++      break;
++    case IDC_TANTALUM_PREVIOUS_PROFILE:
++      SwitchToAdjacentProfile(profile(), /*forward=*/false);
++      break;
++    case IDC_TANTALUM_CLOSE_ALL_TABS:
++      CloseAllTabs(browser_);
++      break;
++    case IDC_TANTALUM_UNDO_CLEAR_TABS:
++      UndoClearTabs(browser_);
++      break;
++    case IDC_TANTALUM_REOPEN_CLOSED_WINDOW:
++      ReopenClosedWindow(browser_);
++      break;
+     case IDC_TANTALUM_NEW_CONTAINER_TAB_1:
+     case IDC_TANTALUM_NEW_CONTAINER_TAB_2:
+     case IDC_TANTALUM_NEW_CONTAINER_TAB_3:
+@@ -2226,9 +2241,14 @@ void BrowserCommandController::InitCommandState() {
+       base::FeatureList::IsEnabled(kTantalumAdaptiveDarkMode));
+   for (int id : {IDC_TANTALUM_RENAME_TAB, IDC_TANTALUM_RETURN_TO_PINNED_PAGE,
+                  IDC_TANTALUM_NEW_SPLIT_BELOW, IDC_TANTALUM_MOVE_SPLIT_PAGE_UP,
+-                 IDC_TANTALUM_MOVE_SPLIT_PAGE_DOWN}) {
++                 IDC_TANTALUM_MOVE_SPLIT_PAGE_DOWN, IDC_TANTALUM_CLOSE_ALL_TABS,
++                 IDC_TANTALUM_UNDO_CLEAR_TABS}) {
+     command_updater_->UpdateCommandEnabled(id, supports_tabs);
+   }
++  for (int id : {IDC_TANTALUM_NEXT_PROFILE, IDC_TANTALUM_PREVIOUS_PROFILE,
++                 IDC_TANTALUM_REOPEN_CLOSED_WINDOW}) {
++    command_updater_->UpdateCommandEnabled(id, !profile()->IsOffTheRecord());
++  }
+   for (int id = IDC_TANTALUM_NEW_CONTAINER_TAB_1;
+        id <= IDC_TANTALUM_NEW_CONTAINER_TAB_8; ++id) {
+     command_updater_->UpdateCommandEnabled(id, supports_tabs);
+diff --git a/chrome/browser/ui/browser_commands.cc b/chrome/browser/ui/browser_commands.cc
+index c4569aee03..461658c465 100644
+--- a/chrome/browser/ui/browser_commands.cc
++++ b/chrome/browser/ui/browser_commands.cc
+@@ -55,6 +55,9 @@
+ #include "chrome/browser/media/router/media_router_feature.h"
+ #include "chrome/browser/prefs/incognito_mode_prefs.h"
+ #include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/profiles/profile_attributes_entry.h"
++#include "chrome/browser/profiles/profile_attributes_storage.h"
++#include "chrome/browser/profiles/profile_manager.h"
+ #include "chrome/browser/profiles/profile_window.h"
+ #include "chrome/browser/reading_list/reading_list_model_factory.h"
+ #include "chrome/browser/resource_coordinator/tab_lifecycle_unit_external.h"
+@@ -199,6 +202,7 @@
+ #include "components/sessions/content/session_tab_helper.h"
+ #include "components/sessions/core/live_tab_context.h"
+ #include "components/sessions/core/tab_restore_service.h"
++#include "components/sessions/core/tab_restore_types.h"
+ #include "components/split_tabs/split_tab_visual_data.h"
+ #include "components/tab_groups/tab_group_id.h"
+ #include "components/tab_groups/tab_group_visual_data.h"
+@@ -1916,6 +1920,33 @@ std::vector<tantalum::tidy::Tab> TantalumDescribeTabs(TabStripModel* model,
+   return tabs;
+ }
+ 
++// The profile and Recently Closed entries of the tabs the last Clear
++// Unpinned Tabs or Close All Tabs closed, for Undo Clear Tabs.
++std::pair<base::FilePath, std::vector<SessionID>>& TantalumClearedTabs() {
++  static base::NoDestructor<std::pair<base::FilePath, std::vector<SessionID>>>
++      cleared;
++  return *cleared;
++}
++
++// Remembers the newest `count` Recently Closed entries of `profile`, which
++// are the tabs just closed, as long as each is a single tab.
++void TantalumRememberClearedTabs(Profile* profile, size_t count) {
++  auto& [path, ids] = TantalumClearedTabs();
++  path = profile->GetPath();
++  ids.clear();
++  sessions::TabRestoreService* service =
++      TabRestoreServiceFactory::GetForProfile(profile);
++  if (!service) {
++    return;
++  }
++  for (const auto& entry : service->entries()) {
++    if (ids.size() == count || entry->type != sessions::tab_restore::TAB) {
++      break;
++    }
++    ids.push_back(entry->id);
++  }
++}
++
+ // The tabs at `indices`, so they can be found again after the strip changes.
+ std::vector<content::WebContents*> TantalumTabsAt(
+     TabStripModel* model,
+@@ -1959,6 +1990,7 @@ void ClearUnpinnedTabs(BrowserWindowInterface* browser) {
+     NewTab(browser, NewTabTypes::kNewTabCommand);
+   }
+   TantalumCloseTabs(model, tabs);
++  TantalumRememberClearedTabs(browser->GetProfile(), tabs.size());
+ }
+ 
+ void CloseDuplicateTabs(BrowserWindowInterface* browser) {
+@@ -2191,6 +2223,83 @@ void ReturnToPinnedPage(BrowserWindowInterface* browser) {
+                                     std::string());
+ }
+ 
++void SwitchToAdjacentProfile(Profile* profile, bool forward) {
++  ProfileManager* const manager = g_browser_process->profile_manager();
++  if (!manager || !profile) {
++    return;
++  }
++  // The same order as the profile menu.
++  std::vector<ProfileAttributesEntry*> entries =
++      manager->GetProfileAttributesStorage()
++          .GetAllProfilesAttributesSortedByLocalProfileNameWithCheck();
++  std::erase_if(entries, [](const ProfileAttributesEntry* entry) {
++    return entry->IsOmitted();
++  });
++  const base::FilePath current = profile->GetOriginalProfile()->GetPath();
++  const auto it = std::ranges::find_if(
++      entries, [&current](const ProfileAttributesEntry* entry) {
++        return entry->GetPath() == current;
++      });
++  if (entries.size() < 2 || it == entries.end()) {
++    return;
++  }
++  const size_t n = entries.size();
++  const size_t i = static_cast<size_t>(it - entries.begin());
++  const size_t next = forward ? (i + 1) % n : (i + n - 1) % n;
++  // Brings the profile's last window forward, or opens one.
++  profiles::SwitchToProfile(entries[next]->GetPath(), /*always_create=*/false);
++}
++
++void CloseAllTabs(BrowserWindowInterface* browser) {
++  TabStripModel* model = browser->GetTabStripModel();
++  std::vector<content::WebContents*> tabs;
++  for (int i = 0; i < model->count(); ++i) {
++    tabs.push_back(model->GetWebContentsAt(i));
++  }
++  if (tabs.empty()) {
++    return;
++  }
++  // Leave a New Tab page rather than closing the window.
++  NewTab(browser, NewTabTypes::kNewTabCommand);
++  TantalumCloseTabs(model, tabs);
++  TantalumRememberClearedTabs(browser->GetProfile(), tabs.size());
++}
++
++void UndoClearTabs(BrowserWindowInterface* browser) {
++  auto& [path, ids] = TantalumClearedTabs();
++  Profile* profile = browser->GetProfile();
++  sessions::TabRestoreService* service =
++      TabRestoreServiceFactory::GetForProfile(profile);
++  if (!service || path != profile->GetPath()) {
++    return;
++  }
++  // Oldest first, each at the place it was closed from. An entry already
++  // reopened some other way is skipped.
++  const std::vector<SessionID> reopen(ids.rbegin(), ids.rend());
++  ids.clear();
++  for (SessionID id : reopen) {
++    service->RestoreEntryById(BrowserLiveTabContext::From(browser), id,
++                              ui::mojom::WindowOpenDisposition::kUnknown);
++  }
++}
++
++void ReopenClosedWindow(BrowserWindowInterface* browser) {
++  sessions::TabRestoreService* service =
++      TabRestoreServiceFactory::GetForProfile(browser->GetProfile());
++  if (!service) {
++    return;
++  }
++  for (const auto& entry : service->entries()) {
++    if (entry->type == sessions::tab_restore::WINDOW) {
++      const SessionID id = entry->id;
++      service->RestoreEntryById(
++          BrowserLiveTabContext::From(browser), id,
++          ui::mojom::WindowOpenDisposition::kNewForegroundTab);
++      return;
++    }
++  }
++}
++
+ void CaptureVisiblePage(BrowserWindowInterface* browser) {
+   content::WebContents* contents =
+       browser->GetTabStripModel()->GetActiveWebContents();
+diff --git a/chrome/browser/ui/browser_commands.h b/chrome/browser/ui/browser_commands.h
+index 4773309b22..f0eb1bb6d5 100644
+--- a/chrome/browser/ui/browser_commands.h
++++ b/chrome/browser/ui/browser_commands.h
+@@ -273,6 +273,17 @@ void MoveSplitPage(BrowserWindowInterface* browser, bool up);
+ void RenameTab(BrowserWindowInterface* browser);
+ // Tantalum: loads the address the active pinned tab was pinned at.
+ void ReturnToPinnedPage(BrowserWindowInterface* browser);
++// Tantalum: brings forward a window of the profile after (`forward`) or
++// before `profile` in the profile menu's order, opening one if needed.
++void SwitchToAdjacentProfile(Profile* profile, bool forward);
++// Tantalum: closes every tab in the window, pinned ones too, leaving a new
++// tab. Undo Clear Tabs brings them back.
++void CloseAllTabs(BrowserWindowInterface* browser);
++// Tantalum: reopens the tabs the last Clear Unpinned Tabs or Close All Tabs
++// closed in this profile, where they were.
++void UndoClearTabs(BrowserWindowInterface* browser);
++// Tantalum: reopens the most recently closed window.
++void ReopenClosedWindow(BrowserWindowInterface* browser);
+ // Tantalum: opens a new tab page in the built-in container `container`.
+ void NewContainerTab(BrowserWindowInterface* browser,
+                      std::string_view container);
+diff --git a/chrome/browser/ui/cocoa/main_menu_builder.mm b/chrome/browser/ui/cocoa/main_menu_builder.mm
+index ab3b0e9f89..d2a78e9b49 100644
+--- a/chrome/browser/ui/cocoa/main_menu_builder.mm
++++ b/chrome/browser/ui/cocoa/main_menu_builder.mm
+@@ -159,6 +159,9 @@ NSMenuItem* BuildFileMenu(NSApplication* nsapp,
+               Item(IDS_REOPEN_CLOSED_TABS_MAC)
+                   .command_id(IDC_RESTORE_TAB)
+                   .remove_if(is_pwa),
++              Item(IDS_TANTALUM_REOPEN_CLOSED_WINDOW_MAC)
++                  .command_id(IDC_TANTALUM_REOPEN_CLOSED_WINDOW)
++                  .remove_if(is_pwa),
+               Item(IDS_OPEN_FILE_MAC)
+                   .command_id(IDC_OPEN_FILE)
+                   .remove_if(is_pwa),
+@@ -527,6 +530,12 @@ NSMenuItem* BuildWindowMenu(NSApplication* nsapp,
+                   .remove_if(is_pwa),
+               Item(IDS_TANTALUM_KEEP_WINDOW_ON_TOP_MAC)
+                   .command_id(IDC_TANTALUM_KEEP_WINDOW_ON_TOP),
++              Item(IDS_TANTALUM_NEXT_PROFILE_MAC)
++                  .command_id(IDC_TANTALUM_NEXT_PROFILE)
++                  .remove_if(is_pwa),
++              Item(IDS_TANTALUM_PREVIOUS_PROFILE_MAC)
++                  .command_id(IDC_TANTALUM_PREVIOUS_PROFILE)
++                  .remove_if(is_pwa),
+               Item().is_separator()
+                   .remove_if(is_pwa),
+               Item(IDS_SHOW_DOWNLOADS_MAC)
+@@ -581,6 +590,10 @@ NSMenuItem* BuildTabMenu(NSApplication* nsapp,
+                   .command_id(IDC_TANTALUM_TIDY_TABS),
+               Item(IDS_TANTALUM_CLEAR_UNPINNED_TABS_MAC)
+                   .command_id(IDC_TANTALUM_CLEAR_UNPINNED_TABS),
++              Item(IDS_TANTALUM_CLOSE_ALL_TABS_MAC)
++                  .command_id(IDC_TANTALUM_CLOSE_ALL_TABS),
++              Item(IDS_TANTALUM_UNDO_CLEAR_TABS_MAC)
++                  .command_id(IDC_TANTALUM_UNDO_CLEAR_TABS),
+               Item(IDS_TANTALUM_CLOSE_DUPLICATE_TABS_MAC)
+                   .command_id(IDC_TANTALUM_CLOSE_DUPLICATE_TABS),
+               Item(IDS_TANTALUM_SORT_TABS_BY_SITE_MAC)
+diff --git a/chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_focus_swipe_controller.cc b/chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_focus_swipe_controller.cc
+index c058734fdc..36c9f6c1f1 100644
+--- a/chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_focus_swipe_controller.cc
++++ b/chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_focus_swipe_controller.cc
+@@ -9,14 +9,12 @@
+ #include <vector>
+ 
+ #include "base/feature_list.h"
+-#include "base/files/file_path.h"
+ #include "base/i18n/rtl.h"
+ #include "chrome/browser/browser_process.h"
+ #include "chrome/browser/profiles/profile.h"
+-#include "chrome/browser/profiles/profile_attributes_entry.h"
+ #include "chrome/browser/profiles/profile_attributes_storage.h"
+ #include "chrome/browser/profiles/profile_manager.h"
+-#include "chrome/browser/profiles/profile_window.h"
++#include "chrome/browser/ui/browser_commands.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #include "chrome/browser/ui/tabs/tab_strip_model.h"
+ #include "chrome/browser/ui/ui_features.h"
+@@ -220,29 +218,6 @@ bool VerticalTabStripFocusSwipeController::CanSwitchProfiles() const {
+ }
+ 
+ void VerticalTabStripFocusSwipeController::SwitchProfile(bool forward) {
+-  ProfileManager* const manager = g_browser_process->profile_manager();
+-  Profile* const profile = region_view_->tab_strip_model()->profile();
+-  if (!manager || !profile) {
+-    return;
+-  }
+-  // The same order as the profile menu.
+-  std::vector<ProfileAttributesEntry*> entries =
+-      manager->GetProfileAttributesStorage()
+-          .GetAllProfilesAttributesSortedByLocalProfileNameWithCheck();
+-  std::erase_if(entries, [](const ProfileAttributesEntry* entry) {
+-    return entry->IsOmitted();
+-  });
+-  const base::FilePath current = profile->GetOriginalProfile()->GetPath();
+-  const auto it = std::ranges::find_if(
+-      entries, [&current](const ProfileAttributesEntry* entry) {
+-        return entry->GetPath() == current;
+-      });
+-  if (entries.size() < 2 || it == entries.end()) {
+-    return;
+-  }
+-  const size_t n = entries.size();
+-  const size_t i = static_cast<size_t>(it - entries.begin());
+-  const size_t next = forward ? (i + 1) % n : (i + n - 1) % n;
+-  // Brings the profile's last window forward, or opens one.
+-  profiles::SwitchToProfile(entries[next]->GetPath(), /*always_create=*/false);
++  chrome::SwitchToAdjacentProfile(region_view_->tab_strip_model()->profile(),
++                                  forward);
+ }

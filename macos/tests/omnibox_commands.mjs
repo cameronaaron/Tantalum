@@ -124,6 +124,13 @@ try {
     [">capture area", 35031, "Capture Area"],
     [">copy diag", 34096, "Copy Diagnostics"],
     [">report a", 34097, "Report a Problem"],
+    [">rename tab", 34118, "Rename Tab"],
+    [">split below", 34120, "Add Tab to New Split Below"],
+    [">darken this", 34098, "Darken This Site"],
+    [">next profile", 34123, "Next Profile"],
+    [">close all", 34125, "Close All Tabs"],
+    [">undo clear", 34126, "Undo Clear Tabs"],
+    [">reopen closed window", 34127, "Reopen Closed Window"],
     // File > New Container Tab: one command per container on the list,
     // in order, by its name.
     [">new office", 34110, "New Office Tab"],
