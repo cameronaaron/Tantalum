@@ -1,0 +1,405 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+Adds Help > Keyboard Shortcuts, also in the command bar. It opens a panel
+listing every menu item that has a shortcut, menu by menu, read from the
+menu bar each time it opens, so it always matches the real shortcuts.
+---
+diff --git a/chrome/app/chrome_command_ids.h b/chrome/app/chrome_command_ids.h
+index c9d0b50aab..edd4ba5f39 100644
+--- a/chrome/app/chrome_command_ids.h
++++ b/chrome/app/chrome_command_ids.h
+@@ -117,6 +117,8 @@
+ #define IDC_TANTALUM_REOPEN_CLOSED_WINDOW 34127
+ // Tantalum: copies a picture of the whole page (File menu).
+ #define IDC_TANTALUM_CAPTURE_FULL_PAGE 34128
++// Tantalum: a window listing the menus' keyboard shortcuts (Help menu).
++#define IDC_TANTALUM_KEYBOARD_SHORTCUTS 34129
+ #define IDC_SEARCH                      34035
+ #define IDC_MINIMIZE_WINDOW             34046
+ #define IDC_MAXIMIZE_WINDOW             34047
+diff --git a/chrome/app/generated_resources.grd b/chrome/app/generated_resources.grd
+index d5392a4bb5..85ec250b9d 100644
+--- a/chrome/app/generated_resources.grd
++++ b/chrome/app/generated_resources.grd
+@@ -15145,6 +15145,9 @@ Please help our engineers fix this problem. Tell us what happened right before y
+         <message name="IDS_TANTALUM_CAPTURE_FULL_PAGE_MAC" desc="In Title Case: The Mac File menu item that copies the whole page, including what is scrolled out of view, to the clipboard as an image.">
+           Copy Whole Page as Image
+         </message>
++        <message name="IDS_TANTALUM_KEYBOARD_SHORTCUTS_MAC" desc="In Title Case: The Mac Help menu item, and the title of the window it opens, listing every menu item's keyboard shortcut.">
++          Keyboard Shortcuts
++        </message>
+         <message name="IDS_TANTALUM_COPY_DIAGNOSTICS_MAC" desc="In Title Case: The Mac Help menu item that copies the browser's version and the system's version to the clipboard, for a bug report.">
+           Copy Diagnostics
+         </message>
+diff --git a/chrome/browser/autocomplete/chrome_autocomplete_provider_client.cc b/chrome/browser/autocomplete/chrome_autocomplete_provider_client.cc
+index 3c15fa85f8..aff479b8af 100644
+--- a/chrome/browser/autocomplete/chrome_autocomplete_provider_client.cc
++++ b/chrome/browser/autocomplete/chrome_autocomplete_provider_client.cc
+@@ -1005,6 +1005,7 @@ constexpr TantalumCommand kTantalumCommands[] = {
+     {IDC_SHARING_HUB_SCREENSHOT, IDS_TANTALUM_CAPTURE_AREA_MAC},
+     {IDC_TANTALUM_CAPTURE_VISIBLE_PAGE, IDS_TANTALUM_CAPTURE_VISIBLE_PAGE_MAC},
+     {IDC_TANTALUM_CAPTURE_FULL_PAGE, IDS_TANTALUM_CAPTURE_FULL_PAGE_MAC},
++    {IDC_TANTALUM_KEYBOARD_SHORTCUTS, IDS_TANTALUM_KEYBOARD_SHORTCUTS_MAC},
+     {IDC_TANTALUM_COPY_DIAGNOSTICS, IDS_TANTALUM_COPY_DIAGNOSTICS_MAC},
+     {IDC_TANTALUM_REPORT_PROBLEM, IDS_TANTALUM_REPORT_PROBLEM_MAC},
+     {IDC_TANTALUM_COPY_TAB_ADDRESSES, IDS_TANTALUM_COPY_TAB_ADDRESSES_MAC},
+diff --git a/chrome/browser/ui/BUILD.gn b/chrome/browser/ui/BUILD.gn
+index 9f4b4c026d..43cb7c9c5e 100644
+--- a/chrome/browser/ui/BUILD.gn
++++ b/chrome/browser/ui/BUILD.gn
+@@ -833,9 +833,14 @@ if (!is_android) {
+       "browser_commands.cc",
+       "tantalum_full_page_capture.cc",
+       "tantalum_full_page_capture.h",
++      "tantalum_keyboard_shortcuts.h",
+       "tantalum_recent_tabs.h",
+       "tantalum_tab_tidy.h",
+     ]
++    if (is_mac) {
++      sources += [ "tantalum_keyboard_shortcuts_mac.mm" ]
++      frameworks = [ "AppKit.framework" ]
++    }
+     public_deps = [ ":browser_commands" ]
+     deps = [
+       ":accelerator_utils_headers",
+diff --git a/chrome/browser/ui/actions/chrome_action_id.h b/chrome/browser/ui/actions/chrome_action_id.h
+index 150a7f4f91..5dbb8a4351 100644
+--- a/chrome/browser/ui/actions/chrome_action_id.h
++++ b/chrome/browser/ui/actions/chrome_action_id.h
+@@ -391,6 +391,7 @@
+   E(kActionTantalumSwapSplitPanes, IDC_TANTALUM_SWAP_SPLIT_PANES) \
+   E(kActionTantalumCaptureVisiblePage, IDC_TANTALUM_CAPTURE_VISIBLE_PAGE) \
+   E(kActionTantalumCaptureFullPage, IDC_TANTALUM_CAPTURE_FULL_PAGE) \
++  E(kActionTantalumKeyboardShortcuts, IDC_TANTALUM_KEYBOARD_SHORTCUTS) \
+   E(kActionTantalumCopyDiagnostics, IDC_TANTALUM_COPY_DIAGNOSTICS) \
+   E(kActionTantalumReportProblem, IDC_TANTALUM_REPORT_PROBLEM) \
+   E(kActionTantalumDarkenSite, IDC_TANTALUM_DARKEN_SITE) \
+diff --git a/chrome/browser/ui/browser_actions.cc b/chrome/browser/ui/browser_actions.cc
+index a405b3254f..ecac2f2c89 100644
+--- a/chrome/browser/ui/browser_actions.cc
++++ b/chrome/browser/ui/browser_actions.cc
+@@ -472,6 +472,7 @@ void BrowserActions::InitializeTantalumActions() {
+            {kActionTantalumSwapSplitPanes, IDC_TANTALUM_SWAP_SPLIT_PANES},
+            {kActionTantalumCaptureVisiblePage, IDC_TANTALUM_CAPTURE_VISIBLE_PAGE},
+            {kActionTantalumCaptureFullPage, IDC_TANTALUM_CAPTURE_FULL_PAGE},
++           {kActionTantalumKeyboardShortcuts, IDC_TANTALUM_KEYBOARD_SHORTCUTS},
+            {kActionTantalumCopyDiagnostics, IDC_TANTALUM_COPY_DIAGNOSTICS},
+            {kActionTantalumReportProblem, IDC_TANTALUM_REPORT_PROBLEM},
+            {kActionTantalumDarkenSite, IDC_TANTALUM_DARKEN_SITE},
+diff --git a/chrome/browser/ui/browser_command_controller.cc b/chrome/browser/ui/browser_command_controller.cc
+index a0dce38653..864bd3459f 100644
+--- a/chrome/browser/ui/browser_command_controller.cc
++++ b/chrome/browser/ui/browser_command_controller.cc
+@@ -943,6 +943,9 @@ void BrowserCommandController::HandleCommandWithDisposition(
+     case IDC_TANTALUM_CAPTURE_FULL_PAGE:
+       CaptureFullPage(browser_);
+       break;
++    case IDC_TANTALUM_KEYBOARD_SHORTCUTS:
++      ShowKeyboardShortcuts();
++      break;
+     case IDC_TANTALUM_COPY_DIAGNOSTICS:
+       CopyDiagnostics();
+       break;
+@@ -2237,6 +2240,7 @@ void BrowserCommandController::InitCommandState() {
+   command_updater_->UpdateCommandEnabled(IDC_TANTALUM_CAPTURE_VISIBLE_PAGE,
+                                          true);
+   command_updater_->UpdateCommandEnabled(IDC_TANTALUM_CAPTURE_FULL_PAGE, true);
++  command_updater_->UpdateCommandEnabled(IDC_TANTALUM_KEYBOARD_SHORTCUTS, true);
+   command_updater_->UpdateCommandEnabled(IDC_TANTALUM_COPY_DIAGNOSTICS, true);
+   command_updater_->UpdateCommandEnabled(IDC_TANTALUM_REPORT_PROBLEM, true);
+   // Only while adaptive dark mode is on; the item does nothing otherwise.
+diff --git a/chrome/browser/ui/browser_commands.cc b/chrome/browser/ui/browser_commands.cc
+index f5f6cbdf4c..ee4d78ac3d 100644
+--- a/chrome/browser/ui/browser_commands.cc
++++ b/chrome/browser/ui/browser_commands.cc
+@@ -91,6 +91,7 @@
+ #include "chrome/browser/ui/browser_init_state.h"
+ #include "chrome/browser/ui/browser_live_tab_context.h"
+ #include "chrome/browser/ui/tantalum_full_page_capture.h"
++#include "chrome/browser/ui/tantalum_keyboard_shortcuts.h"
+ #include "chrome/browser/ui/browser_tabstrip.h"
+ #include "chrome/browser/ui/browser_window.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_features.h"
+@@ -2333,6 +2334,12 @@ void CaptureFullPage(BrowserWindowInterface* browser) {
+       browser->GetTabStripModel()->GetActiveWebContents());
+ }
+ 
++void ShowKeyboardShortcuts() {
++#if BUILDFLAG(IS_MAC)
++  tantalum::ShowKeyboardShortcuts();
++#endif
++}
++
+ std::string TantalumDiagnostics() {
+   return base::StrCat({"Tantalum ", version_info::GetVersionNumber(), "\n",
+                        "macOS ", base::SysInfo::OperatingSystemVersion(), " (",
+diff --git a/chrome/browser/ui/browser_commands.h b/chrome/browser/ui/browser_commands.h
+index 4652130a6c..b6b9dc17bd 100644
+--- a/chrome/browser/ui/browser_commands.h
++++ b/chrome/browser/ui/browser_commands.h
+@@ -250,6 +250,8 @@ void SwapSplitPanes(BrowserWindowInterface* browser);
+ void CaptureVisiblePage(BrowserWindowInterface* browser);
+ // Tantalum: copies a picture of the whole active page to the clipboard.
+ void CaptureFullPage(BrowserWindowInterface* browser);
++// Tantalum: shows the window listing the menus' keyboard shortcuts.
++void ShowKeyboardShortcuts();
+ // Tantalum: the browser's and the system's versions, one per line, for a
+ // bug report. Nothing about pages or the profile.
+ std::string TantalumDiagnostics();
+diff --git a/chrome/browser/ui/cocoa/main_menu_builder.mm b/chrome/browser/ui/cocoa/main_menu_builder.mm
+index 4ca2c3f186..700e1f55f3 100644
+--- a/chrome/browser/ui/cocoa/main_menu_builder.mm
++++ b/chrome/browser/ui/cocoa/main_menu_builder.mm
+@@ -697,6 +697,8 @@ NSMenuItem* BuildHelpMenu(NSApplication* nsapp,
+   items.push_back(Item(IDS_HELP_MAC)
+                       .string_format_1(product_name)
+                       .command_id(IDC_HELP_PAGE_VIA_MENU));
++  items.push_back(Item(IDS_TANTALUM_KEYBOARD_SHORTCUTS_MAC)
++                      .command_id(IDC_TANTALUM_KEYBOARD_SHORTCUTS));
+   items.push_back(Item(IDS_TANTALUM_REPORT_PROBLEM_MAC)
+                       .command_id(IDC_TANTALUM_REPORT_PROBLEM));
+   items.push_back(Item(IDS_TANTALUM_COPY_DIAGNOSTICS_MAC)
+diff --git a/chrome/browser/ui/tantalum_keyboard_shortcuts.h b/chrome/browser/ui/tantalum_keyboard_shortcuts.h
+new file mode 100644
+index 0000000000..7761d00949
+--- /dev/null
++++ b/chrome/browser/ui/tantalum_keyboard_shortcuts.h
+@@ -0,0 +1,16 @@
++// Copyright 2026 The Tantalum Authors
++// Licensed under the Apache License, Version 2.0; see
++// http://www.apache.org/licenses/LICENSE-2.0
++
++#ifndef CHROME_BROWSER_UI_TANTALUM_KEYBOARD_SHORTCUTS_H_
++#define CHROME_BROWSER_UI_TANTALUM_KEYBOARD_SHORTCUTS_H_
++
++namespace tantalum {
++
++// Shows a window listing every menu item that has a keyboard shortcut, read
++// from the menu bar as it is now. macOS only.
++void ShowKeyboardShortcuts();
++
++}  // namespace tantalum
++
++#endif  // CHROME_BROWSER_UI_TANTALUM_KEYBOARD_SHORTCUTS_H_
+diff --git a/chrome/browser/ui/tantalum_keyboard_shortcuts_mac.mm b/chrome/browser/ui/tantalum_keyboard_shortcuts_mac.mm
+new file mode 100644
+index 0000000000..58a8f01644
+--- /dev/null
++++ b/chrome/browser/ui/tantalum_keyboard_shortcuts_mac.mm
+@@ -0,0 +1,207 @@
++// Copyright 2026 The Tantalum Authors
++// Licensed under the Apache License, Version 2.0; see
++// http://www.apache.org/licenses/LICENSE-2.0
++
++#include "chrome/browser/ui/tantalum_keyboard_shortcuts.h"
++
++#import <AppKit/AppKit.h>
++
++#include "chrome/grit/generated_resources.h"
++#include "ui/base/l10n/l10n_util_mac.h"
++
++namespace tantalum {
++
++namespace {
++
++// How a key equivalent is written in the Mac's own menus.
++NSString* KeyName(NSString* key) {
++  if (key.length != 1) {
++    return key.uppercaseString;
++  }
++  switch ([key characterAtIndex:0]) {
++    case '\r':
++    case 0x03:
++      return @"↩";
++    case '\t':
++      return @"⇥";
++    case 0x1b:
++      return @"⎋";
++    case 0x08:
++    case 0x7f:
++      return @"⌫";
++    case ' ':
++      return @"Space";
++    case NSDeleteFunctionKey:
++      return @"⌦";
++    case NSUpArrowFunctionKey:
++      return @"↑";
++    case NSDownArrowFunctionKey:
++      return @"↓";
++    case NSLeftArrowFunctionKey:
++      return @"←";
++    case NSRightArrowFunctionKey:
++      return @"→";
++    case NSPageUpFunctionKey:
++      return @"⇞";
++    case NSPageDownFunctionKey:
++      return @"⇟";
++    case NSHomeFunctionKey:
++      return @"↖";
++    case NSEndFunctionKey:
++      return @"↘";
++  }
++  return key.uppercaseString;
++}
++
++// An item's shortcut, such as ⇧⌘T, or nil when it has none.
++NSString* Shortcut(NSMenuItem* item) {
++  NSString* key = item.keyEquivalent;
++  if (key.length == 0) {
++    return nil;
++  }
++  NSEventModifierFlags flags = item.keyEquivalentModifierMask;
++  // An upper-case letter means Shift, as in the menu itself.
++  if (key.length == 1 && [NSCharacterSet.uppercaseLetterCharacterSet
++                             characterIsMember:[key characterAtIndex:0]]) {
++    flags |= NSEventModifierFlagShift;
++  }
++  NSMutableString* text = [NSMutableString string];
++  if (flags & NSEventModifierFlagControl) {
++    [text appendString:@"⌃"];
++  }
++  if (flags & NSEventModifierFlagOption) {
++    [text appendString:@"⌥"];
++  }
++  if (flags & NSEventModifierFlagShift) {
++    [text appendString:@"⇧"];
++  }
++  if (flags & NSEventModifierFlagCommand) {
++    [text appendString:@"⌘"];
++  }
++  [text appendString:KeyName(key)];
++  return text;
++}
++
++// Adds a line per item of `menu` (and its submenus) that has a shortcut.
++void AddItems(NSMenu* menu,
++              NSString* prefix,
++              NSMutableAttributedString* out,
++              NSDictionary* name_style,
++              NSDictionary* key_style) {
++  for (NSMenuItem* item in menu.itemArray) {
++    if (item.hidden || item.separatorItem) {
++      continue;
++    }
++    NSString* title =
++        prefix ? [NSString stringWithFormat:@"%@ › %@", prefix, item.title]
++               : item.title;
++    if (NSString* shortcut = Shortcut(item)) {
++      [out appendAttributedString:[[NSAttributedString alloc]
++                                      initWithString:[title
++                                                         stringByAppendingString:
++                                                             @"\t"]
++                                          attributes:name_style]];
++      [out appendAttributedString:[[NSAttributedString alloc]
++                                      initWithString:[shortcut
++                                                         stringByAppendingString:
++                                                             @"\n"]
++                                          attributes:key_style]];
++    }
++    if (item.submenu) {
++      AddItems(item.submenu, title, out, name_style, key_style);
++    }
++  }
++}
++
++// Every menu with at least one shortcut, under its own heading.
++NSAttributedString* ShortcutList(CGFloat width) {
++  NSMutableParagraphStyle* paragraph = [[NSMutableParagraphStyle alloc] init];
++  paragraph.tabStops = @[ [[NSTextTab alloc]
++      initWithTextAlignment:NSTextAlignmentRight
++                   location:width
++                    options:@{}] ];
++  paragraph.paragraphSpacing = 3;
++  NSDictionary* name_style = @{
++    NSFontAttributeName : [NSFont systemFontOfSize:NSFont.systemFontSize],
++    NSForegroundColorAttributeName : NSColor.labelColor,
++    NSParagraphStyleAttributeName : paragraph,
++  };
++  NSDictionary* key_style = @{
++    NSFontAttributeName :
++        [NSFont monospacedSystemFontOfSize:NSFont.systemFontSize
++                                    weight:NSFontWeightRegular],
++    NSForegroundColorAttributeName : NSColor.secondaryLabelColor,
++    NSParagraphStyleAttributeName : paragraph,
++  };
++  NSMutableParagraphStyle* heading_paragraph = [paragraph mutableCopy];
++  heading_paragraph.paragraphSpacingBefore = 12;
++  NSDictionary* heading_style = @{
++    NSFontAttributeName : [NSFont boldSystemFontOfSize:NSFont.systemFontSize],
++    NSForegroundColorAttributeName : NSColor.labelColor,
++    NSParagraphStyleAttributeName : heading_paragraph,
++  };
++
++  NSMutableAttributedString* out = [[NSMutableAttributedString alloc] init];
++  for (NSMenuItem* top in NSApp.mainMenu.itemArray) {
++    if (!top.submenu || top.hidden) {
++      continue;
++    }
++    NSMutableAttributedString* section =
++        [[NSMutableAttributedString alloc] init];
++    AddItems(top.submenu, nil, section, name_style, key_style);
++    if (section.length == 0) {
++      continue;
++    }
++    NSString* heading = top.submenu.title.length ? top.submenu.title : top.title;
++    [out appendAttributedString:[[NSAttributedString alloc]
++                                    initWithString:[heading
++                                                       stringByAppendingString:
++                                                           @"\n"]
++                                        attributes:heading_style]];
++    [out appendAttributedString:section];
++  }
++  return out;
++}
++
++}  // namespace
++
++void ShowKeyboardShortcuts() {
++  static NSPanel* panel = nil;
++  static NSTextView* text = nil;
++  constexpr CGFloat kWidth = 440;
++  constexpr CGFloat kInset = 20;
++  if (!panel) {
++    panel = [[NSPanel alloc]
++        initWithContentRect:NSMakeRect(0, 0, kWidth, 560)
++                  styleMask:NSWindowStyleMaskTitled |
++                            NSWindowStyleMaskClosable |
++                            NSWindowStyleMaskResizable |
++                            NSWindowStyleMaskUtilityWindow
++                    backing:NSBackingStoreBuffered
++                      defer:YES];
++    panel.title = l10n_util::GetNSString(IDS_TANTALUM_KEYBOARD_SHORTCUTS_MAC);
++    panel.releasedWhenClosed = NO;
++    panel.hidesOnDeactivate = NO;
++    panel.contentMinSize = NSMakeSize(kWidth, 240);
++    NSScrollView* scroll =
++        [[NSScrollView alloc] initWithFrame:panel.contentView.bounds];
++    scroll.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
++    scroll.hasVerticalScroller = YES;
++    scroll.drawsBackground = NO;
++    text = [[NSTextView alloc] initWithFrame:panel.contentView.bounds];
++    text.autoresizingMask = NSViewWidthSizable;
++    text.editable = NO;
++    text.selectable = YES;
++    text.drawsBackground = NO;
++    text.textContainerInset = NSMakeSize(kInset, kInset);
++    scroll.documentView = text;
++    [panel.contentView addSubview:scroll];
++    [panel center];
++  }
++  // Rebuilt each time, so it shows the menus as they are now.
++  [text.textStorage
++      setAttributedString:ShortcutList(kWidth - 2 * kInset - 10)];
++  [panel makeKeyAndOrderFront:nil];
++}
++
++}  // namespace tantalum

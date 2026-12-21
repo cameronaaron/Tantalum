@@ -132,6 +132,7 @@ try {
     [">undo clear", 34126, "Undo Clear Tabs"],
     [">reopen closed window", 34127, "Reopen Closed Window"],
     [">copy whole", 34128, "Copy Whole Page as Image"],
+    [">keyboard short", 34129, "Keyboard Shortcuts"],
     // File > New Container Tab: one command per container on the list,
     // in order, by its name.
     [">new office", 34110, "New Office Tab"],
