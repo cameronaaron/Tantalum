@@ -698,11 +698,15 @@ Not built, and why:
   Little Window and Move to Profile keep the container. History, bookmarks,
   passwords, autofill, downloads and site permissions are shared with the
   rest of the profile. Clearing browsing data creates the four containers'
-  folders if they don't exist yet. Container tabs don't look different yet,
-  and containers can't be added, renamed or deleted. Checked by
-  `node macos/tests/containers.mjs` (`separate-storage-in-container-tabs.patch`
-  and the four container patches after it). The File menu, the little
-  window and Move to Profile are checked by hand.
+  folders if they don't exist yet. A container tab shows a pill with the
+  container's name in the address bar while it's active (it gives way to
+  the security label when space is short), and a bar or line in the
+  container's colour on the tab itself. Containers can't be added, renamed
+  or deleted yet. Checked by `node macos/tests/containers.mjs` and
+  `TANTALUM_WINDOW_TESTS=1 node macos/tests/container_indicator.mjs`
+  (`separate-storage-in-container-tabs.patch` and the five container
+  patches after it). The File menu, the little window, Move to Profile and
+  the colours are checked by hand.
 - **Three-pane split**: not decided yet.
 - **Touch ID passkeys in iCloud Keychain**: need an Apple Developer team
   and provisioning profile; Tantalum isn't signed with one.

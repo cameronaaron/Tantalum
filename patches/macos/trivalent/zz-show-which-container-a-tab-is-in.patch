@@ -1,0 +1,435 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+Shows which container a tab is in. The address bar has a pill with the
+container's name in its colour while that tab is active, the sidebar tab has
+a short bar in that colour at its leading edge, and a tab across the top has
+a line along its bottom. Screen readers hear the container after the title.
+---
+diff --git a/chrome/app/generated_resources.grd b/chrome/app/generated_resources.grd
+index ab9ae99464..b2ca228add 100644
+--- a/chrome/app/generated_resources.grd
++++ b/chrome/app/generated_resources.grd
+@@ -16008,6 +16008,21 @@ Please help our engineers fix this problem. Tell us what happened right before y
+       <message name="IDS_TAB_AX_LABEL_PINNED_FORMAT" is_accessibility_with_no_ui="true" desc="Accessibility label text, when a tab is pinned. Example: 'Google Search - Pinned'">
+         <ph name="WINDOW_TITLE">$1<ex>Google Search</ex></ph> - Pinned
+       </message>
++      <message name="IDS_TANTALUM_TAB_AX_LABEL_CONTAINER_FORMAT" is_accessibility_with_no_ui="true" desc="Accessibility label text, when a tab is in a container, a set of tabs with cookies and site data of their own. Example: 'Google Search - Work container'">
++        <ph name="WINDOW_TITLE">$1<ex>Google Search</ex></ph> - <ph name="CONTAINER_NAME">$2<ex>Work</ex></ph> container
++      </message>
++      <message name="IDS_TANTALUM_CONTAINER_PERSONAL" desc="The name of the Personal container, a set of tabs with cookies and site data of their own. Shown in the address bar of its tabs.">
++        Personal
++      </message>
++      <message name="IDS_TANTALUM_CONTAINER_WORK" desc="The name of the Work container, a set of tabs with cookies and site data of their own. Shown in the address bar of its tabs.">
++        Work
++      </message>
++      <message name="IDS_TANTALUM_CONTAINER_BANKING" desc="The name of the Banking container, a set of tabs with cookies and site data of their own. Shown in the address bar of its tabs.">
++        Banking
++      </message>
++      <message name="IDS_TANTALUM_CONTAINER_SHOPPING" desc="The name of the Shopping container, a set of tabs with cookies and site data of their own. Shown in the address bar of its tabs.">
++        Shopping
++      </message>
+       <if expr="is_chromeos">
+         <message name="IDS_TAB_AX_LABEL_PERMISSION_REQUESTED_FORMAT" desc="Accessibility label text for ChromeOS, when a tab has a pending request. Example: 'Google Search - Permission requested, press F6 to respond'.">
+           <ph name="WINDOW_TITLE">$1<ex>Google Search</ex></ph> - Permission requested, press Ctrl + Forward to respond
+diff --git a/chrome/browser/ui/views/location_bar/BUILD.gn b/chrome/browser/ui/views/location_bar/BUILD.gn
+index b58241b75d..036a68c0a8 100644
+--- a/chrome/browser/ui/views/location_bar/BUILD.gn
++++ b/chrome/browser/ui/views/location_bar/BUILD.gn
+@@ -143,6 +143,7 @@ source_set("impl") {
+       "//chrome/browser/ui/search",
+       "//chrome/browser/ui/tabs:tabs_public",
+       "//chrome/browser/ui/tabs/saved_tab_groups",
++      "//chrome/browser/ui/views/tabs/tab",
+       "//chrome/browser/ui/user_education",
+       "//chrome/browser/ui/views:bubble_anchor_util_views",
+       "//chrome/browser/ui/views:content_setting_bubble_contents",
+diff --git a/chrome/browser/ui/views/location_bar/location_bar_view.cc b/chrome/browser/ui/views/location_bar/location_bar_view.cc
+index a6921243f5..6978945509 100644
+--- a/chrome/browser/ui/views/location_bar/location_bar_view.cc
++++ b/chrome/browser/ui/views/location_bar/location_bar_view.cc
+@@ -88,6 +88,7 @@
+ #include "chrome/browser/ui/views/page_info/page_info_bubble_view.h"
+ #include "chrome/browser/ui/views/permissions/chip/permission_chip_view.h"
+ #include "chrome/browser/ui/views/permissions/chip/permission_dashboard_view.h"
++#include "chrome/browser/ui/views/tabs/tab/tantalum_container_style.h"
+ #include "chrome/browser/ui/views/toolbar/pinned_toolbar_actions_container.h"
+ #include "chrome/browser/ui/views/toolbar/toolbar_view.h"
+ #include "chrome/browser/ui/views/user_education/browser_help_bubble.h"
+@@ -144,6 +145,7 @@
+ #include "ui/events/event.h"
+ #include "ui/gfx/animation/slide_animation.h"
+ #include "ui/gfx/canvas.h"
++#include "ui/gfx/color_utils.h"
+ #include "ui/gfx/geometry/skia_conversions.h"
+ #include "ui/gfx/image/image.h"
+ #include "ui/gfx/paint_vector_icon.h"
+@@ -307,6 +309,45 @@ LocationBarView::~LocationBarView() {
+   RemoveChildViewT(omnibox_view_.ExtractAsDangling());
+ }
+ 
++namespace {
++
++// Tantalum: a container's name as a small pill in its colour.
++class TantalumContainerChip : public views::Label {
++  METADATA_HEADER(TantalumContainerChip, views::Label)
++
++ public:
++  TantalumContainerChip() {
++    SetVisible(false);
++    SetAutoColorReadabilityEnabled(false);
++    SetFontList(views::TypographyProvider::Get()
++                    .GetFont(views::style::CONTEXT_LABEL,
++                             views::style::STYLE_PRIMARY)
++                    .DeriveWithWeight(gfx::Font::Weight::SEMIBOLD));
++    SetBorder(views::CreateEmptyBorder(gfx::Insets::VH(1, 7)));
++  }
++};
++
++BEGIN_METADATA(TantalumContainerChip)
++END_METADATA
++
++}  // namespace
++
++void LocationBarView::UpdateTantalumContainerChip() {
++  const std::optional<tantalum::containers::Style> container =
++      tantalum::containers::StyleOf(GetWebContents());
++  if (!container) {
++    tantalum_container_chip_->SetVisible(false);
++    return;
++  }
++  tantalum_container_chip_->SetText(container->name);
++  tantalum_container_chip_->SetEnabledColor(
++      color_utils::GetColorWithMaxContrast(container->color));
++  tantalum_container_chip_->SetBackground(views::CreateRoundedRectBackground(
++      container->color, tantalum_container_chip_->GetPreferredSize().height() /
++                            2.0f));
++  tantalum_container_chip_->SetVisible(true);
++}
++
+ void LocationBarView::Init() {
+   TRACE_EVENT0("omnibox", "LocationBarView::Init");
+   static bool has_logged_startup_to_init = false;
+@@ -351,6 +392,9 @@ void LocationBarView::Init() {
+   location_icon_view->set_drag_controller(this);
+   location_icon_view_ = AddChildView(std::move(location_icon_view));
+ 
++  tantalum_container_chip_ =
++      AddChildView(std::make_unique<TantalumContainerChip>());
++
+   // Initialize the Omnibox view. browser_ can be nullptr on ChromeOS in the
+   // case of simple_web_view_dialog. Or it can be nulltpr on ChromeOS and on
+   // other desktop platforms in the case of presentation_receiver_window_view.
+@@ -918,6 +962,16 @@ void LocationBarView::Layout(PassKey) {
+     location_icon_view_->SetVisible(false);
+   }
+ 
++  if (tantalum_container_chip_->GetVisible() && !ShouldShowKeywordBubble()) {
++    const int chip_height =
++        std::min(tantalum_container_chip_->GetPreferredSize().height(),
++                 location_height);
++    leading_decorations.AddDecoration(
++        (height() - chip_height) / 2, chip_height, /*auto_collapse=*/true,
++        /*max_fraction=*/0, /*intra_item_padding=*/4, icon_left,
++        tantalum_container_chip_);
++  }
++
+   auto add_trailing_decoration = [&](View* view, int intra_item_padding,
+                                      int edge_padding) {
+     if (view->GetVisible()) {
+@@ -1101,6 +1155,7 @@ void LocationBarView::Update(WebContents* contents) {
+ 
+   RefreshContentSettingViews();
+   RefreshPageActionIconViews();
++  UpdateTantalumContainerChip();
+   if (!skip_redundant_updates) {
+     location_icon_view_->Update(/*suppress_animations=*/contents,
+                                 ShouldUsePopupOpenAppearance());
+diff --git a/chrome/browser/ui/views/location_bar/location_bar_view.h b/chrome/browser/ui/views/location_bar/location_bar_view.h
+index c79755aa47..ec27cfe915 100644
+--- a/chrome/browser/ui/views/location_bar/location_bar_view.h
++++ b/chrome/browser/ui/views/location_bar/location_bar_view.h
+@@ -604,6 +604,11 @@ class LocationBarView
+   // search icon, EV HTTPS bubble, etc.
+   raw_ptr<LocationIconView> location_icon_view_ = nullptr;
+ 
++  // Tantalum: the name of the page's container, shown after the location
++  // icon on a container tab.
++  raw_ptr<views::Label> tantalum_container_chip_ = nullptr;
++  void UpdateTantalumContainerChip();
++
+   // Views to show inline autocompletion when an IME is active.  In this case,
+   // we shouldn't change the text or selection inside the OmniboxView itself,
+   // since this will conflict with the IME's control over the text.  So instead
+diff --git a/chrome/browser/ui/views/tabs/common/tab_view.cc b/chrome/browser/ui/views/tabs/common/tab_view.cc
+index a8339eda7c..3d0fe3bcfb 100644
+--- a/chrome/browser/ui/views/tabs/common/tab_view.cc
++++ b/chrome/browser/ui/views/tabs/common/tab_view.cc
+@@ -12,6 +12,7 @@
+ #include "base/metrics/user_metrics.h"
+ #include "base/metrics/user_metrics_action.h"
+ #include "base/time/time.h"
++#include "cc/paint/paint_flags.h"
+ #include "chrome/browser/dictation/dictation_keyed_service.h"
+ #include "chrome/browser/glic/browser_ui/tab_underline_controller.h"
+ #include "chrome/browser/glic/browser_ui/tab_underline_view.h"
+@@ -53,6 +54,7 @@
+ #include "chrome/browser/ui/views/tabs/tab/tab_close_button.h"
+ #include "chrome/browser/ui/views/tabs/tab/tab_icon.h"
+ #include "chrome/browser/ui/views/tabs/tab/tab_title.h"
++#include "chrome/browser/ui/views/tabs/tab/tantalum_container_style.h"
+ #include "chrome/browser/ui/views/tabs/tab_style_views.h"
+ #include "chrome/browser/ui/window_metadata/window_metadata_controller.h"
+ #include "chrome/common/buildflags.h"
+@@ -886,6 +888,29 @@ void TabView::OnPaint(gfx::Canvas* canvas) {
+   tab_styling()->PaintTab(canvas);
+ 
+   views::View::OnPaint(canvas);
++
++  // Tantalum: a short bar at the leading edge of a container tab, in its
++  // colour.
++  const tabs::TabInterface* const tab = GetTabInterface();
++  if (const std::optional<tantalum::containers::Style> container =
++          tab ? tantalum::containers::StyleOf(tab->GetContents())
++              : std::nullopt) {
++    constexpr int kThickness = 3;
++    const float length = height() / 2.0f;
++    const gfx::RectF bar(GetMirroredXWithWidthInView(2, kThickness),
++                         (height() - length) / 2, kThickness, length);
++    cc::PaintFlags flags;
++    flags.setAntiAlias(true);
++    flags.setColor(container->color);
++    canvas->DrawRoundRect(bar, kThickness / 2.0f, flags);
++  }
++}
++
++std::u16string TabView::GetTantalumContainer() const {
++  const tabs::TabInterface* const tab = GetTabInterface();
++  const std::optional<tantalum::containers::Style> container =
++      tab ? tantalum::containers::StyleOf(tab->GetContents()) : std::nullopt;
++  return container ? container->name : std::u16string();
+ }
+ 
+ void TabView::AddedToWidget() {
+@@ -1492,4 +1517,5 @@ TabView::LayoutManager* TabView::layout_manager() {
+ }
+ 
+ BEGIN_METADATA(TabView)
++ADD_READONLY_PROPERTY_METADATA(std::u16string, TantalumContainer)
+ END_METADATA
+diff --git a/chrome/browser/ui/views/tabs/common/tab_view.h b/chrome/browser/ui/views/tabs/common/tab_view.h
+index 32e63b5b49..51b8befe6f 100644
+--- a/chrome/browser/ui/views/tabs/common/tab_view.h
++++ b/chrome/browser/ui/views/tabs/common/tab_view.h
+@@ -107,6 +107,8 @@ class TabView : public views::View,
+   float radial_highlight_opacity() { return radial_highlight_opacity_; }
+   const tabs::TabData& data() const { return tab_data_; }
+   bool IsActive() const { return active_; }
++  // Tantalum: the name of the container this tab is in, or empty.
++  std::u16string GetTantalumContainer() const;
+   bool IsHovering() const { return hovered_; }
+   bool IsClosing() const { return !collection_node_; }
+   bool split() const { return split_; }
+diff --git a/chrome/browser/ui/views/tabs/tab/BUILD.gn b/chrome/browser/ui/views/tabs/tab/BUILD.gn
+index 712ea6f38b..16c8668510 100644
+--- a/chrome/browser/ui/views/tabs/tab/BUILD.gn
++++ b/chrome/browser/ui/views/tabs/tab/BUILD.gn
+@@ -16,6 +16,7 @@ source_set("tab") {
+     "tab_context_menu_controller.h",
+     "tab_icon.h",
+     "tab_title.h",
++    "tantalum_container_style.h",
+   ]
+ 
+   public_deps = [
+@@ -46,6 +47,7 @@ source_set("impl") {
+     "tab_context_menu_controller.cc",
+     "tab_icon.cc",
+     "tab_title.cc",
++    "tantalum_container_style.cc",
+     "tantalum_unread_count.h",
+   ]
+ 
+@@ -60,6 +62,7 @@ source_set("impl") {
+     "//chrome/browser/ui:ui_features",
+     "//chrome/browser/ui/interaction",
+     "//chrome/browser/ui/location_bar",
++    "//chrome/browser/ui/navigator",
+     "//chrome/browser/ui/performance_controls",
+     "//chrome/browser/ui/tab_contents",
+     "//chrome/browser/ui/tabs:favicon_theming",
+diff --git a/chrome/browser/ui/views/tabs/tab/tab_accessibility.cc b/chrome/browser/ui/views/tabs/tab/tab_accessibility.cc
+index 05f5ffe42f..e65f1a1dc2 100644
+--- a/chrome/browser/ui/views/tabs/tab/tab_accessibility.cc
++++ b/chrome/browser/ui/views/tabs/tab/tab_accessibility.cc
+@@ -16,6 +16,7 @@
+ #include "chrome/browser/ui/views/frame/tab_strip_region_view.h"
+ #include "chrome/browser/ui/views/permissions/chip/chip_controller.h"
+ #include "chrome/browser/ui/views/tabs/hovercard/tab_hover_card_controller.h"
++#include "chrome/browser/ui/views/tabs/tab/tantalum_container_style.h"
+ #include "chrome/browser/ui/window_metadata/window_metadata_controller.h"
+ #include "chrome/grit/generated_resources.h"
+ #include "components/strings/grit/components_strings.h"
+@@ -143,6 +144,13 @@ std::u16string GetAccessibleTabLabel(const TabInterface* tab,
+     title = l10n_util::GetStringFUTF16(IDS_TAB_AX_LABEL_PINNED_FORMAT, title);
+   }
+ 
++  // Tantalum: the tab is in a container.
++  if (const std::optional<tantalum::containers::Style> container =
++          tantalum::containers::StyleOf(tab->GetContents())) {
++    title = l10n_util::GetStringFUTF16(
++        IDS_TANTALUM_TAB_AX_LABEL_CONTAINER_FORMAT, title, container->name);
++  }
++
+   // Tab has crashed.
+   if (tab_data->is_crashed) {
+     return l10n_util::GetStringFUTF16(IDS_TAB_AX_LABEL_CRASHED_FORMAT, title);
+diff --git a/chrome/browser/ui/views/tabs/tab/tantalum_container_style.cc b/chrome/browser/ui/views/tabs/tab/tantalum_container_style.cc
+new file mode 100644
+index 0000000000..1ef9b53d79
+--- /dev/null
++++ b/chrome/browser/ui/views/tabs/tab/tantalum_container_style.cc
+@@ -0,0 +1,39 @@
++// Copyright 2026 The Tantalum Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++#include "chrome/browser/ui/views/tabs/tab/tantalum_container_style.h"
++
++#include "chrome/browser/ui/navigator/tantalum_containers.h"
++#include "chrome/grit/generated_resources.h"
++#include "content/public/browser/web_contents.h"
++#include "ui/base/l10n/l10n_util.h"
++
++namespace tantalum::containers {
++
++std::optional<Style> StyleOf(content::WebContents* contents) {
++  if (!contents) {
++    return std::nullopt;
++  }
++  const std::string key = ContainerOf(*contents);
++  // Mid-tone colours that read on both light and dark backgrounds.
++  if (key == "personal") {
++    return Style{l10n_util::GetStringUTF16(IDS_TANTALUM_CONTAINER_PERSONAL),
++                 SkColorSetRGB(0x3B, 0x82, 0xF6)};
++  }
++  if (key == "work") {
++    return Style{l10n_util::GetStringUTF16(IDS_TANTALUM_CONTAINER_WORK),
++                 SkColorSetRGB(0xF9, 0x73, 0x16)};
++  }
++  if (key == "banking") {
++    return Style{l10n_util::GetStringUTF16(IDS_TANTALUM_CONTAINER_BANKING),
++                 SkColorSetRGB(0x16, 0xA3, 0x4A)};
++  }
++  if (key == "shopping") {
++    return Style{l10n_util::GetStringUTF16(IDS_TANTALUM_CONTAINER_SHOPPING),
++                 SkColorSetRGB(0xDB, 0x27, 0x77)};
++  }
++  return std::nullopt;
++}
++
++}  // namespace tantalum::containers
+diff --git a/chrome/browser/ui/views/tabs/tab/tantalum_container_style.h b/chrome/browser/ui/views/tabs/tab/tantalum_container_style.h
+new file mode 100644
+index 0000000000..a35bfc7652
+--- /dev/null
++++ b/chrome/browser/ui/views/tabs/tab/tantalum_container_style.h
+@@ -0,0 +1,30 @@
++// Copyright 2026 The Tantalum Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++#ifndef CHROME_BROWSER_UI_VIEWS_TABS_TAB_TANTALUM_CONTAINER_STYLE_H_
++#define CHROME_BROWSER_UI_VIEWS_TABS_TAB_TANTALUM_CONTAINER_STYLE_H_
++
++#include <optional>
++#include <string>
++
++#include "third_party/skia/include/core/SkColor.h"
++
++namespace content {
++class WebContents;
++}
++
++namespace tantalum::containers {
++
++// How a container shows in the tab strip and the address bar.
++struct Style {
++  std::u16string name;
++  SkColor color;
++};
++
++// The style of the container |contents| is in, or nullopt outside one.
++std::optional<Style> StyleOf(content::WebContents* contents);
++
++}  // namespace tantalum::containers
++
++#endif  // CHROME_BROWSER_UI_VIEWS_TABS_TAB_TANTALUM_CONTAINER_STYLE_H_
+diff --git a/chrome/browser/ui/views/tabs/tab.cc b/chrome/browser/ui/views/tabs/tab.cc
+index ab27182daa..64f6c09725 100644
+--- a/chrome/browser/ui/views/tabs/tab.cc
++++ b/chrome/browser/ui/views/tabs/tab.cc
+@@ -51,6 +51,7 @@
+ #include "chrome/browser/ui/views/tabs/tab/tab_close_button.h"
+ #include "chrome/browser/ui/views/tabs/tab/tab_icon.h"
+ #include "chrome/browser/ui/views/tabs/tab/tab_title.h"
++#include "chrome/browser/ui/views/tabs/tab/tantalum_container_style.h"
+ #include "chrome/browser/ui/views/tabs/tab_slot_controller.h"
+ #include "chrome/browser/ui/views/tabs/tab_slot_view.h"
+ #include "chrome/browser/ui/views/tabs/tab_strip.h"
+@@ -927,6 +928,27 @@ void Tab::PaintChildren(const views::PaintInfo& info) {
+ 
+ void Tab::OnPaint(gfx::Canvas* canvas) {
+   tab_style_views()->PaintTab(canvas);
++  // Tantalum: a line along the bottom of a container tab, in its colour.
++  const tabs::TabInterface* const tab = tab_handle_.Get();
++  if (const std::optional<tantalum::containers::Style> container =
++          tab ? tantalum::containers::StyleOf(tab->GetContents())
++              : std::nullopt) {
++    const gfx::Rect contents = GetContentsBounds();
++    constexpr float kThickness = 2.5f;
++    const gfx::RectF line(contents.x(), contents.bottom(), contents.width(),
++                          kThickness);
++    cc::PaintFlags flags;
++    flags.setAntiAlias(true);
++    flags.setColor(container->color);
++    canvas->DrawRoundRect(line, kThickness / 2, flags);
++  }
++}
++
++std::u16string Tab::GetTantalumContainer() const {
++  const tabs::TabInterface* const tab = tab_handle_.Get();
++  const std::optional<tantalum::containers::Style> container =
++      tab ? tantalum::containers::StyleOf(tab->GetContents()) : std::nullopt;
++  return container ? container->name : std::u16string();
+ }
+ 
+ void Tab::AddedToWidget() {
+@@ -1652,4 +1674,5 @@ Tab::GetFreezingVote(FreezingVoteReason reason) {
+ }
+ 
+ BEGIN_METADATA(Tab)
++ADD_READONLY_PROPERTY_METADATA(std::u16string, TantalumContainer)
+ END_METADATA
+diff --git a/chrome/browser/ui/views/tabs/tab.h b/chrome/browser/ui/views/tabs/tab.h
+index 4a3919b628..e5ddd82c87 100644
+--- a/chrome/browser/ui/views/tabs/tab.h
++++ b/chrome/browser/ui/views/tabs/tab.h
+@@ -90,6 +90,9 @@ class Tab : public gfx::AnimationDelegate,
+ 
+   bool IsActive() const;
+ 
++  // Tantalum: the name of the container this tab is in, or empty.
++  std::u16string GetTantalumContainer() const;
++
+   // gfx::AnimationDelegate:
+   void AnimationEnded(const gfx::Animation* animation) override;
+   void AnimationProgressed(const gfx::Animation* animation) override;
