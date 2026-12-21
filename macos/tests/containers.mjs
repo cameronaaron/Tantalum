@@ -232,6 +232,22 @@ try {
                 work,
             );
     });
+    await opened("an Option-Shift-click into split view", async () => {
+        for (const type of ["mousePressed", "mouseReleased"])
+            await send(
+                "Input.dispatchMouseEvent",
+                {
+                    type,
+                    x: 40,
+                    y: 40,
+                    button: "left",
+                    buttons: type === "mousePressed" ? 1 : 0,
+                    clickCount: 1,
+                    modifiers: 9,
+                },
+                work,
+            );
+    });
 
     const ext = join(profile, "Default", "Storage", "ext");
     check(
@@ -317,6 +333,13 @@ try {
     const prefs = JSON.parse(readFileSync(prefsFile, "utf8"));
     prefs.extensions = { ...prefs.extensions, disabled: false };
     writeFileSync(prefsFile, JSON.stringify(prefs));
+    // Relaunch once without opening anything: restored tabs stay unloaded
+    // until shown, and the session is saved again from them.
+    browser = launch([]);
+    ({ send, pages, attach, evaluate, jar, load } = await connect());
+    await sleep(4000);
+    await send("Browser.close");
+    await new Promise((r) => browser.once("exit", r));
     browser = launch([`--load-extension=${extension}`]);
     ({ send, pages, attach, evaluate, jar, load } = await connect());
     const restored = async (suffix) => {
@@ -333,13 +356,13 @@ try {
     const back = await restored("/read?typed");
     check(
         back === inContainer,
-        "a relaunch restores the tab to its container",
+        "two relaunches restore the tab to its container",
         back,
     );
     const plainBack = await restored("/read?plain");
     check(
         plainBack === outside,
-        "a relaunch leaves the normal tab outside",
+        "two relaunches leave the normal tab outside",
         plainBack,
     );
 
