@@ -1,0 +1,462 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+Makes the File menu and the command bar follow the profile's own
+container list. The menu has eight slots that take their titles from the
+list ("New Office Tab") and hide when there is no container for them;
+the command bar offers one command per container. A built-in container
+with no name of its own keeps its translated name.
+---
+diff --git a/chrome/app/chrome_command_ids.h b/chrome/app/chrome_command_ids.h
+index 71d2fdaba7..41710cb94c 100644
+--- a/chrome/app/chrome_command_ids.h
++++ b/chrome/app/chrome_command_ids.h
+@@ -89,11 +89,16 @@
+ #define IDC_TANTALUM_CAPTURE_VISIBLE_PAGE 34095
+ #define IDC_TANTALUM_COPY_DIAGNOSTICS   34096
+ #define IDC_TANTALUM_REPORT_PROBLEM     34097
+-// Tantalum: open a new tab in a container (File > New Container Tab).
+-#define IDC_TANTALUM_NEW_PERSONAL_TAB   34110
+-#define IDC_TANTALUM_NEW_WORK_TAB       34111
+-#define IDC_TANTALUM_NEW_BANKING_TAB    34112
+-#define IDC_TANTALUM_NEW_SHOPPING_TAB   34113
++// Tantalum: open a new tab in the profile's first to eighth container
++// (File > New Container Tab).
++#define IDC_TANTALUM_NEW_CONTAINER_TAB_1 34110
++#define IDC_TANTALUM_NEW_CONTAINER_TAB_2 34111
++#define IDC_TANTALUM_NEW_CONTAINER_TAB_3 34112
++#define IDC_TANTALUM_NEW_CONTAINER_TAB_4 34113
++#define IDC_TANTALUM_NEW_CONTAINER_TAB_5 34114
++#define IDC_TANTALUM_NEW_CONTAINER_TAB_6 34115
++#define IDC_TANTALUM_NEW_CONTAINER_TAB_7 34116
++#define IDC_TANTALUM_NEW_CONTAINER_TAB_8 34117
+ #define IDC_SEARCH                      34035
+ #define IDC_MINIMIZE_WINDOW             34046
+ #define IDC_MAXIMIZE_WINDOW             34047
+diff --git a/chrome/app/generated_resources.grd b/chrome/app/generated_resources.grd
+index b2ca228add..831302e33d 100644
+--- a/chrome/app/generated_resources.grd
++++ b/chrome/app/generated_resources.grd
+@@ -15106,17 +15106,8 @@ Please help our engineers fix this problem. Tell us what happened right before y
+         <message name="IDS_TANTALUM_NEW_CONTAINER_TAB_MAC" desc="In Title Case: The Mac File menu item whose submenu opens a new tab in a container, a set of tabs with cookies and site data of their own.">
+           New Container Tab
+         </message>
+-        <message name="IDS_TANTALUM_NEW_PERSONAL_TAB_MAC" desc="In Title Case: The Mac menu item that opens a new tab in the Personal container, which keeps its own cookies and site data.">
+-          New Personal Tab
+-        </message>
+-        <message name="IDS_TANTALUM_NEW_WORK_TAB_MAC" desc="In Title Case: The Mac menu item that opens a new tab in the Work container, which keeps its own cookies and site data.">
+-          New Work Tab
+-        </message>
+-        <message name="IDS_TANTALUM_NEW_BANKING_TAB_MAC" desc="In Title Case: The Mac menu item that opens a new tab in the Banking container, which keeps its own cookies and site data.">
+-          New Banking Tab
+-        </message>
+-        <message name="IDS_TANTALUM_NEW_SHOPPING_TAB_MAC" desc="In Title Case: The Mac menu item that opens a new tab in the Shopping container, which keeps its own cookies and site data.">
+-          New Shopping Tab
++        <message name="IDS_TANTALUM_NEW_NAMED_CONTAINER_TAB_MAC" desc="In Title Case: The Mac menu item, and address bar command, that opens a new tab in the named container, which keeps its own cookies and site data.">
++          New <ph name="CONTAINER">$1<ex>Work</ex></ph> Tab
+         </message>
+         <message name="IDS_TANTALUM_KEEP_WINDOW_ON_TOP_MAC" desc="In Title Case: The Mac Window menu item, with a check mark, that keeps this window above the windows of other apps.">
+           Keep Window on Top
+diff --git a/chrome/browser/autocomplete/chrome_autocomplete_provider_client.cc b/chrome/browser/autocomplete/chrome_autocomplete_provider_client.cc
+index 4bc6f59d71..39d5fccbfd 100644
+--- a/chrome/browser/autocomplete/chrome_autocomplete_provider_client.cc
++++ b/chrome/browser/autocomplete/chrome_autocomplete_provider_client.cc
+@@ -58,6 +58,7 @@
+ #include "chrome/browser/sync/sync_service_factory.h"
+ #include "chrome/browser/tab_group_sync/tab_group_sync_service_factory.h"
+ #include "chrome/browser/translate/chrome_translate_client.h"
++#include "chrome/browser/ui/navigator/tantalum_containers.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_features.h"
+ #include "chrome/browser/ui/lens/lens_overlay_entry_point_controller.h"
+ #include "chrome/browser/ui/omnibox/omnibox_pedal_implementations.h"
+@@ -993,10 +994,6 @@ constexpr TantalumCommand kTantalumCommands[] = {
+     {IDC_TANTALUM_CAPTURE_VISIBLE_PAGE, IDS_TANTALUM_CAPTURE_VISIBLE_PAGE_MAC},
+     {IDC_TANTALUM_COPY_DIAGNOSTICS, IDS_TANTALUM_COPY_DIAGNOSTICS_MAC},
+     {IDC_TANTALUM_REPORT_PROBLEM, IDS_TANTALUM_REPORT_PROBLEM_MAC},
+-    {IDC_TANTALUM_NEW_PERSONAL_TAB, IDS_TANTALUM_NEW_PERSONAL_TAB_MAC},
+-    {IDC_TANTALUM_NEW_WORK_TAB, IDS_TANTALUM_NEW_WORK_TAB_MAC},
+-    {IDC_TANTALUM_NEW_BANKING_TAB, IDS_TANTALUM_NEW_BANKING_TAB_MAC},
+-    {IDC_TANTALUM_NEW_SHOPPING_TAB, IDS_TANTALUM_NEW_SHOPPING_TAB_MAC},
+     {IDC_TANTALUM_COPY_TAB_ADDRESSES, IDS_TANTALUM_COPY_TAB_ADDRESSES_MAC},
+     {IDC_TANTALUM_COPY_TAB_ADDRESSES_AS_MARKDOWN,
+      IDS_TANTALUM_COPY_TAB_ADDRESSES_AS_MARKDOWN_MAC},
+@@ -1097,6 +1094,20 @@ ChromeAutocompleteProviderClient::GetTantalumCommands() {
+                             command.command_id);
+     }
+   }
++  // One command per container on the profile's list.
++  const std::vector<tantalum::containers::Container> containers =
++      tantalum::containers::List(profile_);
++  for (size_t i = 0; i < containers.size(); ++i) {
++    const int id = IDC_TANTALUM_NEW_CONTAINER_TAB_1 + static_cast<int>(i);
++    if (id <= IDC_TANTALUM_NEW_CONTAINER_TAB_8 &&
++        chrome::IsCommandEnabled(browser, id)) {
++      commands.emplace_back(
++          l10n_util::GetStringFUTF16(
++              IDS_TANTALUM_NEW_NAMED_CONTAINER_TAB_MAC,
++              tantalum::containers::DisplayName(containers[i])),
++          id);
++    }
++  }
+ #endif  // BUILDFLAG(IS_MAC)
+   return commands;
+ }
+diff --git a/chrome/browser/ui/actions/chrome_action_id.h b/chrome/browser/ui/actions/chrome_action_id.h
+index ea8f6b54e2..d10c21df34 100644
+--- a/chrome/browser/ui/actions/chrome_action_id.h
++++ b/chrome/browser/ui/actions/chrome_action_id.h
+@@ -392,10 +392,14 @@
+   E(kActionTantalumCaptureVisiblePage, IDC_TANTALUM_CAPTURE_VISIBLE_PAGE) \
+   E(kActionTantalumCopyDiagnostics, IDC_TANTALUM_COPY_DIAGNOSTICS) \
+   E(kActionTantalumReportProblem, IDC_TANTALUM_REPORT_PROBLEM) \
+-  E(kActionTantalumNewPersonalTab, IDC_TANTALUM_NEW_PERSONAL_TAB) \
+-  E(kActionTantalumNewWorkTab, IDC_TANTALUM_NEW_WORK_TAB) \
+-  E(kActionTantalumNewBankingTab, IDC_TANTALUM_NEW_BANKING_TAB) \
+-  E(kActionTantalumNewShoppingTab, IDC_TANTALUM_NEW_SHOPPING_TAB) \
++  E(kActionTantalumNewContainerTab1, IDC_TANTALUM_NEW_CONTAINER_TAB_1) \
++  E(kActionTantalumNewContainerTab2, IDC_TANTALUM_NEW_CONTAINER_TAB_2) \
++  E(kActionTantalumNewContainerTab3, IDC_TANTALUM_NEW_CONTAINER_TAB_3) \
++  E(kActionTantalumNewContainerTab4, IDC_TANTALUM_NEW_CONTAINER_TAB_4) \
++  E(kActionTantalumNewContainerTab5, IDC_TANTALUM_NEW_CONTAINER_TAB_5) \
++  E(kActionTantalumNewContainerTab6, IDC_TANTALUM_NEW_CONTAINER_TAB_6) \
++  E(kActionTantalumNewContainerTab7, IDC_TANTALUM_NEW_CONTAINER_TAB_7) \
++  E(kActionTantalumNewContainerTab8, IDC_TANTALUM_NEW_CONTAINER_TAB_8) \
+   E(kActionShowTranslate, IDC_SHOW_TRANSLATE) \
+   E(kActionSendTabToSelf, IDC_SEND_TAB_TO_SELF) \
+   E(kActionQrCodeGenerator, IDC_QRCODE_GENERATOR) \
+diff --git a/chrome/browser/ui/browser_actions.cc b/chrome/browser/ui/browser_actions.cc
+index 3652135c29..576a7d3261 100644
+--- a/chrome/browser/ui/browser_actions.cc
++++ b/chrome/browser/ui/browser_actions.cc
+@@ -473,10 +473,14 @@ void BrowserActions::InitializeTantalumActions() {
+            {kActionTantalumCaptureVisiblePage, IDC_TANTALUM_CAPTURE_VISIBLE_PAGE},
+            {kActionTantalumCopyDiagnostics, IDC_TANTALUM_COPY_DIAGNOSTICS},
+            {kActionTantalumReportProblem, IDC_TANTALUM_REPORT_PROBLEM},
+-           {kActionTantalumNewPersonalTab, IDC_TANTALUM_NEW_PERSONAL_TAB},
+-           {kActionTantalumNewWorkTab, IDC_TANTALUM_NEW_WORK_TAB},
+-           {kActionTantalumNewBankingTab, IDC_TANTALUM_NEW_BANKING_TAB},
+-           {kActionTantalumNewShoppingTab, IDC_TANTALUM_NEW_SHOPPING_TAB},
++           {kActionTantalumNewContainerTab1, IDC_TANTALUM_NEW_CONTAINER_TAB_1},
++           {kActionTantalumNewContainerTab2, IDC_TANTALUM_NEW_CONTAINER_TAB_2},
++           {kActionTantalumNewContainerTab3, IDC_TANTALUM_NEW_CONTAINER_TAB_3},
++           {kActionTantalumNewContainerTab4, IDC_TANTALUM_NEW_CONTAINER_TAB_4},
++           {kActionTantalumNewContainerTab5, IDC_TANTALUM_NEW_CONTAINER_TAB_5},
++           {kActionTantalumNewContainerTab6, IDC_TANTALUM_NEW_CONTAINER_TAB_6},
++           {kActionTantalumNewContainerTab7, IDC_TANTALUM_NEW_CONTAINER_TAB_7},
++           {kActionTantalumNewContainerTab8, IDC_TANTALUM_NEW_CONTAINER_TAB_8},
+   };
+   for (const auto& [action_id, command_id] : kCommands) {
+     root_action_item_->AddChild(
+diff --git a/chrome/browser/ui/browser_command_controller.cc b/chrome/browser/ui/browser_command_controller.cc
+index 0b323d31de..b137d2de76 100644
+--- a/chrome/browser/ui/browser_command_controller.cc
++++ b/chrome/browser/ui/browser_command_controller.cc
+@@ -77,6 +77,7 @@
+ #include "chrome/browser/ui/lens/lens_overlay_controller.h"
+ #include "chrome/browser/ui/managed_ui.h"
+ #include "chrome/browser/ui/navigator/browser_navigator.h"
++#include "chrome/browser/ui/navigator/tantalum_containers.h"
+ #include "chrome/browser/ui/page_info/page_info_dialog.h"
+ #include "chrome/browser/ui/passwords/ui_utils.h"
+ #include "chrome/browser/ui/profiles/profile_picker.h"
+@@ -944,17 +945,20 @@ void BrowserCommandController::HandleCommandWithDisposition(
+     case IDC_TANTALUM_REPORT_PROBLEM:
+       ReportProblem(browser_);
+       break;
+-    case IDC_TANTALUM_NEW_PERSONAL_TAB:
+-      NewContainerTab(browser_, "personal");
+-      break;
+-    case IDC_TANTALUM_NEW_WORK_TAB:
+-      NewContainerTab(browser_, "work");
+-      break;
+-    case IDC_TANTALUM_NEW_BANKING_TAB:
+-      NewContainerTab(browser_, "banking");
+-      break;
+-    case IDC_TANTALUM_NEW_SHOPPING_TAB:
+-      NewContainerTab(browser_, "shopping");
++    case IDC_TANTALUM_NEW_CONTAINER_TAB_1:
++    case IDC_TANTALUM_NEW_CONTAINER_TAB_2:
++    case IDC_TANTALUM_NEW_CONTAINER_TAB_3:
++    case IDC_TANTALUM_NEW_CONTAINER_TAB_4:
++    case IDC_TANTALUM_NEW_CONTAINER_TAB_5:
++    case IDC_TANTALUM_NEW_CONTAINER_TAB_6:
++    case IDC_TANTALUM_NEW_CONTAINER_TAB_7:
++    case IDC_TANTALUM_NEW_CONTAINER_TAB_8:
++      // The nth container on the profile's list, if it has that many.
++      if (std::optional<tantalum::containers::Container> container =
++              tantalum::containers::At(
++                  profile(), id - IDC_TANTALUM_NEW_CONTAINER_TAB_1)) {
++        NewContainerTab(browser_, container->key);
++      }
+       break;
+     case IDC_RESTORE_TAB:
+       RestoreTab(browser_);
+@@ -2197,14 +2201,10 @@ void BrowserCommandController::InitCommandState() {
+                                          true);
+   command_updater_->UpdateCommandEnabled(IDC_TANTALUM_COPY_DIAGNOSTICS, true);
+   command_updater_->UpdateCommandEnabled(IDC_TANTALUM_REPORT_PROBLEM, true);
+-  command_updater_->UpdateCommandEnabled(IDC_TANTALUM_NEW_PERSONAL_TAB,
+-                                         supports_tabs);
+-  command_updater_->UpdateCommandEnabled(IDC_TANTALUM_NEW_WORK_TAB,
+-                                         supports_tabs);
+-  command_updater_->UpdateCommandEnabled(IDC_TANTALUM_NEW_BANKING_TAB,
+-                                         supports_tabs);
+-  command_updater_->UpdateCommandEnabled(IDC_TANTALUM_NEW_SHOPPING_TAB,
+-                                         supports_tabs);
++  for (int id = IDC_TANTALUM_NEW_CONTAINER_TAB_1;
++       id <= IDC_TANTALUM_NEW_CONTAINER_TAB_8; ++id) {
++    command_updater_->UpdateCommandEnabled(id, supports_tabs);
++  }
+   command_updater_->UpdateCommandEnabled(IDC_TAB_SCROLL_BUTTONS_TOGGLE_PIN,
+                                          supports_tabs);
+ 
+diff --git a/chrome/browser/ui/cocoa/main_menu_builder.mm b/chrome/browser/ui/cocoa/main_menu_builder.mm
+index b4fae4dbf4..1e21b15aed 100644
+--- a/chrome/browser/ui/cocoa/main_menu_builder.mm
++++ b/chrome/browser/ui/cocoa/main_menu_builder.mm
+@@ -131,14 +131,24 @@ NSMenuItem* BuildFileMenu(NSApplication* nsapp,
+               Item(IDS_TANTALUM_NEW_CONTAINER_TAB_MAC)
+                   .remove_if(is_pwa)
+                   .submenu({
+-                    Item(IDS_TANTALUM_NEW_PERSONAL_TAB_MAC)
+-                        .command_id(IDC_TANTALUM_NEW_PERSONAL_TAB),
+-                    Item(IDS_TANTALUM_NEW_WORK_TAB_MAC)
+-                        .command_id(IDC_TANTALUM_NEW_WORK_TAB),
+-                    Item(IDS_TANTALUM_NEW_BANKING_TAB_MAC)
+-                        .command_id(IDC_TANTALUM_NEW_BANKING_TAB),
+-                    Item(IDS_TANTALUM_NEW_SHOPPING_TAB_MAC)
+-                        .command_id(IDC_TANTALUM_NEW_SHOPPING_TAB),
++                    // Titled and shown for the profile's containers as
++                    // the menu opens.
++                    Item(IDS_TANTALUM_NEW_CONTAINER_TAB_MAC)
++                        .command_id(IDC_TANTALUM_NEW_CONTAINER_TAB_1),
++                    Item(IDS_TANTALUM_NEW_CONTAINER_TAB_MAC)
++                        .command_id(IDC_TANTALUM_NEW_CONTAINER_TAB_2),
++                    Item(IDS_TANTALUM_NEW_CONTAINER_TAB_MAC)
++                        .command_id(IDC_TANTALUM_NEW_CONTAINER_TAB_3),
++                    Item(IDS_TANTALUM_NEW_CONTAINER_TAB_MAC)
++                        .command_id(IDC_TANTALUM_NEW_CONTAINER_TAB_4),
++                    Item(IDS_TANTALUM_NEW_CONTAINER_TAB_MAC)
++                        .command_id(IDC_TANTALUM_NEW_CONTAINER_TAB_5),
++                    Item(IDS_TANTALUM_NEW_CONTAINER_TAB_MAC)
++                        .command_id(IDC_TANTALUM_NEW_CONTAINER_TAB_6),
++                    Item(IDS_TANTALUM_NEW_CONTAINER_TAB_MAC)
++                        .command_id(IDC_TANTALUM_NEW_CONTAINER_TAB_7),
++                    Item(IDS_TANTALUM_NEW_CONTAINER_TAB_MAC)
++                        .command_id(IDC_TANTALUM_NEW_CONTAINER_TAB_8),
+                   }),
+               Item(IDS_NEW_INCOGNITO_WINDOW_MAC)
+                   .command_id(IDC_NEW_INCOGNITO_WINDOW)
+diff --git a/chrome/browser/ui/navigator/BUILD.gn b/chrome/browser/ui/navigator/BUILD.gn
+index 49bde29f3b..aaa66820a7 100644
+--- a/chrome/browser/ui/navigator/BUILD.gn
++++ b/chrome/browser/ui/navigator/BUILD.gn
+@@ -89,6 +89,7 @@ source_set("impl") {
+     ]
+ 
+     deps += [
++      "//chrome/app:generated_resources",
+       "//chrome/browser/ui:browser_ui_prefs",
+       "//components/user_prefs",
+       "//crypto",
+diff --git a/chrome/browser/ui/navigator/tantalum_containers.cc b/chrome/browser/ui/navigator/tantalum_containers.cc
+index 2960c48af1..bfc5ab25a2 100644
+--- a/chrome/browser/ui/navigator/tantalum_containers.cc
++++ b/chrome/browser/ui/navigator/tantalum_containers.cc
+@@ -20,11 +20,14 @@
+ #include "chrome/browser/ui/tantalum_container_prefs.h"
+ #include "components/prefs/pref_service.h"
+ #include "components/user_prefs/user_prefs.h"
++#include "base/strings/utf_string_conversions.h"
+ #include "base/task/thread_pool.h"
++#include "chrome/grit/generated_resources.h"
+ #include "content/public/browser/browser_context.h"
+ #include "services/network/public/mojom/clear_data_filter.mojom.h"
+ #include "services/network/public/mojom/network_context.mojom.h"
+ #include "third_party/blink/public/common/storage_key/storage_key.h"
++#include "ui/base/l10n/l10n_util.h"
+ #include "crypto/hash.h"
+ #include "content/public/browser/site_instance.h"
+ #include "content/public/browser/storage_partition.h"
+@@ -181,6 +184,33 @@ void SweepRemoved(content::BrowserContext* context) {
+                      std::move(keep)));
+ }
+ 
++std::optional<Container> At(content::BrowserContext* context, size_t index) {
++  std::vector<Container> containers = List(context);
++  if (index >= containers.size()) {
++    return std::nullopt;
++  }
++  return std::move(containers[index]);
++}
++
++std::u16string DisplayName(const Container& container) {
++  if (!container.name.empty()) {
++    return base::UTF8ToUTF16(container.name);
++  }
++  if (container.key == "personal") {
++    return l10n_util::GetStringUTF16(IDS_TANTALUM_CONTAINER_PERSONAL);
++  }
++  if (container.key == "work") {
++    return l10n_util::GetStringUTF16(IDS_TANTALUM_CONTAINER_WORK);
++  }
++  if (container.key == "banking") {
++    return l10n_util::GetStringUTF16(IDS_TANTALUM_CONTAINER_BANKING);
++  }
++  if (container.key == "shopping") {
++    return l10n_util::GetStringUTF16(IDS_TANTALUM_CONTAINER_SHOPPING);
++  }
++  return base::UTF8ToUTF16(container.key);
++}
++
+ std::optional<Container> Find(content::BrowserContext* context,
+                               std::string_view key) {
+   for (Container& container : List(context)) {
+diff --git a/chrome/browser/ui/navigator/tantalum_containers.h b/chrome/browser/ui/navigator/tantalum_containers.h
+index d515c318e3..c451037a6f 100644
+--- a/chrome/browser/ui/navigator/tantalum_containers.h
++++ b/chrome/browser/ui/navigator/tantalum_containers.h
+@@ -55,6 +55,13 @@ inline constexpr int kColourCount = 8;
+ // stored list are skipped.
+ std::vector<Container> List(content::BrowserContext* context);
+ 
++// The container at `index` on the profile's list, if there is one.
++std::optional<Container> At(content::BrowserContext* context, size_t index);
++
++// What the UI calls a container: its own name, or for a built-in one that
++// was never renamed, its translated name.
++std::u16string DisplayName(const Container& container);
++
+ // The container with `key`, if the profile still has it.
+ std::optional<Container> Find(content::BrowserContext* context,
+                               std::string_view key);
+diff --git a/chrome/browser/ui/views/frame/browser_native_widget_mac.mm b/chrome/browser/ui/views/frame/browser_native_widget_mac.mm
+index f673757ba9..5227d9dc7c 100644
+--- a/chrome/browser/ui/views/frame/browser_native_widget_mac.mm
++++ b/chrome/browser/ui/views/frame/browser_native_widget_mac.mm
+@@ -34,6 +34,7 @@
+ #import "chrome/browser/ui/cocoa/touchbar/browser_window_touch_bar_controller.h"
+ #include "chrome/browser/ui/immersive/immersive_mode_controller.h"
+ #include "chrome/browser/ui/layout_constants.h"
++#include "chrome/browser/ui/navigator/tantalum_containers.h"
+ #include "chrome/browser/ui/lens/lens_overlay_entry_point_controller.h"
+ #include "chrome/browser/ui/omnibox/omnibox_next_features.h"
+ #include "chrome/browser/ui/tabs/split_tab_metrics.h"
+@@ -444,6 +445,27 @@ void BrowserNativeWidgetMac::ValidateUserInterfaceItem(
+           browser->GetType() == BrowserWindowInterface::Type::TYPE_DEVTOOLS;
+       break;
+     }
++    case IDC_TANTALUM_NEW_CONTAINER_TAB_1:
++    case IDC_TANTALUM_NEW_CONTAINER_TAB_2:
++    case IDC_TANTALUM_NEW_CONTAINER_TAB_3:
++    case IDC_TANTALUM_NEW_CONTAINER_TAB_4:
++    case IDC_TANTALUM_NEW_CONTAINER_TAB_5:
++    case IDC_TANTALUM_NEW_CONTAINER_TAB_6:
++    case IDC_TANTALUM_NEW_CONTAINER_TAB_7:
++    case IDC_TANTALUM_NEW_CONTAINER_TAB_8:
++    {
++      // One item per container on the profile's list.
++      std::optional<tantalum::containers::Container> container =
++          tantalum::containers::At(browser->GetProfile(),
++                                   tag - IDC_TANTALUM_NEW_CONTAINER_TAB_1);
++      result->new_hidden_state = !container;
++      if (container) {
++        result->new_title.emplace(l10n_util::GetStringFUTF16(
++            IDS_TANTALUM_NEW_NAMED_CONTAINER_TAB_MAC,
++            tantalum::containers::DisplayName(*container)));
++      }
++      break;
++    }
+     case IDC_ROUTE_MEDIA: {
+       // Hide this menu option if Media Router is disabled.
+       result->new_hidden_state =
+diff --git a/chrome/browser/ui/views/tabs/tab/tantalum_container_style.cc b/chrome/browser/ui/views/tabs/tab/tantalum_container_style.cc
+index 5b74e893f5..064cd193bd 100644
+--- a/chrome/browser/ui/views/tabs/tab/tantalum_container_style.cc
++++ b/chrome/browser/ui/views/tabs/tab/tantalum_container_style.cc
+@@ -4,11 +4,8 @@
+ 
+ #include "chrome/browser/ui/views/tabs/tab/tantalum_container_style.h"
+ 
+-#include "base/strings/utf_string_conversions.h"
+ #include "chrome/browser/ui/navigator/tantalum_containers.h"
+-#include "chrome/grit/generated_resources.h"
+ #include "content/public/browser/web_contents.h"
+-#include "ui/base/l10n/l10n_util.h"
+ 
+ namespace tantalum::containers {
+ 
+@@ -27,22 +24,6 @@ constexpr SkColor kPalette[kColourCount] = {
+     SkColorSetRGB(0xDC, 0x26, 0x26),  // Red
+ };
+ 
+-std::u16string BuiltInName(std::string_view key) {
+-  if (key == "personal") {
+-    return l10n_util::GetStringUTF16(IDS_TANTALUM_CONTAINER_PERSONAL);
+-  }
+-  if (key == "work") {
+-    return l10n_util::GetStringUTF16(IDS_TANTALUM_CONTAINER_WORK);
+-  }
+-  if (key == "banking") {
+-    return l10n_util::GetStringUTF16(IDS_TANTALUM_CONTAINER_BANKING);
+-  }
+-  if (key == "shopping") {
+-    return l10n_util::GetStringUTF16(IDS_TANTALUM_CONTAINER_SHOPPING);
+-  }
+-  return base::UTF8ToUTF16(key);
+-}
+-
+ }  // namespace
+ 
+ std::optional<Style> StyleOf(content::WebContents* contents) {
+@@ -60,9 +41,7 @@ std::optional<Style> StyleOf(content::WebContents* contents) {
+   if (!container) {
+     return std::nullopt;
+   }
+-  return Style{container->name.empty() ? BuiltInName(key)
+-                                       : base::UTF8ToUTF16(container->name),
+-               kPalette[container->colour]};
++  return Style{DisplayName(*container), kPalette[container->colour]};
+ }
+ 
+ }  // namespace tantalum::containers
+diff --git a/chrome/browser/ui/webui/settings/tantalum_handler.mm b/chrome/browser/ui/webui/settings/tantalum_handler.mm
+index bbb5152534..65d5c21310 100644
+--- a/chrome/browser/ui/webui/settings/tantalum_handler.mm
++++ b/chrome/browser/ui/webui/settings/tantalum_handler.mm
+@@ -91,26 +91,7 @@ std::optional<base::Value> RunLauncher(std::vector<std::string> args) {
+ 
+ namespace containers = tantalum::containers;
+ 
+-// What Settings calls a container: its own name, or for a built-in one that
+-// was never renamed, its translated name.
+-std::u16string DisplayName(const containers::Container& container) {
+-  if (!container.name.empty()) {
+-    return base::UTF8ToUTF16(container.name);
+-  }
+-  if (container.key == "personal") {
+-    return l10n_util::GetStringUTF16(IDS_TANTALUM_CONTAINER_PERSONAL);
+-  }
+-  if (container.key == "work") {
+-    return l10n_util::GetStringUTF16(IDS_TANTALUM_CONTAINER_WORK);
+-  }
+-  if (container.key == "banking") {
+-    return l10n_util::GetStringUTF16(IDS_TANTALUM_CONTAINER_BANKING);
+-  }
+-  if (container.key == "shopping") {
+-    return l10n_util::GetStringUTF16(IDS_TANTALUM_CONTAINER_SHOPPING);
+-  }
+-  return base::UTF8ToUTF16(container.key);
+-}
++using containers::DisplayName;
+ 
+ base::DictValue ContainersValue(Profile* profile) {
+   base::ListValue list;

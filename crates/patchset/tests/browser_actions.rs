@@ -8,7 +8,7 @@
 #![forbid(unsafe_code)]
 #![allow(clippy::unwrap_used, clippy::expect_used)] // test-only crate
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::PathBuf;
 
@@ -110,17 +110,46 @@ fn every_menu_command_tantalum_adds_is_in_the_command_bar() {
     let all = patches();
     let mut menu = BTreeSet::new();
     let mut table = BTreeSet::new();
+    // Commands added per entry of a list run from `FIRST + i` while `id <= LAST`.
+    let mut first = None;
+    let mut last = None;
+    let mut values = BTreeMap::new();
     for (_, text) in &all {
         for line in added_to(text, "chrome/browser/ui/cocoa/main_menu_builder.mm") {
             menu.extend(menu_pattern(line));
         }
         for line in added_to(text, "chrome/browser/autocomplete/chrome_autocomplete_provider_client.cc") {
             table.extend(table_pattern(line));
+            if line.contains("+ static_cast<int>(i)") {
+                first = first_command_id(line);
+            }
+            if let Some(at) = line.find("id <= ") {
+                last = first_command_id(&line[at..]);
+            }
         }
+        for line in added_to(text, "chrome/app/chrome_command_ids.h") {
+            let mut words = line.split_whitespace();
+            if let (Some("#define"), Some(name), Some(value)) = (words.next(), words.next(), words.next())
+                && let Ok(value) = value.parse::<u32>()
+            {
+                values.insert(name.to_string(), value);
+            }
+        }
+    }
+    if let (Some(first), Some(last)) = (first, last) {
+        let (low, high) = (values[&first], values[&last]);
+        table.extend(values.iter().filter(|(_, v)| (low..=high).contains(*v)).map(|(n, _)| n.clone()));
     }
     assert!(menu.len() >= 20, "only {} menu commands found: {menu:?}", menu.len());
     let missing: Vec<_> = menu.difference(&table).collect();
     assert!(missing.is_empty(), "in a Mac menu but not in kTantalumCommands: {missing:?}");
+}
+
+/// The first `IDC_…` name in `line`.
+fn first_command_id(line: &str) -> Option<String> {
+    let at = line.find("IDC_")?;
+    let id: String = line[at..].chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+    Some(id)
 }
 
 /// The `IDC_…` names that follow `prefix` in a line.

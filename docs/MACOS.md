@@ -704,7 +704,8 @@ Not built, and why:
   container's name in the address bar while it's active (it steps
   aside when the address bar is short of room, so the end of the site's
   domain stays readable), and a bar or line in the container's colour
-  on the tab itself. Settings > Tantalum > Containers adds containers
+  on the tab itself. The File menu and the address bar's commands list the profile's own
+  containers by name. Settings > Tantalum > Containers adds containers
   (up to eight), renames or recolours them, and deletes them: deleting
   closes the container's tabs, clears its data at once and removes its
   folder at the next launch. Checked by
@@ -713,8 +714,8 @@ Not built, and why:
   `node macos/tests/container_settings.mjs`,
   `node macos/tests/container_delete.mjs` and
   `TANTALUM_WINDOW_TESTS=1 node macos/tests/container_indicator.mjs`
-  (`separate-storage-in-container-tabs.patch` and the eight container
-  patches after it). The File menu, the little window, Move to Profile and
+  (`separate-storage-in-container-tabs.patch` and the nine container
+  patches after it). The File menu's titles, the little window, Move to Profile and
   the colours are checked by hand.
 - **Three-pane split**: not decided yet.
 - **Touch ID passkeys in iCloud Keychain**: need an Apple Developer team

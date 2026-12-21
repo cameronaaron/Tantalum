@@ -8,7 +8,7 @@
 //
 // Exits non-zero on any failure. Needs Node 22 or later (global WebSocket).
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { testApp } from "./test_app.mjs";
@@ -19,6 +19,16 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const profile = mkdtempSync(join(tmpdir(), "tantalum-cmd-"));
 // Debug pages are off by default; only this throwaway profile turns them on.
 writeFileSync(join(profile, "Local State"), JSON.stringify({ internal_only_uis_enabled: true }));
+// A container list with Work renamed, Personal and Shopping gone and one
+// added: the container commands must follow it.
+mkdirSync(join(profile, "Default"));
+writeFileSync(join(profile, "Default", "Preferences"), JSON.stringify({
+  tantalum: { containers: [
+    { key: "work", name: "Office", colour: 1 },
+    { key: "banking", name: "", colour: 2 },
+    { key: "ctravel", name: "Travel", colour: 5 },
+  ] },
+}));
 const browser = spawn(join(app, "Contents/MacOS/Tantalum Browser"), [
   "--headless=new",
   // Keep the login keychain out of it: with HOME elsewhere, macOS
@@ -114,13 +124,18 @@ try {
     [">capture area", 35031, "Capture Area"],
     [">copy diag", 34096, "Copy Diagnostics"],
     [">report a", 34097, "Report a Problem"],
-    // zone-tabs-into-containers-from-menus.patch: File > New Container Tab.
-    [">new personal", 34110, "New Personal Tab"],
-    [">new work", 34111, "New Work Tab"],
-    [">new banking", 34112, "New Banking Tab"],
-    [">new shopping", 34113, "New Shopping Tab"],
+    // File > New Container Tab: one command per container on the list,
+    // in order, by its name.
+    [">new office", 34110, "New Office Tab"],
+    [">new banking", 34111, "New Banking Tab"],
+    [">new travel", 34112, "New Travel Tab"],
   ]) {
-    check((await resultRows(typed)).some(command(id)), `typing ${typed} offers ${name}`);
+    rows = await resultRows(typed);
+    check(rows.some((r) => command(id)(r) && r.includes(name)), `typing ${typed} offers ${name}`);
+  }
+  const containerCommand = (r) => /tantalum-command\/3411[0-7]\b/.test(r);
+  for (const typed of [">new personal", ">new work tab", ">new shopping"]) {
+    check(!(await resultRows(typed)).some(containerCommand), `typing ${typed} offers no container the list doesn't have`);
   }
   ws.close();
 } catch (e) {
