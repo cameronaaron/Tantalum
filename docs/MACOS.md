@@ -410,10 +410,19 @@ Why these defaults:
   Linux and Android (`has_memory_tagging` in `partition_alloc.gni` at 159).
   On macOS, tagging therefore covers only memory that still comes from the
   system allocator.
-- **Mach IPC restrictions are opt-in.** Apple says they turn some direct
-  Mach messaging into crashes, and Chromium's Mojo transport
-  (`mojo/core/channel_mac.cc`) and `base/apple/mach_port_rendezvous.cc` call
-  `mach_msg` directly.
+- **Mach IPC restrictions stay off: today they kill every helper.**
+  Measured on 2026-12-21 with build 3 packaged `--mach-ipc-restrictions`:
+  the browser starts, but the kernel kills each child the moment it runs
+  (signal 9, `EXC_GUARD` on a Mach port), so no page ever loads. The same
+  build without the key starts clean. The kernel log names two causes:
+  - flavor `0x20`, moving an immovable port: every child sends its own task
+    port to the browser (`GetTaskPort` in `content/child/child_thread_impl.cc`),
+    which the browser uses for memory figures and process priority. Under
+    the restrictions a task port cannot leave its process;
+  - flavor `0x6`, exception behaviour: the crash handler registers with
+    `EXCEPTION_STATE_IDENTITY` (`crashpad_client_mac.cc`), which the
+    restrictions forbid; they accept only identity-protected or state-only
+    handlers.
 - **No `com.apple.developer.hardened-process`.** Measured on this Mac:
   next to `com.apple.security.hardened-process`, it gets an ad hoc signed
   process refused at launch, ten times out of ten, because it needs a
@@ -423,6 +432,28 @@ Why these defaults:
 policies and launches every signed executable, so a key the kernel refuses
 fails the test. A control in the same file signs a copy with the developer
 key and checks that the launch is refused, so the test can tell.
+
+### Plan: turning Mach IPC restrictions on
+
+To do, in this order, before the key becomes the default:
+
+1. **No task ports leave a child.** Behind a feature, children stop
+   answering `GetTaskPort`. The browser reads each child's memory figures by
+   process ID with `proc_pid_rusage`, which needs no task port, and asks the
+   child over Mojo to set its own priority instead of setting it from
+   outside.
+2. **An exception handler the restrictions accept.** Register crashpad with
+   `EXCEPTION_IDENTITY_PROTECTED`, or start it without per-process
+   handlers when the restrictions are on; Tantalum uploads no crash
+   reports, so local reports are all that is lost.
+3. **The new logic in the in-browser Rust crate.** The system calls stay in
+   C++ behind the cxx bridge, as the crate's rules require, but the code that
+   reads what comes back (the `rusage` figures, the priority requests a child
+   sends, the process IDs it reports) is written in safe Rust in
+   `chrome/browser/tantalum_rust`, with its tests in `in_browser_rust.rs`.
+4. **Measure, then flip the default.** Package with
+   `--mach-ipc-restrictions`, run every check in `macos/tests`, and watch the
+   kernel log for `EXC_GUARD`. Only a clean run makes it the default.
 
 ## How close to Vanadium
 
@@ -1448,7 +1479,6 @@ running macOS 27.4, packaged with an ad hoc signature, on 2026-12-19:
   header, the welcome and sign-in pages): about 20 inline SVGs and images
   that `brand` does not replace yet, as in Trivalent on Linux;
 - memory tagging, which needs an M5 Mac;
-- `--mach-ipc-restrictions` with Chromium's Mojo transport;
 - the Rust JPEG, ICO and chunked-transfer decoders on real pages: their
   compatibility and speed against the C++ ones;
 - what `-fstack-protector-strong` and `-fwrapv` cost in binary size and speed

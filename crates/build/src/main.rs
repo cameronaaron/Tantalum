@@ -220,8 +220,9 @@ enum Step {
         /// Hardware memory tagging on Apple M5 and later (no effect before).
         #[arg(long, value_enum, default_value = "soft")]
         memory_tagging: Tagging,
-        /// EXPERIMENTAL: Apple's Mach IPC restrictions; Chromium's IPC uses
-        /// mach_msg directly and may crash under them.
+        /// EXPERIMENTAL: Apple's Mach IPC restrictions. Today the kernel kills
+        /// every helper under them; see "Plan: turning Mach IPC restrictions on"
+        /// in docs/MACOS.md.
         #[arg(long)]
         mach_ipc_restrictions: bool,
         /// The launcher binary (defaults to the one next to this tool).
