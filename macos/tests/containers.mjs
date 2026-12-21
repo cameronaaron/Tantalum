@@ -369,6 +369,61 @@ try {
             got,
         );
     } else check(false, "the test extension loaded");
+
+    // Clear Browsing Data, as the Settings dialog runs it, reaches containers.
+    const settings = await send("Target.createTarget", {
+        url: "chrome://settings/clearBrowserData",
+    });
+    await sleep(2000);
+    const settingsSession = await attach(settings.result.targetId);
+    const cleared = await evaluate(
+        settingsSession,
+        `(async () => {
+            const { sendWithPromise } = await import(
+                "chrome://resources/js/cr.js");
+            await sendWithPromise("initializeClearBrowsingData");
+            await sendWithPromise(
+                "clearBrowsingData", ["browser.clear_data.cookies"], 4);
+            return "cleared";
+        })()`,
+    );
+    check(cleared === "cleared", "Clear Browsing Data ran", cleared);
+    const containerTab = (await pages()).find((p) =>
+        p.url.endsWith("/read?reopened"),
+    );
+    let afterClear = "no container tab";
+    if (containerTab) {
+        const s = await attach(containerTab.targetId);
+        await load(s, `${origin}/read?cleared`);
+        afterClear = await jar(s);
+        await send("Target.closeTarget", { targetId: containerTab.targetId });
+    }
+    check(
+        afterClear === outside,
+        "Clear Browsing Data clears the container",
+        afterClear,
+    );
+
+    // A storage clean-up, which runs after an extension or web app is
+    // removed, keeps containers. The decoy shows it ran.
+    await sleep(3000);
+    await send("Browser.close");
+    await new Promise((r) => browser.once("exit", r));
+    const gcPrefs = JSON.parse(readFileSync(prefsFile, "utf8"));
+    gcPrefs.storage_partitions = { should_garbage_collect: true };
+    writeFileSync(prefsFile, JSON.stringify(gcPrefs));
+    mkdirSync(join(ext, "decoy"));
+    browser = launch([]);
+    ({ send, pages, attach, evaluate, jar, load } = await connect());
+    await sleep(5000);
+    await send("Browser.close");
+    await new Promise((r) => browser.once("exit", r));
+    check(!existsSync(join(ext, "decoy")), "the storage clean-up ran");
+    check(
+        existsSync(join(ext, "tantalum-container")),
+        "the storage clean-up keeps containers",
+        readdirSync(ext),
+    );
 } finally {
     browser.kill();
     server.close();

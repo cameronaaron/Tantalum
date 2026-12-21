@@ -696,9 +696,10 @@ Not built, and why:
   `node macos/tests/containers.mjs` (`separate-storage-in-container-tabs.patch`).
   They also stay in their container through sleep, a relaunch and
   reopening a closed tab
-  (`stay-in-containers-through-sleep-and-restore.patch`). There's no menu
-  for them yet, and Clear Browsing Data doesn't reach them, so don't rely
-  on them yet.
+  (`stay-in-containers-through-sleep-and-restore.patch`), and Clear
+  Browsing Data reaches them (`sweep-containers-with-browsing-data.patch`).
+  History, bookmarks, passwords, autofill, downloads and site permissions
+  are shared with the rest of the profile. There's no menu for them yet.
 - **Three-pane split**: not decided yet.
 - **Touch ID passkeys in iCloud Keychain**: need an Apple Developer team
   and provisioning profile; Tantalum isn't signed with one.

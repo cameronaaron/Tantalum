@@ -1,0 +1,171 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+Looks after container data:
+
+- Clear Browsing Data, and any removal that names no partition, clears
+  the same data with the same filter in every container, so clearing a
+  site or all cookies reaches container tabs too.
+- The storage clean-up that runs after an extension or web app is
+  removed keeps the containers' folder instead of trashing it.
+---
+diff --git a/chrome/browser/browsing_data/BUILD.gn b/chrome/browser/browsing_data/BUILD.gn
+index de381e9a69..1225ecb1c5 100644
+--- a/chrome/browser/browsing_data/BUILD.gn
++++ b/chrome/browser/browsing_data/BUILD.gn
+@@ -215,6 +215,7 @@ source_set("impl") {
+     deps += [
+       "//chrome/browser/profiles/keep_alive",
+       "//chrome/browser/ui/browser_window",
++      "//chrome/browser/ui/navigator",
+       "//chrome/browser/ui/tabs:tab_strip",
+       "//chrome/browser/web_applications",
+       "//chrome/browser/web_applications/isolated_web_apps",
+diff --git a/chrome/browser/browsing_data/chrome_browsing_data_remover_delegate.cc b/chrome/browser/browsing_data/chrome_browsing_data_remover_delegate.cc
+index 103ec3f0aa..15415de6ef 100644
+--- a/chrome/browser/browsing_data/chrome_browsing_data_remover_delegate.cc
++++ b/chrome/browser/browsing_data/chrome_browsing_data_remover_delegate.cc
+@@ -89,6 +89,7 @@
+ #include "chrome/browser/translate/chrome_translate_client.h"
+ #include "chrome/browser/ui/find_bar/find_bar_state.h"
+ #include "chrome/browser/ui/find_bar/find_bar_state_factory.h"
++#include "chrome/browser/ui/navigator/tantalum_containers.h"
+ #include "chrome/browser/webdata_services/web_data_service_factory.h"
+ #include "chrome/common/buildflags.h"
+ #include "chrome/common/url_constants.h"
+@@ -1522,6 +1523,27 @@ void ChromeBrowsingDataRemoverDelegate::RemoveEmbedderData(
+       }
+     }
+   }
++
++  // Tantalum: a removal that names no StoragePartition clears the same data,
++  // with the same filter, in every container. The nested calls name their
++  // partition, so they don't come back here.
++  if (!filter_builder->GetStoragePartitionConfig().has_value()) {
++    const uint64_t container_remove_mask =
++        content::BrowsingDataRemover::DATA_TYPE_ON_STORAGE_PARTITION &
++        remove_mask;
++    if (container_remove_mask &
++        ~content::BrowsingDataRemover::DATA_TYPE_AVOID_CLOSING_CONNECTIONS) {
++      for (const content::StoragePartitionConfig& partition :
++           tantalum::containers::PartitionConfigs(profile_)) {
++        std::unique_ptr<content::BrowsingDataFilterBuilder>
++            container_filter_builder = filter_builder->Copy();
++        container_filter_builder->SetStoragePartitionConfig(partition);
++        profile_->GetBrowsingDataRemover()->RemoveWithFilter(
++            delete_begin, delete_end, container_remove_mask,
++            origin_type_mask, std::move(container_filter_builder));
++      }
++    }
++  }
+ #endif  // !BUILDFLAG(IS_ANDROID)
+ 
+   //////////////////////////////////////////////////////////////////////////////
+diff --git a/chrome/browser/ui/navigator/tantalum_containers.cc b/chrome/browser/ui/navigator/tantalum_containers.cc
+index e90eee824a..b2b59807ff 100644
+--- a/chrome/browser/ui/navigator/tantalum_containers.cc
++++ b/chrome/browser/ui/navigator/tantalum_containers.cc
+@@ -32,6 +32,17 @@ std::optional<std::string> KeyForName(std::string_view name) {
+   return std::nullopt;
+ }
+ 
++std::vector<content::StoragePartitionConfig> PartitionConfigs(
++    content::BrowserContext* context) {
++  std::vector<content::StoragePartitionConfig> configs;
++  for (std::string_view key : kBuiltIn) {
++    configs.push_back(content::StoragePartitionConfig::Create(
++        context, kPartitionDomain, std::string(key),
++        context->IsOffTheRecord()));
++  }
++  return configs;
++}
++
+ std::string ContainerOf(content::SiteInstance& site_instance) {
+   content::StoragePartition* partition =
+       site_instance.GetBrowserContext()->GetStoragePartition(&site_instance);
+diff --git a/chrome/browser/ui/navigator/tantalum_containers.h b/chrome/browser/ui/navigator/tantalum_containers.h
+index 52b40b9442..8698db36e2 100644
+--- a/chrome/browser/ui/navigator/tantalum_containers.h
++++ b/chrome/browser/ui/navigator/tantalum_containers.h
+@@ -12,6 +12,7 @@
+ #include <optional>
+ #include <string>
+ #include <string_view>
++#include <vector>
+ 
+ #include "base/memory/scoped_refptr.h"
+ 
+@@ -20,6 +21,7 @@ class GURL;
+ namespace content {
+ class BrowserContext;
+ class SiteInstance;
++class StoragePartitionConfig;
+ class WebContents;
+ }  // namespace content
+ 
+@@ -38,6 +40,10 @@ inline constexpr char kExtraDataKey[] = "tantalum_container";
+ // The key of the built-in container called `name`, ignoring case.
+ std::optional<std::string> KeyForName(std::string_view name);
+ 
++// The partitions of every built-in container in `context`.
++std::vector<content::StoragePartitionConfig> PartitionConfigs(
++    content::BrowserContext* context);
++
+ // The container a tab's page or a SiteInstance lives in; empty for none.
+ std::string ContainerOf(content::WebContents& contents);
+ std::string ContainerOf(content::SiteInstance& site_instance);
+diff --git a/chrome/browser/web_applications/BUILD.gn b/chrome/browser/web_applications/BUILD.gn
+index 27ecd56699..fac59b6e90 100644
+--- a/chrome/browser/web_applications/BUILD.gn
++++ b/chrome/browser/web_applications/BUILD.gn
+@@ -541,6 +541,7 @@ source_set("web_applications") {
+     "//base",
+     "//base:i18n",
+     "//build:branding_buildflags",
++    "//chrome/browser/ui/navigator",
+     "//chrome/app/resources:platform_locale_settings",
+     "//chrome/app/theme:chrome_unscaled_resources",
+     "//chrome/browser:browser_process",
+diff --git a/chrome/browser/web_applications/commands/garbage_collect_storage_partitions_command.cc b/chrome/browser/web_applications/commands/garbage_collect_storage_partitions_command.cc
+index d44d0186e9..9b3bfaf85b 100644
+--- a/chrome/browser/web_applications/commands/garbage_collect_storage_partitions_command.cc
++++ b/chrome/browser/web_applications/commands/garbage_collect_storage_partitions_command.cc
+@@ -15,12 +15,15 @@
+ #include "base/memory/weak_ptr.h"
+ #include "base/values.h"
+ #include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/ui/navigator/tantalum_containers.h"
+ #include "chrome/browser/web_applications/extensions_manager.h"
+ #include "chrome/browser/web_applications/locks/all_apps_lock.h"
+ #include "chrome/browser/web_applications/web_app_isolation_delegate.h"
+ #include "chrome/browser/web_applications/web_app_registrar.h"
+ #include "chrome/common/pref_names.h"
+ #include "components/prefs/pref_service.h"
++#include "content/public/browser/storage_partition.h"
++#include "content/public/browser/storage_partition_config.h"
+ 
+ namespace web_app {
+ 
+@@ -74,6 +77,14 @@ void GarbageCollectStoragePartitionsCommand::DoGarbageCollection() {
+   // Get all paths from Web App system.
+   allowlist.merge(lock_->isolation_delegate().GetIsolatedStoragePaths());
+ 
++  // Tantalum: keep containers. Any one container's path keeps the folder
++  // every container shares.
++  allowlist.insert(
++      profile_
++          ->GetStoragePartition(
++              tantalum::containers::PartitionConfigs(profile_).front())
++          ->GetPath());
++
+   base::ListValue* debug_paths =
+       GetMutableDebugValue().EnsureList("allow_list_paths");
+   for (const auto& path : allowlist) {
