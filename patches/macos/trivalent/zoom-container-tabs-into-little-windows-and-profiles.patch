@@ -1,0 +1,150 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+Keeps a container tab in its container when it moves. Open Link in Little
+Window opens the little window's tab in the page's container, and Move to
+Profile reopens the tab in the same container in the other profile.
+---
+diff --git a/chrome/browser/renderer_context_menu/render_view_context_menu.cc b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
+index ffb1f4a408..8864121cd4 100644
+--- a/chrome/browser/renderer_context_menu/render_view_context_menu.cc
++++ b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
+@@ -130,6 +130,7 @@
+ #include "chrome/browser/ui/location_bar/location_bar.h"
+ #include "chrome/browser/ui/navigator/browser_navigator.h"
+ #include "chrome/browser/ui/navigator/browser_navigator_params.h"
++#include "chrome/browser/ui/navigator/tantalum_containers.h"
+ #include "chrome/browser/ui/omnibox/omnibox_controller.h"
+ #include "chrome/browser/ui/omnibox/omnibox_edit_model.h"
+ #include "chrome/browser/ui/omnibox/omnibox_view.h"
+@@ -4095,9 +4096,11 @@ void RenderViewContextMenu::ExecuteCommand(int id, int event_flags) {
+ #if BUILDFLAG(IS_MAC)
+     case IDC_TANTALUM_CONTENT_CONTEXT_OPENLINKLITTLEWINDOW: {
+       // Tantalum: open the little window in this profile (incognito stays
+-      // incognito), then load the link in its tab the way "Open link in new
+-      // window" would, with the same referrer and initiator.
+-      BrowserWindowInterface* little = chrome::OpenLittleWindow(GetProfile());
++      // incognito) and this page's container, then load the link in its tab
++      // the way "Open link in new window" would, with the same referrer.
++      BrowserWindowInterface* little = chrome::OpenLittleWindow(
++          GetProfile(),
++          tantalum::containers::ContainerOf(*source_web_contents_));
+       content::WebContents* contents =
+           little ? little->GetTabStripModel()->GetActiveWebContents()
+                  : nullptr;
+diff --git a/chrome/browser/ui/browser_commands.cc b/chrome/browser/ui/browser_commands.cc
+index a2f2fea818..0939b1d032 100644
+--- a/chrome/browser/ui/browser_commands.cc
++++ b/chrome/browser/ui/browser_commands.cc
+@@ -105,6 +105,7 @@
+ #include "chrome/browser/ui/location_bar/location_bar.h"
+ #include "chrome/browser/ui/navigator/browser_navigator.h"
+ #include "chrome/browser/ui/navigator/browser_navigator_params.h"
++#include "chrome/browser/ui/navigator/tantalum_containers.h"
+ #include "chrome/browser/ui/omnibox/omnibox_controller.h"
+ #include "chrome/browser/ui/omnibox/omnibox_edit_model.h"
+ #include "chrome/browser/ui/omnibox/omnibox_next_features.h"
+@@ -1369,7 +1370,8 @@ void NewLittleWindow(Profile* profile) {
+   }
+ }
+ 
+-BrowserWindowInterface* OpenLittleWindow(Profile* profile) {
++BrowserWindowInterface* OpenLittleWindow(Profile* profile,
++                                         std::string_view container) {
+   if (GetBrowserWindowCreationStatusForProfile(*profile) !=
+           BrowserWindowInterface::CreationStatus::kOk ||
+       profile->ShutdownStarted()) {
+@@ -1401,7 +1403,17 @@ BrowserWindowInterface* OpenLittleWindow(Profile* profile) {
+   if (!browser) {
+     return nullptr;
+   }
+-  AddTabAt(browser, GURL(), -1, true);
++  if (container.empty()) {
++    AddTabAt(browser, GURL(), -1, true);
++  } else {
++    NavigateParams tab(browser, GURL(chrome::kChromeUINewTabURL),
++                       ui::PAGE_TRANSITION_TYPED);
++    tab.disposition = ui::mojom::WindowOpenDisposition::kNewForegroundTab;
++    tab.tantalum_container = std::string(container);
++    tab.web_app_navigation_data.emplace();
++    tab.web_app_navigation_data->SetNavigationCapturingForceOff(true);
++    Navigate(&tab);
++  }
+   browser->GetWindow()->Show();
+   return browser;
+ }
+@@ -3673,6 +3685,7 @@ void MoveTabsToProfile(BrowserWindowInterface* browser,
+     tabs::TabHandle handle;
+     GURL url;
+     bool pinned;
++    std::string container;
+   };
+   std::vector<MovingTab> moving;
+   for (int index : indices) {
+@@ -3685,7 +3698,8 @@ void MoveTabsToProfile(BrowserWindowInterface* browser,
+     if (!url.is_valid() || url.is_empty()) {
+       url = contents->GetVisibleURL();
+     }
+-    moving.push_back({tab->GetHandle(), url, tab->IsPinned()});
++    moving.push_back({tab->GetHandle(), url, tab->IsPinned(),
++                      tantalum::containers::ContainerOf(*contents)});
+   }
+   if (moving.empty()) {
+     return;
+@@ -3698,9 +3712,28 @@ void MoveTabsToProfile(BrowserWindowInterface* browser,
+               return;
+             }
+             for (size_t i = 0; i < moving.size(); ++i) {
+-              chrome::AddTabAt(target, moving[i].url, /*index=*/-1,
+-                               /*foreground=*/i + 1 == moving.size(),
+-                               /*group=*/std::nullopt, moving[i].pinned);
++              const bool foreground = i + 1 == moving.size();
++              if (moving[i].container.empty()) {
++                chrome::AddTabAt(target, moving[i].url, /*index=*/-1,
++                                 foreground, /*group=*/std::nullopt,
++                                 moving[i].pinned);
++                continue;
++              }
++              // A container tab opens in the same container there.
++              NavigateParams tab(target, moving[i].url,
++                                 ui::PAGE_TRANSITION_TYPED);
++              tab.disposition =
++                  foreground
++                      ? ui::mojom::WindowOpenDisposition::kNewForegroundTab
++                      : ui::mojom::WindowOpenDisposition::kNewBackgroundTab;
++              if (moving[i].pinned) {
++                tab.tabstrip_add_types |= AddTabTypes::ADD_PINNED;
++              }
++              tab.tantalum_container = moving[i].container;
++              tab.web_app_navigation_data.emplace();
++              tab.web_app_navigation_data->SetNavigationCapturingForceOff(
++                  true);
++              Navigate(&tab);
+             }
+             // Only now that every tab is open in the other profile do the
+             // originals close. Each is looked up again: its window may have
+diff --git a/chrome/browser/ui/browser_commands.h b/chrome/browser/ui/browser_commands.h
+index 0bffaf2785..cc52a0f9e3 100644
+--- a/chrome/browser/ui/browser_commands.h
++++ b/chrome/browser/ui/browser_commands.h
+@@ -143,8 +143,10 @@ void NewWindow(BrowserWindowInterface* browser);
+ // focused. Links that open new tabs from it go to the main window.
+ void NewLittleWindow(Profile* profile);
+ // Tantalum: opens and shows a little window with one new tab; returns null
+-// if no window can be opened for |profile|.
+-BrowserWindowInterface* OpenLittleWindow(Profile* profile);
++// if no window can be opened for |profile|. A non-empty |container| opens
++// that tab in the container.
++BrowserWindowInterface* OpenLittleWindow(Profile* profile,
++                                         std::string_view container = {});
+ // Tantalum: moves a little window's page into the profile's main window (or
+ // a new one), which closes the little window.
+ void MoveLittleWindowTabToMainWindow(BrowserWindowInterface* browser);

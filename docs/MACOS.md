@@ -692,14 +692,17 @@ Not built, and why:
 - **Containers**: in progress. File > New Container Tab, the address
   bar's commands or `--tantalum-container=<name>` at launch open a tab in
   Personal, Work, Banking or Shopping. Each container keeps its own
-  cookies, site storage and cache. Links, Command-clicks and pop-ups stay
-  in it, and so do tabs that sleep, are restored after a relaunch or are
-  reopened; Clear Browsing Data reaches it too. History, bookmarks,
+  cookies, site storage and cache. Links, Command-clicks, split clicks and
+  pop-ups stay in it, and so do tabs that sleep, are restored after a
+  relaunch or are reopened; Clear Browsing Data reaches it too. Open Link in
+  Little Window and Move to Profile keep the container. History, bookmarks,
   passwords, autofill, downloads and site permissions are shared with the
-  rest of the profile. Container tabs don't look different yet, and
-  containers can't be added, renamed or deleted. Checked by
+  rest of the profile. Clearing browsing data creates the four containers'
+  folders if they don't exist yet. Container tabs don't look different yet,
+  and containers can't be added, renamed or deleted. Checked by
   `node macos/tests/containers.mjs` (`separate-storage-in-container-tabs.patch`
-  and the three container patches after it).
+  and the four container patches after it). The File menu, the little
+  window and Move to Profile are checked by hand.
 - **Three-pane split**: not decided yet.
 - **Touch ID passkeys in iCloud Keychain**: need an Apple Developer team
   and provisioning profile; Tantalum isn't signed with one.
