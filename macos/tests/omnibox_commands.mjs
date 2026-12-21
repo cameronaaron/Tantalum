@@ -114,6 +114,11 @@ try {
     [">capture area", 35031, "Capture Area"],
     [">copy diag", 34096, "Copy Diagnostics"],
     [">report a", 34097, "Report a Problem"],
+    // zone-tabs-into-containers-from-menus.patch: File > New Container Tab.
+    [">new personal", 34110, "New Personal Tab"],
+    [">new work", 34111, "New Work Tab"],
+    [">new banking", 34112, "New Banking Tab"],
+    [">new shopping", 34113, "New Shopping Tab"],
   ]) {
     check((await resultRows(typed)).some(command(id)), `typing ${typed} offers ${name}`);
   }

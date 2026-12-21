@@ -167,6 +167,19 @@ try {
         await jar(work),
     );
 
+    // File > New Container Tab opens a new tab page in the container; an
+    // address typed there must stay in it. Headless takes one launch URL, so
+    // the container tab goes to its new tab page and back.
+    await load(work, "chrome://newtab");
+    await load(work, `${origin}/read?typed-on-new-tab`);
+    const typed = await jar(work);
+    check(
+        typed === inContainer,
+        "an address typed on a container's new tab page stays in it",
+        typed,
+    );
+    await load(work, `${origin}/set`);
+
     const plain = await send("Target.createTarget", {
         url: `${origin}/read?plain`,
     });

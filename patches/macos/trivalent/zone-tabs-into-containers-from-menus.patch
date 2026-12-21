@@ -1,0 +1,208 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+Adds File > New Container Tab, with New Personal Tab, New Work Tab, New
+Banking Tab and New Shopping Tab. Each opens a new tab page in that
+container, and is in the address bar's commands too.
+---
+diff --git a/chrome/app/chrome_command_ids.h b/chrome/app/chrome_command_ids.h
+index 36fa040b0d..71d2fdaba7 100644
+--- a/chrome/app/chrome_command_ids.h
++++ b/chrome/app/chrome_command_ids.h
+@@ -89,6 +89,11 @@
+ #define IDC_TANTALUM_CAPTURE_VISIBLE_PAGE 34095
+ #define IDC_TANTALUM_COPY_DIAGNOSTICS   34096
+ #define IDC_TANTALUM_REPORT_PROBLEM     34097
++// Tantalum: open a new tab in a container (File > New Container Tab).
++#define IDC_TANTALUM_NEW_PERSONAL_TAB   34110
++#define IDC_TANTALUM_NEW_WORK_TAB       34111
++#define IDC_TANTALUM_NEW_BANKING_TAB    34112
++#define IDC_TANTALUM_NEW_SHOPPING_TAB   34113
+ #define IDC_SEARCH                      34035
+ #define IDC_MINIMIZE_WINDOW             34046
+ #define IDC_MAXIMIZE_WINDOW             34047
+diff --git a/chrome/app/generated_resources.grd b/chrome/app/generated_resources.grd
+index 460b74ccf1..ab9ae99464 100644
+--- a/chrome/app/generated_resources.grd
++++ b/chrome/app/generated_resources.grd
+@@ -15103,6 +15103,21 @@ Please help our engineers fix this problem. Tell us what happened right before y
+         <message name="IDS_TANTALUM_REPORT_PROBLEM_MAC" desc="In Title Case: The Mac Help menu item that opens a new bug report on the browser's project page, with the browser and system versions filled in.">
+           Report a Problem...
+         </message>
++        <message name="IDS_TANTALUM_NEW_CONTAINER_TAB_MAC" desc="In Title Case: The Mac File menu item whose submenu opens a new tab in a container, a set of tabs with cookies and site data of their own.">
++          New Container Tab
++        </message>
++        <message name="IDS_TANTALUM_NEW_PERSONAL_TAB_MAC" desc="In Title Case: The Mac menu item that opens a new tab in the Personal container, which keeps its own cookies and site data.">
++          New Personal Tab
++        </message>
++        <message name="IDS_TANTALUM_NEW_WORK_TAB_MAC" desc="In Title Case: The Mac menu item that opens a new tab in the Work container, which keeps its own cookies and site data.">
++          New Work Tab
++        </message>
++        <message name="IDS_TANTALUM_NEW_BANKING_TAB_MAC" desc="In Title Case: The Mac menu item that opens a new tab in the Banking container, which keeps its own cookies and site data.">
++          New Banking Tab
++        </message>
++        <message name="IDS_TANTALUM_NEW_SHOPPING_TAB_MAC" desc="In Title Case: The Mac menu item that opens a new tab in the Shopping container, which keeps its own cookies and site data.">
++          New Shopping Tab
++        </message>
+         <message name="IDS_TANTALUM_KEEP_WINDOW_ON_TOP_MAC" desc="In Title Case: The Mac Window menu item, with a check mark, that keeps this window above the windows of other apps.">
+           Keep Window on Top
+         </message>
+diff --git a/chrome/browser/autocomplete/chrome_autocomplete_provider_client.cc b/chrome/browser/autocomplete/chrome_autocomplete_provider_client.cc
+index 4bd83ca00a..4bc6f59d71 100644
+--- a/chrome/browser/autocomplete/chrome_autocomplete_provider_client.cc
++++ b/chrome/browser/autocomplete/chrome_autocomplete_provider_client.cc
+@@ -993,6 +993,10 @@ constexpr TantalumCommand kTantalumCommands[] = {
+     {IDC_TANTALUM_CAPTURE_VISIBLE_PAGE, IDS_TANTALUM_CAPTURE_VISIBLE_PAGE_MAC},
+     {IDC_TANTALUM_COPY_DIAGNOSTICS, IDS_TANTALUM_COPY_DIAGNOSTICS_MAC},
+     {IDC_TANTALUM_REPORT_PROBLEM, IDS_TANTALUM_REPORT_PROBLEM_MAC},
++    {IDC_TANTALUM_NEW_PERSONAL_TAB, IDS_TANTALUM_NEW_PERSONAL_TAB_MAC},
++    {IDC_TANTALUM_NEW_WORK_TAB, IDS_TANTALUM_NEW_WORK_TAB_MAC},
++    {IDC_TANTALUM_NEW_BANKING_TAB, IDS_TANTALUM_NEW_BANKING_TAB_MAC},
++    {IDC_TANTALUM_NEW_SHOPPING_TAB, IDS_TANTALUM_NEW_SHOPPING_TAB_MAC},
+     {IDC_TANTALUM_COPY_TAB_ADDRESSES, IDS_TANTALUM_COPY_TAB_ADDRESSES_MAC},
+     {IDC_TANTALUM_COPY_TAB_ADDRESSES_AS_MARKDOWN,
+      IDS_TANTALUM_COPY_TAB_ADDRESSES_AS_MARKDOWN_MAC},
+diff --git a/chrome/browser/ui/actions/chrome_action_id.h b/chrome/browser/ui/actions/chrome_action_id.h
+index ae9e6c0187..ea8f6b54e2 100644
+--- a/chrome/browser/ui/actions/chrome_action_id.h
++++ b/chrome/browser/ui/actions/chrome_action_id.h
+@@ -392,6 +392,10 @@
+   E(kActionTantalumCaptureVisiblePage, IDC_TANTALUM_CAPTURE_VISIBLE_PAGE) \
+   E(kActionTantalumCopyDiagnostics, IDC_TANTALUM_COPY_DIAGNOSTICS) \
+   E(kActionTantalumReportProblem, IDC_TANTALUM_REPORT_PROBLEM) \
++  E(kActionTantalumNewPersonalTab, IDC_TANTALUM_NEW_PERSONAL_TAB) \
++  E(kActionTantalumNewWorkTab, IDC_TANTALUM_NEW_WORK_TAB) \
++  E(kActionTantalumNewBankingTab, IDC_TANTALUM_NEW_BANKING_TAB) \
++  E(kActionTantalumNewShoppingTab, IDC_TANTALUM_NEW_SHOPPING_TAB) \
+   E(kActionShowTranslate, IDC_SHOW_TRANSLATE) \
+   E(kActionSendTabToSelf, IDC_SEND_TAB_TO_SELF) \
+   E(kActionQrCodeGenerator, IDC_QRCODE_GENERATOR) \
+diff --git a/chrome/browser/ui/browser_actions.cc b/chrome/browser/ui/browser_actions.cc
+index 174482e3b6..3652135c29 100644
+--- a/chrome/browser/ui/browser_actions.cc
++++ b/chrome/browser/ui/browser_actions.cc
+@@ -473,6 +473,10 @@ void BrowserActions::InitializeTantalumActions() {
+            {kActionTantalumCaptureVisiblePage, IDC_TANTALUM_CAPTURE_VISIBLE_PAGE},
+            {kActionTantalumCopyDiagnostics, IDC_TANTALUM_COPY_DIAGNOSTICS},
+            {kActionTantalumReportProblem, IDC_TANTALUM_REPORT_PROBLEM},
++           {kActionTantalumNewPersonalTab, IDC_TANTALUM_NEW_PERSONAL_TAB},
++           {kActionTantalumNewWorkTab, IDC_TANTALUM_NEW_WORK_TAB},
++           {kActionTantalumNewBankingTab, IDC_TANTALUM_NEW_BANKING_TAB},
++           {kActionTantalumNewShoppingTab, IDC_TANTALUM_NEW_SHOPPING_TAB},
+   };
+   for (const auto& [action_id, command_id] : kCommands) {
+     root_action_item_->AddChild(
+diff --git a/chrome/browser/ui/browser_command_controller.cc b/chrome/browser/ui/browser_command_controller.cc
+index 1916bcb499..0b323d31de 100644
+--- a/chrome/browser/ui/browser_command_controller.cc
++++ b/chrome/browser/ui/browser_command_controller.cc
+@@ -944,6 +944,18 @@ void BrowserCommandController::HandleCommandWithDisposition(
+     case IDC_TANTALUM_REPORT_PROBLEM:
+       ReportProblem(browser_);
+       break;
++    case IDC_TANTALUM_NEW_PERSONAL_TAB:
++      NewContainerTab(browser_, "personal");
++      break;
++    case IDC_TANTALUM_NEW_WORK_TAB:
++      NewContainerTab(browser_, "work");
++      break;
++    case IDC_TANTALUM_NEW_BANKING_TAB:
++      NewContainerTab(browser_, "banking");
++      break;
++    case IDC_TANTALUM_NEW_SHOPPING_TAB:
++      NewContainerTab(browser_, "shopping");
++      break;
+     case IDC_RESTORE_TAB:
+       RestoreTab(browser_);
+       break;
+@@ -2185,6 +2197,14 @@ void BrowserCommandController::InitCommandState() {
+                                          true);
+   command_updater_->UpdateCommandEnabled(IDC_TANTALUM_COPY_DIAGNOSTICS, true);
+   command_updater_->UpdateCommandEnabled(IDC_TANTALUM_REPORT_PROBLEM, true);
++  command_updater_->UpdateCommandEnabled(IDC_TANTALUM_NEW_PERSONAL_TAB,
++                                         supports_tabs);
++  command_updater_->UpdateCommandEnabled(IDC_TANTALUM_NEW_WORK_TAB,
++                                         supports_tabs);
++  command_updater_->UpdateCommandEnabled(IDC_TANTALUM_NEW_BANKING_TAB,
++                                         supports_tabs);
++  command_updater_->UpdateCommandEnabled(IDC_TANTALUM_NEW_SHOPPING_TAB,
++                                         supports_tabs);
+   command_updater_->UpdateCommandEnabled(IDC_TAB_SCROLL_BUTTONS_TOGGLE_PIN,
+                                          supports_tabs);
+ 
+diff --git a/chrome/browser/ui/browser_commands.cc b/chrome/browser/ui/browser_commands.cc
+index 6d5ffcbf3e..a2f2fea818 100644
+--- a/chrome/browser/ui/browser_commands.cc
++++ b/chrome/browser/ui/browser_commands.cc
+@@ -2140,6 +2140,18 @@ void ReportProblem(BrowserWindowInterface* browser) {
+       ui::mojom::WindowOpenDisposition::kNewForegroundTab);
+ }
+ 
++void NewContainerTab(BrowserWindowInterface* browser,
++                     std::string_view container) {
++  NavigateParams params(browser, GURL(chrome::kChromeUINewTabURL),
++                        ui::PAGE_TRANSITION_TYPED);
++  params.disposition = ui::mojom::WindowOpenDisposition::kNewForegroundTab;
++  params.window_action = NavigateParams::WindowAction::kShowWindow;
++  params.tantalum_container = std::string(container);
++  params.web_app_navigation_data.emplace();
++  params.web_app_navigation_data->SetNavigationCapturingForceOff(true);
++  Navigate(&params);
++}
++
+ namespace {
+ 
+ // Runs Clean Up Tabs or Group Tabs by Site over every ordinary window: not
+diff --git a/chrome/browser/ui/browser_commands.h b/chrome/browser/ui/browser_commands.h
+index bc76dd59a4..0bffaf2785 100644
+--- a/chrome/browser/ui/browser_commands.h
++++ b/chrome/browser/ui/browser_commands.h
+@@ -7,6 +7,7 @@
+ 
+ #include <optional>
+ #include <string>
++#include <string_view>
+ #include <vector>
+ 
+ #include "base/memory/weak_ptr.h"
+@@ -253,6 +254,9 @@ void CopyDiagnostics();
+ // Tantalum: opens a new issue on Tantalum's project page in a new tab, with
+ // TantalumDiagnostics() filled in. Nothing is sent until the user submits it.
+ void ReportProblem(BrowserWindowInterface* browser);
++// Tantalum: opens a new tab page in the built-in container `container`.
++void NewContainerTab(BrowserWindowInterface* browser,
++                     std::string_view container);
+ // Tantalum: reopens the tabs at `indices` in the profile at `profile_path`
+ // (its last window, or a new one) and then closes them here, so they land
+ // in Recently Closed. Pages reload in the other profile with its cookies
+diff --git a/chrome/browser/ui/cocoa/main_menu_builder.mm b/chrome/browser/ui/cocoa/main_menu_builder.mm
+index 4e50c86341..b4fae4dbf4 100644
+--- a/chrome/browser/ui/cocoa/main_menu_builder.mm
++++ b/chrome/browser/ui/cocoa/main_menu_builder.mm
+@@ -128,6 +128,18 @@ NSMenuItem* BuildFileMenu(NSApplication* nsapp,
+               Item(IDS_TANTALUM_NEW_LITTLE_WINDOW_MAC)
+                   .command_id(IDC_TANTALUM_NEW_LITTLE_WINDOW)
+                   .remove_if(is_pwa),
++              Item(IDS_TANTALUM_NEW_CONTAINER_TAB_MAC)
++                  .remove_if(is_pwa)
++                  .submenu({
++                    Item(IDS_TANTALUM_NEW_PERSONAL_TAB_MAC)
++                        .command_id(IDC_TANTALUM_NEW_PERSONAL_TAB),
++                    Item(IDS_TANTALUM_NEW_WORK_TAB_MAC)
++                        .command_id(IDC_TANTALUM_NEW_WORK_TAB),
++                    Item(IDS_TANTALUM_NEW_BANKING_TAB_MAC)
++                        .command_id(IDC_TANTALUM_NEW_BANKING_TAB),
++                    Item(IDS_TANTALUM_NEW_SHOPPING_TAB_MAC)
++                        .command_id(IDC_TANTALUM_NEW_SHOPPING_TAB),
++                  }),
+               Item(IDS_NEW_INCOGNITO_WINDOW_MAC)
+                   .command_id(IDC_NEW_INCOGNITO_WINDOW)
+                   .remove_if(is_pwa),
