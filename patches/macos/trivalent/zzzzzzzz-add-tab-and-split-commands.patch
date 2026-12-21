@@ -1,0 +1,1036 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+Adds tab and split commands to the menus and the command bar.
+View > Darken This Site turns adaptive dark mode off for one site, kept
+as a block on the auto-dark-web-content site setting. Tab > Rename Tab
+gives a tab its own title, and a pinned tab remembers the page it was
+pinned on, so Go Back to Pinned Page returns to it; both are saved with
+the session. Split views gain a new split below and moving the top or
+bottom page. The command bar now runs list-driven commands such as
+container tabs, not only the fixed table.
+---
+diff --git a/chrome/app/chrome_command_ids.h b/chrome/app/chrome_command_ids.h
+index 8572b0107c..8ec5e7f9f9 100644
+--- a/chrome/app/chrome_command_ids.h
++++ b/chrome/app/chrome_command_ids.h
+@@ -89,6 +89,8 @@
+ #define IDC_TANTALUM_CAPTURE_VISIBLE_PAGE 34095
+ #define IDC_TANTALUM_COPY_DIAGNOSTICS   34096
+ #define IDC_TANTALUM_REPORT_PROBLEM     34097
++// Tantalum: turn adaptive dark mode off or on for the page's site (View menu).
++#define IDC_TANTALUM_DARKEN_SITE        34098
+ // Tantalum: open a new tab in the profile's first to eighth container
+ // (File > New Container Tab).
+ #define IDC_TANTALUM_NEW_CONTAINER_TAB_1 34110
+@@ -99,6 +101,13 @@
+ #define IDC_TANTALUM_NEW_CONTAINER_TAB_6 34115
+ #define IDC_TANTALUM_NEW_CONTAINER_TAB_7 34116
+ #define IDC_TANTALUM_NEW_CONTAINER_TAB_8 34117
++// Tantalum: name the active tab, send a pinned tab back to its pinned page
++// (Tab menu), and split views with one page above the other.
++#define IDC_TANTALUM_RENAME_TAB 34118
++#define IDC_TANTALUM_RETURN_TO_PINNED_PAGE 34119
++#define IDC_TANTALUM_NEW_SPLIT_BELOW 34120
++#define IDC_TANTALUM_MOVE_SPLIT_PAGE_UP 34121
++#define IDC_TANTALUM_MOVE_SPLIT_PAGE_DOWN 34122
+ #define IDC_SEARCH                      34035
+ #define IDC_MINIMIZE_WINDOW             34046
+ #define IDC_MAXIMIZE_WINDOW             34047
+diff --git a/chrome/app/generated_resources.grd b/chrome/app/generated_resources.grd
+index 7ec1ee50b7..da830e70a9 100644
+--- a/chrome/app/generated_resources.grd
++++ b/chrome/app/generated_resources.grd
+@@ -15097,6 +15097,30 @@ Please help our engineers fix this problem. Tell us what happened right before y
+         <message name="IDS_TANTALUM_SWAP_SPLIT_PANES_MAC" desc="In Title Case: The Mac Tab menu item that swaps the left and right pages of the split view the current tab is in.">
+           Swap Sides of Split
+         </message>
++        <message name="IDS_TANTALUM_NEW_SPLIT_BELOW_MAC" desc="In Title Case: The Mac Tab menu item that opens a new tab in a split view below the current tab, one page above the other.">
++          Add Tab to New Split Below
++        </message>
++        <message name="IDS_TANTALUM_MOVE_SPLIT_PAGE_UP_MAC" desc="In Title Case: The Mac Tab menu item that moves the current page to the top of a split view whose pages are one above the other.">
++          Move Page Up in Split
++        </message>
++        <message name="IDS_TANTALUM_MOVE_SPLIT_PAGE_DOWN_MAC" desc="In Title Case: The Mac Tab menu item that moves the current page to the bottom of a split view whose pages are one above the other.">
++          Move Page Down in Split
++        </message>
++        <message name="IDS_TANTALUM_RENAME_TAB_MAC" desc="In Title Case: The Mac Tab menu item that asks for a name for the current tab, shown instead of the page's title.">
++          Rename Tab...
++        </message>
++        <message name="IDS_TANTALUM_RENAME_TAB_TITLE" desc="Title of the dialog that asks for a name for the current tab.">
++          Rename tab
++        </message>
++        <message name="IDS_TANTALUM_RENAME_TAB_HINT" desc="Text in the dialog that asks for a name for the current tab, explaining what an empty name does.">
++          Leave it empty to show the page's title again.
++        </message>
++        <message name="IDS_TANTALUM_RENAME_TAB_FIELD" desc="Accessible name of the text field in the dialog that asks for a name for the current tab.">
++          Tab name
++        </message>
++        <message name="IDS_TANTALUM_RETURN_TO_PINNED_PAGE_MAC" desc="In Title Case: The Mac Tab menu item that sends a pinned tab back to the page it was pinned at.">
++          Go Back to Pinned Page
++        </message>
+         <message name="IDS_TANTALUM_CAPTURE_AREA_MAC" desc="In Title Case: The Mac File menu item that lets the user drag out part of the page and copy it as an image.">
+           Capture Area...
+         </message>
+@@ -15115,6 +15139,9 @@ Please help our engineers fix this problem. Tell us what happened right before y
+         <message name="IDS_TANTALUM_NEW_NAMED_CONTAINER_TAB_MAC" desc="In Title Case: The Mac menu item, and address bar command, that opens a new tab in the named container, which keeps its own cookies and site data.">
+           New <ph name="CONTAINER">$1<ex>Work</ex></ph> Tab
+         </message>
++        <message name="IDS_TANTALUM_DARKEN_SITE_MAC" desc="In Title Case: The Mac View menu item, with a check mark, that says whether adaptive dark mode darkens the current site; choosing it turns darkening off or on for that site only.">
++          Darken This Site
++        </message>
+         <message name="IDS_TANTALUM_KEEP_WINDOW_ON_TOP_MAC" desc="In Title Case: The Mac Window menu item, with a check mark, that keeps this window above the windows of other apps.">
+           Keep Window on Top
+         </message>
+diff --git a/chrome/browser/BUILD.gn b/chrome/browser/BUILD.gn
+index 147d152e51..24c3594f99 100644
+--- a/chrome/browser/BUILD.gn
++++ b/chrome/browser/BUILD.gn
+@@ -1007,6 +1007,7 @@ source_set("core") {
+     "chrome_browser_interface_binders_webui_parts_features.cc",
+     "chrome_browser_main.cc",
+     "chrome_content_browser_client.cc",
++    "tantalum_adaptive_dark_mode.h",
+     "chrome_content_browser_client_binder_policies.cc",
+     "chrome_content_browser_client_binder_policies.h",
+     "chrome_content_browser_client_navigation_throttles.cc",
+diff --git a/chrome/browser/autocomplete/chrome_autocomplete_provider_client.cc b/chrome/browser/autocomplete/chrome_autocomplete_provider_client.cc
+index 39d5fccbfd..8b9e72f257 100644
+--- a/chrome/browser/autocomplete/chrome_autocomplete_provider_client.cc
++++ b/chrome/browser/autocomplete/chrome_autocomplete_provider_client.cc
+@@ -990,6 +990,13 @@ constexpr TantalumCommand kTantalumCommands[] = {
+     {IDC_TANTALUM_FOCUS_OTHER_SPLIT_PANE,
+      IDS_TANTALUM_FOCUS_OTHER_SPLIT_PANE_MAC},
+     {IDC_TANTALUM_SWAP_SPLIT_PANES, IDS_TANTALUM_SWAP_SPLIT_PANES_MAC},
++    {IDC_TANTALUM_NEW_SPLIT_BELOW, IDS_TANTALUM_NEW_SPLIT_BELOW_MAC},
++    {IDC_TANTALUM_MOVE_SPLIT_PAGE_UP, IDS_TANTALUM_MOVE_SPLIT_PAGE_UP_MAC},
++    {IDC_TANTALUM_MOVE_SPLIT_PAGE_DOWN, IDS_TANTALUM_MOVE_SPLIT_PAGE_DOWN_MAC},
++    {IDC_TANTALUM_RENAME_TAB, IDS_TANTALUM_RENAME_TAB_MAC},
++    {IDC_TANTALUM_RETURN_TO_PINNED_PAGE,
++     IDS_TANTALUM_RETURN_TO_PINNED_PAGE_MAC},
++    {IDC_TANTALUM_DARKEN_SITE, IDS_TANTALUM_DARKEN_SITE_MAC},
+     {IDC_SHARING_HUB_SCREENSHOT, IDS_TANTALUM_CAPTURE_AREA_MAC},
+     {IDC_TANTALUM_CAPTURE_VISIBLE_PAGE, IDS_TANTALUM_CAPTURE_VISIBLE_PAGE_MAC},
+     {IDC_TANTALUM_COPY_DIAGNOSTICS, IDS_TANTALUM_COPY_DIAGNOSTICS_MAC},
+@@ -1055,9 +1062,11 @@ BrowserWindowInterface* TantalumCommandWindow(Profile* profile) {
+ 
+ void ChromeAutocompleteProviderClient::ExecuteTantalumCommand(int command_id) {
+ #if BUILDFLAG(IS_MAC)
++  // Only what the address bar offers now, list-driven container commands
++  // included.
+   bool offered = false;
+-  for (const TantalumCommand& command : kTantalumCommands) {
+-    offered = offered || command.command_id == command_id;
++  for (const auto& [label, id] : GetTantalumCommands()) {
++    offered = offered || id == command_id;
+   }
+   if (!offered) {
+     return;
+diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
+index 40647c0eb6..e69bee25e0 100644
+--- a/chrome/browser/chrome_content_browser_client.cc
++++ b/chrome/browser/chrome_content_browser_client.cc
+@@ -84,6 +84,7 @@
+ #include "chrome/browser/chrome_content_browser_client_parts.h"
+ #include "chrome/browser/content_settings/cookie_settings_factory.h"
+ #include "chrome/browser/content_settings/host_content_settings_map_factory.h"
++#include "chrome/browser/tantalum_adaptive_dark_mode.h"
+ #include "chrome/browser/contextual_tasks/contextual_tasks_ui_service.h"
+ #include "chrome/browser/contextual_tasks/contextual_tasks_ui_service_factory.h"
+ #include "chrome/browser/contextual_tasks/contextual_tasks_url_loader_factory_interceptor.h"
+@@ -4197,15 +4198,31 @@ GetPreferredColorScheme(const WebPreferences& web_prefs,
+ // Tantalum: adaptive dark mode. While Tantalum's preferred scheme is dark,
+ // light pages are darkened by Blink's auto dark mode; pages that declare a
+ // dark color-scheme of their own keep it, because Blink only forces a scheme
+-// on pages without one. Off by default; Settings > Tantalum turns it on.
++// on pages without one. On by default; Settings > Tantalum turns it off.
++// Declared in tantalum_adaptive_dark_mode.h, so outside this namespace.
++}  // namespace
+ BASE_FEATURE(kTantalumAdaptiveDarkMode, base::FEATURE_ENABLED_BY_DEFAULT);
++namespace {
+ 
+-bool TantalumForceDarkMode(const PrefService& prefs,
+-                           const WebPreferences& web_prefs) {
+-  return prefs.GetBoolean(prefs::kWebKitForceDarkModeEnabled) ||
+-         (base::FeatureList::IsEnabled(kTantalumAdaptiveDarkMode) &&
+-          web_prefs.preferred_color_scheme ==
+-              blink::mojom::PreferredColorScheme::kDark);
++// View > Darken This Site turns adaptive dark mode off for one site by
++// blocking AUTO_DARK_WEB_CONTENT there.
++bool TantalumForceDarkMode(Profile* profile,
++                           const WebPreferences& web_prefs,
++                           WebContents* web_contents) {
++  if (profile->GetPrefs()->GetBoolean(prefs::kWebKitForceDarkModeEnabled)) {
++    return true;
++  }
++  if (!base::FeatureList::IsEnabled(kTantalumAdaptiveDarkMode) ||
++      web_prefs.preferred_color_scheme !=
++          blink::mojom::PreferredColorScheme::kDark) {
++    return false;
++  }
++  const GURL& url = web_contents->GetLastCommittedURL();
++  return !url.is_valid() ||
++         HostContentSettingsMapFactory::GetForProfile(profile)
++                 ->GetContentSetting(
++                     url, url, ContentSettingsType::AUTO_DARK_WEB_CONTENT) !=
++             CONTENT_SETTING_BLOCK;
+ }
+ #endif  // BUILDFLAG(IS_MAC)
+ 
+@@ -5082,7 +5099,7 @@ void ChromeContentBrowserClient::OverrideWebPreferences(
+                               web_contents, *profile);
+ #if BUILDFLAG(IS_MAC)
+   web_prefs->force_dark_mode_enabled =
+-      TantalumForceDarkMode(*profile->GetPrefs(), *web_prefs);
++      TantalumForceDarkMode(profile, *web_prefs, web_contents);
+ #endif
+ 
+   web_prefs->root_scrollbar_theme_color =
+@@ -5231,7 +5248,7 @@ bool ChromeContentBrowserClient::OverrideWebPreferencesAfterNavigation(
+ #if BUILDFLAG(IS_MAC)
+   // Recomputed here too, so a page darkens or lightens with the appearance.
+   const bool tantalum_force_dark =
+-      TantalumForceDarkMode(*profile->GetPrefs(), *web_prefs);
++      TantalumForceDarkMode(profile, *web_prefs, web_contents);
+   prefs_changed |= web_prefs->force_dark_mode_enabled != tantalum_force_dark;
+   web_prefs->force_dark_mode_enabled = tantalum_force_dark;
+ #endif
+diff --git a/chrome/browser/sessions/session_service_base.cc b/chrome/browser/sessions/session_service_base.cc
+index ed15e917e6..25b2848a53 100644
+--- a/chrome/browser/sessions/session_service_base.cc
++++ b/chrome/browser/sessions/session_service_base.cc
+@@ -32,6 +32,7 @@
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface_iterator.h"
+ #include "chrome/browser/ui/browser_window/public/profile_browser_collection.h"
+ #include "chrome/browser/ui/navigator/tantalum_containers.h"
++#include "chrome/browser/ui/navigator/tantalum_tab_state.h"
+ #include "chrome/browser/ui/startup/startup_browser_creator.h"
+ #include "chrome/browser/ui/tabs/features.h"
+ #include "chrome/browser/ui/tabs/saved_tab_groups/saved_tab_group_utils.h"
+@@ -289,6 +290,12 @@ void SessionServiceBase::TabInserted(WebContents* contents) {
+         session_tab_helper->session_id(),
+         tantalum::containers::kExtraDataKey, container));
+   }
++  // Tantalum: and the tab's own name and pinned address.
++  for (const auto& [key, value] :
++       tantalum::tab_state::ExtraData(*contents)) {
++    ScheduleCommand(sessions::CreateAddTabExtraDataCommand(
++        session_tab_helper->session_id(), key, value));
++  }
+   std::string app_id = apps::GetAppIdForWebContents(contents);
+   if (!app_id.empty()) {
+     SetTabExtensionAppID(session_tab_helper->window_id(),
+@@ -651,6 +658,10 @@ void SessionServiceBase::BuildCommandsForTab(
+         sessions::CreateAddTabExtraDataCommand(
+             session_id, tantalum::containers::kExtraDataKey, container));
+   }
++  for (const auto& [key, value] : tantalum::tab_state::ExtraData(*tab)) {
++    command_storage_manager()->AppendRebuildCommand(
++        sessions::CreateAddTabExtraDataCommand(session_id, key, value));
++  }
+ 
+   // TODO(stahon@microsoft.com) This might be movable to SessionService
+   // when Chrome OS uses AppSessionService for app restores.
+diff --git a/chrome/browser/tantalum_adaptive_dark_mode.h b/chrome/browser/tantalum_adaptive_dark_mode.h
+new file mode 100644
+index 0000000000..3f8804b466
+--- /dev/null
++++ b/chrome/browser/tantalum_adaptive_dark_mode.h
+@@ -0,0 +1,16 @@
++// Copyright 2026 The Tantalum Authors
++// Licensed under the Apache License, Version 2.0; see
++// http://www.apache.org/licenses/LICENSE-2.0
++
++#ifndef CHROME_BROWSER_TANTALUM_ADAPTIVE_DARK_MODE_H_
++#define CHROME_BROWSER_TANTALUM_ADAPTIVE_DARK_MODE_H_
++
++#include "base/feature_list.h"
++
++// Tantalum: adaptive dark mode (darken-light-sites-in-dark-mode.patch),
++// defined in chrome_content_browser_client.cc. View > Darken This Site turns
++// it off for one site by blocking ContentSettingsType::AUTO_DARK_WEB_CONTENT
++// there.
++BASE_DECLARE_FEATURE(kTantalumAdaptiveDarkMode);
++
++#endif  // CHROME_BROWSER_TANTALUM_ADAPTIVE_DARK_MODE_H_
+diff --git a/chrome/browser/ui/BUILD.gn b/chrome/browser/ui/BUILD.gn
+index 70a1b724c9..c56c1fec23 100644
+--- a/chrome/browser/ui/BUILD.gn
++++ b/chrome/browser/ui/BUILD.gn
+@@ -246,6 +246,7 @@ if (!is_android) {
+       "//chrome/browser/search",
+       "//chrome/browser/sessions",
+       "//chrome/browser/ui/browser_window",
++      "//chrome/browser/ui/navigator",
+       "//chrome/browser/ui/performance_controls",
+       "//chrome/browser/ui/tabs:features",
+       "//chrome/browser/ui/tabs:tab_strip",
+diff --git a/chrome/browser/ui/actions/chrome_action_id.h b/chrome/browser/ui/actions/chrome_action_id.h
+index d10c21df34..e3f452db30 100644
+--- a/chrome/browser/ui/actions/chrome_action_id.h
++++ b/chrome/browser/ui/actions/chrome_action_id.h
+@@ -392,6 +392,12 @@
+   E(kActionTantalumCaptureVisiblePage, IDC_TANTALUM_CAPTURE_VISIBLE_PAGE) \
+   E(kActionTantalumCopyDiagnostics, IDC_TANTALUM_COPY_DIAGNOSTICS) \
+   E(kActionTantalumReportProblem, IDC_TANTALUM_REPORT_PROBLEM) \
++  E(kActionTantalumDarkenSite, IDC_TANTALUM_DARKEN_SITE) \
++  E(kActionTantalumRenameTab, IDC_TANTALUM_RENAME_TAB) \
++  E(kActionTantalumReturnToPinnedPage, IDC_TANTALUM_RETURN_TO_PINNED_PAGE) \
++  E(kActionTantalumNewSplitBelow, IDC_TANTALUM_NEW_SPLIT_BELOW) \
++  E(kActionTantalumMoveSplitPageUp, IDC_TANTALUM_MOVE_SPLIT_PAGE_UP) \
++  E(kActionTantalumMoveSplitPageDown, IDC_TANTALUM_MOVE_SPLIT_PAGE_DOWN) \
+   E(kActionTantalumNewContainerTab1, IDC_TANTALUM_NEW_CONTAINER_TAB_1) \
+   E(kActionTantalumNewContainerTab2, IDC_TANTALUM_NEW_CONTAINER_TAB_2) \
+   E(kActionTantalumNewContainerTab3, IDC_TANTALUM_NEW_CONTAINER_TAB_3) \
+diff --git a/chrome/browser/ui/browser_actions.cc b/chrome/browser/ui/browser_actions.cc
+index 576a7d3261..e6fdafe5da 100644
+--- a/chrome/browser/ui/browser_actions.cc
++++ b/chrome/browser/ui/browser_actions.cc
+@@ -473,6 +473,14 @@ void BrowserActions::InitializeTantalumActions() {
+            {kActionTantalumCaptureVisiblePage, IDC_TANTALUM_CAPTURE_VISIBLE_PAGE},
+            {kActionTantalumCopyDiagnostics, IDC_TANTALUM_COPY_DIAGNOSTICS},
+            {kActionTantalumReportProblem, IDC_TANTALUM_REPORT_PROBLEM},
++           {kActionTantalumDarkenSite, IDC_TANTALUM_DARKEN_SITE},
++           {kActionTantalumRenameTab, IDC_TANTALUM_RENAME_TAB},
++           {kActionTantalumReturnToPinnedPage,
++            IDC_TANTALUM_RETURN_TO_PINNED_PAGE},
++           {kActionTantalumNewSplitBelow, IDC_TANTALUM_NEW_SPLIT_BELOW},
++           {kActionTantalumMoveSplitPageUp, IDC_TANTALUM_MOVE_SPLIT_PAGE_UP},
++           {kActionTantalumMoveSplitPageDown,
++            IDC_TANTALUM_MOVE_SPLIT_PAGE_DOWN},
+            {kActionTantalumNewContainerTab1, IDC_TANTALUM_NEW_CONTAINER_TAB_1},
+            {kActionTantalumNewContainerTab2, IDC_TANTALUM_NEW_CONTAINER_TAB_2},
+            {kActionTantalumNewContainerTab3, IDC_TANTALUM_NEW_CONTAINER_TAB_3},
+diff --git a/chrome/browser/ui/browser_command_controller.cc b/chrome/browser/ui/browser_command_controller.cc
+index b137d2de76..238ad881f3 100644
+--- a/chrome/browser/ui/browser_command_controller.cc
++++ b/chrome/browser/ui/browser_command_controller.cc
+@@ -62,6 +62,7 @@
+ #include "chrome/browser/ui/actions/chrome_action_properties.h"
+ #include "chrome/browser/ui/actions/command_action_updater.h"
+ #include "chrome/browser/ui/browser_actions.h"
++#include "chrome/browser/tantalum_adaptive_dark_mode.h"
+ #include "chrome/browser/ui/browser_commands.h"
+ #include "chrome/browser/ui/browser_element_identifiers.h"
+ #include "chrome/browser/ui/browser_select_file_dialog_controller.h"
+@@ -945,6 +946,21 @@ void BrowserCommandController::HandleCommandWithDisposition(
+     case IDC_TANTALUM_REPORT_PROBLEM:
+       ReportProblem(browser_);
+       break;
++    case IDC_TANTALUM_RENAME_TAB:
++      RenameTab(browser_);
++      break;
++    case IDC_TANTALUM_RETURN_TO_PINNED_PAGE:
++      ReturnToPinnedPage(browser_);
++      break;
++    case IDC_TANTALUM_NEW_SPLIT_BELOW:
++      NewSplitBelow(browser_);
++      break;
++    case IDC_TANTALUM_MOVE_SPLIT_PAGE_UP:
++      MoveSplitPage(browser_, /*up=*/true);
++      break;
++    case IDC_TANTALUM_MOVE_SPLIT_PAGE_DOWN:
++      MoveSplitPage(browser_, /*up=*/false);
++      break;
+     case IDC_TANTALUM_NEW_CONTAINER_TAB_1:
+     case IDC_TANTALUM_NEW_CONTAINER_TAB_2:
+     case IDC_TANTALUM_NEW_CONTAINER_TAB_3:
+@@ -960,6 +976,9 @@ void BrowserCommandController::HandleCommandWithDisposition(
+         NewContainerTab(browser_, container->key);
+       }
+       break;
++    case IDC_TANTALUM_DARKEN_SITE:
++      ToggleDarkenSite(browser_);
++      break;
+     case IDC_RESTORE_TAB:
+       RestoreTab(browser_);
+       break;
+@@ -2201,6 +2220,15 @@ void BrowserCommandController::InitCommandState() {
+                                          true);
+   command_updater_->UpdateCommandEnabled(IDC_TANTALUM_COPY_DIAGNOSTICS, true);
+   command_updater_->UpdateCommandEnabled(IDC_TANTALUM_REPORT_PROBLEM, true);
++  // Only while adaptive dark mode is on; the item does nothing otherwise.
++  command_updater_->UpdateCommandEnabled(
++      IDC_TANTALUM_DARKEN_SITE,
++      base::FeatureList::IsEnabled(kTantalumAdaptiveDarkMode));
++  for (int id : {IDC_TANTALUM_RENAME_TAB, IDC_TANTALUM_RETURN_TO_PINNED_PAGE,
++                 IDC_TANTALUM_NEW_SPLIT_BELOW, IDC_TANTALUM_MOVE_SPLIT_PAGE_UP,
++                 IDC_TANTALUM_MOVE_SPLIT_PAGE_DOWN}) {
++    command_updater_->UpdateCommandEnabled(id, supports_tabs);
++  }
+   for (int id = IDC_TANTALUM_NEW_CONTAINER_TAB_1;
+        id <= IDC_TANTALUM_NEW_CONTAINER_TAB_8; ++id) {
+     command_updater_->UpdateCommandEnabled(id, supports_tabs);
+diff --git a/chrome/browser/ui/browser_commands.cc b/chrome/browser/ui/browser_commands.cc
+index 0939b1d032..c4569aee03 100644
+--- a/chrome/browser/ui/browser_commands.cc
++++ b/chrome/browser/ui/browser_commands.cc
+@@ -31,6 +31,7 @@
+ #include "base/strings/escape.h"
+ #include "base/system/sys_info.h"
+ #include "base/version_info/version_info.h"
++#include "base/strings/string_util.h"
+ #include "base/strings/utf_string_conversions.h"
+ #include "base/time/time.h"
+ #include "base/trace_event/trace_event.h"
+@@ -62,9 +63,11 @@
+ #include "chrome/browser/send_tab_to_self/send_tab_to_self_util.h"
+ #include "chrome/browser/sessions/session_service.h"
+ #include "chrome/browser/sessions/session_service_base.h"
++#include "chrome/browser/content_settings/host_content_settings_map_factory.h"
+ #include "chrome/browser/sessions/session_service_factory.h"
+ #include "chrome/browser/sessions/session_service_lookup.h"
+ #include "chrome/browser/sessions/tab_restore_service_factory.h"
++#include "chrome/browser/tantalum_adaptive_dark_mode.h"
+ #include "chrome/browser/sharing_hub/sharing_hub_features.h"
+ #include "chrome/browser/tab_group_sync/tab_group_sync_service_factory.h"
+ #include "chrome/browser/translate/chrome_translate_client.h"
+@@ -106,6 +109,7 @@
+ #include "chrome/browser/ui/navigator/browser_navigator.h"
+ #include "chrome/browser/ui/navigator/browser_navigator_params.h"
+ #include "chrome/browser/ui/navigator/tantalum_containers.h"
++#include "chrome/browser/ui/navigator/tantalum_tab_state.h"
+ #include "chrome/browser/ui/omnibox/omnibox_controller.h"
+ #include "chrome/browser/ui/omnibox/omnibox_edit_model.h"
+ #include "chrome/browser/ui/omnibox/omnibox_next_features.h"
+@@ -192,6 +196,7 @@
+ #include "components/saved_tab_groups/public/tab_group_sync_service.h"
+ #include "components/services/app_service/public/cpp/app_launch_params.h"
+ #include "components/services/app_service/public/cpp/app_launch_util.h"
++#include "components/sessions/content/session_tab_helper.h"
+ #include "components/sessions/core/live_tab_context.h"
+ #include "components/sessions/core/tab_restore_service.h"
+ #include "components/split_tabs/split_tab_visual_data.h"
+@@ -220,6 +225,7 @@
+ #include "content/public/browser/browser_thread.h"
+ #include "content/public/browser/web_contents.h"
+ #include "content/public/common/content_switches.h"
++#include "content/public/common/referrer.h"
+ #include "content/public/common/url_constants.h"
+ #include "content/public/common/url_utils.h"
+ #include "components/on_device_translation/buildflags/buildflags.h"
+@@ -2105,6 +2111,86 @@ void SwapSplitPanes(BrowserWindowInterface* browser) {
+   }
+ }
+ 
++void NewSplitBelow(BrowserWindowInterface* browser) {
++  TabStripModel* model = browser->GetTabStripModel();
++  tabs::TabInterface* active = model->GetActiveTab();
++  if (!active || active->IsSplit()) {
++    return;
++  }
++  NewSplitTab(browser, split_tabs::SplitTabLayout::kStacked,
++              split_tabs::SplitTabCreatedSource::kKeyboardShortcut);
++}
++
++void MoveSplitPage(BrowserWindowInterface* browser, bool up) {
++  TabStripModel* model = browser->GetTabStripModel();
++  const std::optional<split_tabs::SplitTabId> split =
++      TantalumActiveSplit(model);
++  if (!split) {
++    return;
++  }
++  split_tabs::SplitTabData* data = model->GetSplitData(*split);
++  if (data->visual_data()->split_layout() !=
++      split_tabs::SplitTabLayout::kStacked) {
++    return;
++  }
++  // The first tab of a stacked split is the top page.
++  const bool active_is_top =
++      data->ListTabs().front() == model->GetActiveTab();
++  if (active_is_top != up) {
++    model->ReverseTabsInSplit(*split);
++  }
++}
++
++void RenameTab(BrowserWindowInterface* browser) {
++  tabs::TabInterface* tab = browser->GetTabStripModel()->GetActiveTab();
++  if (!tab) {
++    return;
++  }
++  ShowTabNamePrompt(
++      browser, tantalum::tab_state::NameOf(*tab->GetContents()),
++      base::BindOnce(
++          [](base::WeakPtr<tabs::TabInterface> tab,
++             const std::u16string& name) {
++            if (!tab || !tab->GetBrowserWindowInterface()) {
++              return;
++            }
++            content::WebContents* contents = tab->GetContents();
++            std::u16string trimmed;
++            base::TrimWhitespace(name, base::TRIM_ALL, &trimmed);
++            tantalum::tab_state::SetName(*contents, trimmed);
++            Profile* profile =
++                Profile::FromBrowserContext(contents->GetBrowserContext());
++            if (SessionService* session =
++                    SessionServiceFactory::GetForProfileIfExisting(profile)) {
++              session->AddTabExtraData(
++                  sessions::SessionTabHelper::IdForWindowContainingTab(
++                      contents),
++                  sessions::SessionTabHelper::IdForTab(contents),
++                  tantalum::tab_state::kNameKey,
++                  base::UTF16ToUTF8(tantalum::tab_state::NameOf(*contents)));
++            }
++            TabStripModel* model =
++                tab->GetBrowserWindowInterface()->GetTabStripModel();
++            model->NotifyTabChanged(tab.get(), TabChangeType::kAll);
++          },
++          tab->GetWeakPtr()));
++}
++
++void ReturnToPinnedPage(BrowserWindowInterface* browser) {
++  tabs::TabInterface* tab = browser->GetTabStripModel()->GetActiveTab();
++  if (!tab || !tab->IsPinned()) {
++    return;
++  }
++  content::WebContents* contents = tab->GetContents();
++  const GURL url = tantalum::tab_state::PinnedUrlOf(*contents);
++  if (url.is_empty() || url == contents->GetLastCommittedURL()) {
++    return;
++  }
++  contents->GetController().LoadURL(url, content::Referrer(),
++                                    ui::PAGE_TRANSITION_AUTO_BOOKMARK,
++                                    std::string());
++}
++
+ void CaptureVisiblePage(BrowserWindowInterface* browser) {
+   content::WebContents* contents =
+       browser->GetTabStripModel()->GetActiveWebContents();
+@@ -2143,6 +2229,52 @@ void CopyDiagnostics() {
+       .WriteText(base::UTF8ToUTF16(TantalumDiagnostics()));
+ }
+ 
++namespace {
++
++// Tantalum: the active page, if it is a web page adaptive dark mode can
++// darken.
++content::WebContents* TantalumDarkenableContents(
++    BrowserWindowInterface* browser) {
++  if (!base::FeatureList::IsEnabled(kTantalumAdaptiveDarkMode)) {
++    return nullptr;
++  }
++  content::WebContents* contents =
++      browser->GetTabStripModel()->GetActiveWebContents();
++  return contents && contents->GetLastCommittedURL().SchemeIsHTTPOrHTTPS()
++             ? contents
++             : nullptr;
++}
++
++}  // namespace
++
++bool IsSiteDarkened(BrowserWindowInterface* browser) {
++  content::WebContents* contents = TantalumDarkenableContents(browser);
++  if (!contents) {
++    return false;
++  }
++  const GURL& url = contents->GetLastCommittedURL();
++  return HostContentSettingsMapFactory::GetForProfile(browser->GetProfile())
++             ->GetContentSetting(url, url,
++                                 ContentSettingsType::AUTO_DARK_WEB_CONTENT) !=
++         CONTENT_SETTING_BLOCK;
++}
++
++void ToggleDarkenSite(BrowserWindowInterface* browser) {
++  content::WebContents* contents = TantalumDarkenableContents(browser);
++  if (!contents) {
++    return;
++  }
++  // Turning darkening back on removes the exception, so the default (on)
++  // applies again.
++  HostContentSettingsMapFactory::GetForProfile(browser->GetProfile())
++      ->SetContentSettingDefaultScope(
++          contents->GetLastCommittedURL(), GURL(),
++          ContentSettingsType::AUTO_DARK_WEB_CONTENT,
++          IsSiteDarkened(browser) ? CONTENT_SETTING_BLOCK
++                                  : CONTENT_SETTING_DEFAULT);
++  contents->OnWebPreferencesChanged();
++}
++
+ void ReportProblem(BrowserWindowInterface* browser) {
+   browser->OpenGURL(
+       GURL(base::StrCat({chrome::kChromeHelpViaMenuURL, "/new?body=",
+diff --git a/chrome/browser/ui/browser_commands.h b/chrome/browser/ui/browser_commands.h
+index cc52a0f9e3..4773309b22 100644
+--- a/chrome/browser/ui/browser_commands.h
++++ b/chrome/browser/ui/browser_commands.h
+@@ -256,6 +256,23 @@ void CopyDiagnostics();
+ // Tantalum: opens a new issue on Tantalum's project page in a new tab, with
+ // TantalumDiagnostics() filled in. Nothing is sent until the user submits it.
+ void ReportProblem(BrowserWindowInterface* browser);
++// Tantalum: whether adaptive dark mode darkens the active page's site: it is
++// on, the page is a web page, and View > Darken This Site was not turned off
++// there.
++bool IsSiteDarkened(BrowserWindowInterface* browser);
++// Tantalum: turns adaptive dark mode off for the active page's site, or back
++// on, and applies it to the page at once.
++void ToggleDarkenSite(BrowserWindowInterface* browser);
++// Tantalum: opens a new tab in a split below the active tab.
++void NewSplitBelow(BrowserWindowInterface* browser);
++// Tantalum: moves the active page to the top (`up`) or bottom of its stacked
++// split.
++void MoveSplitPage(BrowserWindowInterface* browser, bool up);
++// Tantalum: asks for a name for the active tab, shown instead of its page's
++// title; an empty name goes back to the title.
++void RenameTab(BrowserWindowInterface* browser);
++// Tantalum: loads the address the active pinned tab was pinned at.
++void ReturnToPinnedPage(BrowserWindowInterface* browser);
+ // Tantalum: opens a new tab page in the built-in container `container`.
+ void NewContainerTab(BrowserWindowInterface* browser,
+                      std::string_view container);
+diff --git a/chrome/browser/ui/browser_live_tab_context.cc b/chrome/browser/ui/browser_live_tab_context.cc
+index 02dafe2cbc..2fd1ee4e6a 100644
+--- a/chrome/browser/ui/browser_live_tab_context.cc
++++ b/chrome/browser/ui/browser_live_tab_context.cc
+@@ -35,6 +35,7 @@
+ #include "chrome/browser/ui/browser_window/public/global_browser_collection.h"
+ #include "chrome/browser/ui/browser_window/public/profile_browser_collection.h"
+ #include "chrome/browser/ui/navigator/tantalum_containers.h"
++#include "chrome/browser/ui/navigator/tantalum_tab_state.h"
+ #include "chrome/browser/ui/tabs/saved_tab_groups/saved_tab_group_utils.h"
+ #include "chrome/browser/ui/tabs/tab_group_model.h"
+ #include "chrome/browser/ui/tabs/tab_strip_model.h"
+@@ -213,6 +214,7 @@ std::map<std::string, std::string> BrowserLiveTabContext::GetExtraDataForTab(
+       !container.empty()) {
+     extra_data[tantalum::containers::kExtraDataKey] = std::move(container);
+   }
++  extra_data.merge(tantalum::tab_state::ExtraData(*tab->GetContents()));
+ 
+   return extra_data;
+ }
+diff --git a/chrome/browser/ui/browser_tabrestore.cc b/chrome/browser/ui/browser_tabrestore.cc
+index 8bab36ed06..9f81324f63 100644
+--- a/chrome/browser/ui/browser_tabrestore.cc
++++ b/chrome/browser/ui/browser_tabrestore.cc
+@@ -20,6 +20,7 @@
+ #include "chrome/browser/ui/browser_window.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #include "chrome/browser/ui/navigator/tantalum_containers.h"
++#include "chrome/browser/ui/navigator/tantalum_tab_state.h"
+ #include "chrome/browser/ui/send_tab_to_self/send_tab_to_self_activation_tracker.h"
+ #include "chrome/browser/ui/tab_ui_helper.h"
+ #include "chrome/browser/ui/tabs/public/tab_features.h"
+@@ -105,6 +106,7 @@ std::unique_ptr<WebContents> CreateRestoredTab(
+       web_contents.get(), extra_data);
+   send_tab_to_self::SendTabToSelfActivationTracker::RestoreFromExtraData(
+       web_contents.get(), extra_data);
++  tantalum::tab_state::Restore(*web_contents, extra_data);
+ 
+   std::vector<std::unique_ptr<NavigationEntry>> entries =
+       ContentSerializedNavigationBuilder::ToNavigationEntries(
+diff --git a/chrome/browser/ui/cocoa/main_menu_builder.mm b/chrome/browser/ui/cocoa/main_menu_builder.mm
+index 1e21b15aed..ab3b0e9f89 100644
+--- a/chrome/browser/ui/cocoa/main_menu_builder.mm
++++ b/chrome/browser/ui/cocoa/main_menu_builder.mm
+@@ -336,6 +336,9 @@ NSMenuItem* BuildViewMenu(NSApplication* nsapp,
+                   .command_id(IDC_TOGGLE_FULLSCREEN_TOOLBAR),
+               Item(IDS_CONTEXT_MENU_SHOW_FULL_URLS)
+                   .command_id(IDC_SHOW_FULL_URLS),
++              Item(IDS_TANTALUM_DARKEN_SITE_MAC)
++                  .command_id(IDC_TANTALUM_DARKEN_SITE)
++                  .remove_if(is_pwa),
+               Item(IDS_CONTEXT_MENU_SHOW_GOOGLE_LENS_SHORTCUT)
+                   .command_id(IDC_SHOW_GOOGLE_LENS_SHORTCUT),
+                Item(IDS_AI_MODE_ENTRYPOINT_CONTEXT_MENU_SHOW)
+@@ -590,6 +593,10 @@ NSMenuItem* BuildTabMenu(NSApplication* nsapp,
+                   .command_id(IDC_TANTALUM_TIDY_PINS),
+               Item(IDS_TANTALUM_SLEEP_TABS_MAC)
+                   .command_id(IDC_TANTALUM_SLEEP_TABS),
++              Item(IDS_TANTALUM_RENAME_TAB_MAC)
++                  .command_id(IDC_TANTALUM_RENAME_TAB),
++              Item(IDS_TANTALUM_RETURN_TO_PINNED_PAGE_MAC)
++                  .command_id(IDC_TANTALUM_RETURN_TO_PINNED_PAGE),
+               Item(IDS_TANTALUM_COPY_TAB_ADDRESSES_MAC)
+                   .command_id(IDC_TANTALUM_COPY_TAB_ADDRESSES),
+               Item(IDS_TANTALUM_COPY_TAB_ADDRESSES_AS_MARKDOWN_MAC)
+@@ -634,6 +641,12 @@ NSMenuItem* BuildTabMenu(NSApplication* nsapp,
+                   .command_id(IDC_TANTALUM_FOCUS_OTHER_SPLIT_PANE),
+               Item(IDS_TANTALUM_SWAP_SPLIT_PANES_MAC)
+                   .command_id(IDC_TANTALUM_SWAP_SPLIT_PANES),
++              Item(IDS_TANTALUM_NEW_SPLIT_BELOW_MAC)
++                  .command_id(IDC_TANTALUM_NEW_SPLIT_BELOW),
++              Item(IDS_TANTALUM_MOVE_SPLIT_PAGE_UP_MAC)
++                  .command_id(IDC_TANTALUM_MOVE_SPLIT_PAGE_UP),
++              Item(IDS_TANTALUM_MOVE_SPLIT_PAGE_DOWN_MAC)
++                  .command_id(IDC_TANTALUM_MOVE_SPLIT_PAGE_DOWN),
+               Item(IDS_SEARCH_TABS)
+                   .command_id(IDC_TAB_SEARCH),
+               Item().is_separator(),
+diff --git a/chrome/browser/ui/dialogs/browser_dialogs.h b/chrome/browser/ui/dialogs/browser_dialogs.h
+index d21c77f4c2..3abf6275cc 100644
+--- a/chrome/browser/ui/dialogs/browser_dialogs.h
++++ b/chrome/browser/ui/dialogs/browser_dialogs.h
+@@ -154,6 +154,11 @@ bool IsDeviceChooserShowingForTesting(BrowserWindowInterface* browser);
+ // Show the prompt to set a window name for browser's window, optionally with
+ // the given context.
+ void ShowWindowNamePrompt(BrowserWindowInterface* browser);
++// Tantalum: asks for a name for a tab, starting from `current`, and runs
++// `on_name` with what was typed if the user presses OK.
++void ShowTabNamePrompt(BrowserWindowInterface* browser,
++                       const std::u16string& current,
++                       base::OnceCallback<void(const std::u16string&)> on_name);
+ std::unique_ptr<ui::DialogModel> CreateWindowNamePromptDialogModelForTesting(
+     BrowserWindowInterface* browser);
+ 
+diff --git a/chrome/browser/ui/navigator/BUILD.gn b/chrome/browser/ui/navigator/BUILD.gn
+index aaa66820a7..986a9f533a 100644
+--- a/chrome/browser/ui/navigator/BUILD.gn
++++ b/chrome/browser/ui/navigator/BUILD.gn
+@@ -10,6 +10,7 @@ source_set("navigator") {
+     "browser_navigator_params.h",
+     "browser_navigator_params_utils.h",
+     "tantalum_containers.h",
++    "tantalum_tab_state.h",
+   ]
+ 
+   if (!is_android) {
+@@ -86,6 +87,7 @@ source_set("impl") {
+       "browser_navigator.cc",
+       "browser_navigator_tab_modal.cc",
+       "tantalum_containers.cc",
++      "tantalum_tab_state.cc",
+     ]
+ 
+     deps += [
+diff --git a/chrome/browser/ui/navigator/tantalum_tab_state.cc b/chrome/browser/ui/navigator/tantalum_tab_state.cc
+new file mode 100644
+index 0000000000..5b1c24ee79
+--- /dev/null
++++ b/chrome/browser/ui/navigator/tantalum_tab_state.cc
+@@ -0,0 +1,111 @@
++// Copyright 2026 The Tantalum Authors
++// Licensed under the Apache License, Version 2.0; see
++// http://www.apache.org/licenses/LICENSE-2.0
++
++#include "chrome/browser/ui/navigator/tantalum_tab_state.h"
++
++#include "base/strings/utf_string_conversions.h"
++#include "content/public/browser/web_contents.h"
++#include "content/public/browser/web_contents_user_data.h"
++
++namespace tantalum::tab_state {
++
++namespace {
++
++// Longest name kept, so a pasted page of text can't fill the session file.
++constexpr size_t kMaxNameLength = 200;
++
++class TabState : public content::WebContentsUserData<TabState> {
++ public:
++  ~TabState() override = default;
++
++  std::u16string name;
++  GURL pinned_url;
++
++ private:
++  friend class content::WebContentsUserData<TabState>;
++  explicit TabState(content::WebContents* contents)
++      : content::WebContentsUserData<TabState>(*contents) {}
++
++  WEB_CONTENTS_USER_DATA_KEY_DECL();
++};
++
++WEB_CONTENTS_USER_DATA_KEY_IMPL(TabState);
++
++const TabState* Get(const content::WebContents& contents) {
++  return TabState::FromWebContents(&contents);
++}
++
++TabState& GetOrCreate(content::WebContents& contents) {
++  return *TabState::GetOrCreateForWebContents(&contents);
++}
++
++bool IsPinnable(const GURL& url) {
++  return url.is_valid() && url.SchemeIsHTTPOrHTTPS();
++}
++
++}  // namespace
++
++std::u16string NameOf(const content::WebContents& contents) {
++  const TabState* state = Get(contents);
++  return state ? state->name : std::u16string();
++}
++
++void SetName(content::WebContents& contents, const std::u16string& name) {
++  GetOrCreate(contents).name = name.substr(0, kMaxNameLength);
++}
++
++GURL PinnedUrlOf(const content::WebContents& contents) {
++  const TabState* state = Get(contents);
++  return state ? state->pinned_url : GURL();
++}
++
++bool OnPinnedChanged(content::WebContents& contents, bool pinned) {
++  TabState& state = GetOrCreate(contents);
++  if (!pinned) {
++    const bool had = !state.pinned_url.is_empty();
++    state.pinned_url = GURL();
++    return had;
++  }
++  if (!state.pinned_url.is_empty()) {
++    return false;
++  }
++  const GURL url = contents.GetLastCommittedURL().is_empty()
++                       ? contents.GetVisibleURL()
++                       : contents.GetLastCommittedURL();
++  if (!IsPinnable(url)) {
++    return false;
++  }
++  state.pinned_url = url;
++  return true;
++}
++
++void Restore(content::WebContents& contents,
++             const std::map<std::string, std::string>& extra_data) {
++  if (auto it = extra_data.find(kNameKey);
++      it != extra_data.end() && !it->second.empty()) {
++    SetName(contents, base::UTF8ToUTF16(it->second));
++  }
++  if (auto it = extra_data.find(kPinnedUrlKey); it != extra_data.end()) {
++    const GURL url(it->second);
++    if (IsPinnable(url)) {
++      GetOrCreate(contents).pinned_url = url;
++    }
++  }
++}
++
++std::map<std::string, std::string> ExtraData(
++    const content::WebContents& contents) {
++  std::map<std::string, std::string> out;
++  if (const TabState* state = Get(contents)) {
++    if (!state->name.empty()) {
++      out[kNameKey] = base::UTF16ToUTF8(state->name);
++    }
++    if (!state->pinned_url.is_empty()) {
++      out[kPinnedUrlKey] = state->pinned_url.spec();
++    }
++  }
++  return out;
++}
++
++}  // namespace tantalum::tab_state
+diff --git a/chrome/browser/ui/navigator/tantalum_tab_state.h b/chrome/browser/ui/navigator/tantalum_tab_state.h
+new file mode 100644
+index 0000000000..4511f71e6b
+--- /dev/null
++++ b/chrome/browser/ui/navigator/tantalum_tab_state.h
+@@ -0,0 +1,46 @@
++// Copyright 2026 The Tantalum Authors
++// Licensed under the Apache License, Version 2.0; see
++// http://www.apache.org/licenses/LICENSE-2.0
++
++#ifndef CHROME_BROWSER_UI_NAVIGATOR_TANTALUM_TAB_STATE_H_
++#define CHROME_BROWSER_UI_NAVIGATOR_TANTALUM_TAB_STATE_H_
++
++#include <map>
++#include <string>
++
++#include "url/gurl.h"
++
++namespace content {
++class WebContents;
++}
++
++// Tantalum: what the user set on one tab, kept with the session.
++namespace tantalum::tab_state {
++
++// Session extra-data keys.
++inline constexpr char kNameKey[] = "tantalum_tab_name";
++inline constexpr char kPinnedUrlKey[] = "tantalum_pinned_url";
++
++// A name the user gave the tab, shown instead of the page's title; "" if
++// none.
++std::u16string NameOf(const content::WebContents& contents);
++void SetName(content::WebContents& contents, const std::u16string& name);
++
++// The address a pinned tab goes back to; empty if none.
++GURL PinnedUrlOf(const content::WebContents& contents);
++
++// Remembers the tab's address when it is pinned, if it has none yet, and
++// forgets it when it is unpinned. Returns whether anything changed.
++bool OnPinnedChanged(content::WebContents& contents, bool pinned);
++
++// Restores the state saved under the keys above.
++void Restore(content::WebContents& contents,
++             const std::map<std::string, std::string>& extra_data);
++
++// The state to save, under the keys above; empty values are left out.
++std::map<std::string, std::string> ExtraData(
++    const content::WebContents& contents);
++
++}  // namespace tantalum::tab_state
++
++#endif  // CHROME_BROWSER_UI_NAVIGATOR_TANTALUM_TAB_STATE_H_
+diff --git a/chrome/browser/ui/sessions/BUILD.gn b/chrome/browser/ui/sessions/BUILD.gn
+index ff2cf3f5de..2541943168 100644
+--- a/chrome/browser/ui/sessions/BUILD.gn
++++ b/chrome/browser/ui/sessions/BUILD.gn
+@@ -23,6 +23,7 @@ source_set("sessions") {
+     "//chrome/browser/profiles:profile",
+     "//chrome/browser/sessions",
+     "//chrome/browser/ui/browser_window:create_browser_window",
++    "//chrome/browser/ui/navigator",
+     "//chrome/browser/ui/tabs:tab_strip",
+     "//components/sessions",
+     "//components/split_tabs",
+diff --git a/chrome/browser/ui/sessions/session_service_browser_helper.cc b/chrome/browser/ui/sessions/session_service_browser_helper.cc
+index 18329efc8f..10e421c08d 100644
+--- a/chrome/browser/ui/sessions/session_service_browser_helper.cc
++++ b/chrome/browser/ui/sessions/session_service_browser_helper.cc
+@@ -15,6 +15,7 @@
+ #include "chrome/browser/sessions/tab_restore_service_factory.h"
+ #include "chrome/browser/tab_list/tab_removed_reason.h"
+ #include "chrome/browser/ui/browser_window/public/create_browser_window.h"
++#include "chrome/browser/ui/navigator/tantalum_tab_state.h"
+ #include "chrome/browser/ui/tabs/tab_group_model.h"
+ #include "chrome/browser/ui/tabs/tab_strip_model.h"
+ #include "components/sessions/content/session_tab_helper.h"
+@@ -273,10 +274,18 @@ void SessionServiceBrowserHelper::OnTabPinnedStateChanged(
+   DCHECK(!IsRelevantToAppSessionService(browser_type_));
+   SessionService* session_service =
+       SessionServiceFactory::GetForProfileIfExisting(&*profile_);
++  // Tantalum: a pinned tab remembers the address it was pinned at.
++  const bool pinned_url_changed = tantalum::tab_state::OnPinnedChanged(
++      *tab->GetContents(), tab->IsPinned());
+   if (session_service) {
+-    session_service->SetPinnedState(
+-        session_id_, sessions::SessionTabHelper::IdForTab(tab->GetContents()),
+-        tab->IsPinned());
++    const SessionID tab_id =
++        sessions::SessionTabHelper::IdForTab(tab->GetContents());
++    session_service->SetPinnedState(session_id_, tab_id, tab->IsPinned());
++    if (pinned_url_changed) {
++      session_service->AddTabExtraData(
++          session_id_, tab_id, tantalum::tab_state::kPinnedUrlKey,
++          tantalum::tab_state::PinnedUrlOf(*tab->GetContents()).spec());
++    }
+   }
+ }
+ 
+diff --git a/chrome/browser/ui/tab_ui_helper.cc b/chrome/browser/ui/tab_ui_helper.cc
+index 4e41901444..e73029b715 100644
+--- a/chrome/browser/ui/tab_ui_helper.cc
++++ b/chrome/browser/ui/tab_ui_helper.cc
+@@ -24,6 +24,7 @@
+ #include "chrome/browser/search/search.h"
+ #include "chrome/browser/sessions/session_restore.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
++#include "chrome/browser/ui/navigator/tantalum_tab_state.h"
+ #include "chrome/browser/ui/color/chrome_color_id.h"
+ #include "chrome/browser/ui/performance_controls/memory_saver_utils.h"
+ #include "chrome/browser/ui/tabs/features.h"
+@@ -147,6 +148,11 @@ base::CallbackListSubscription TabUIHelper::AddTabUIChangeCallback(
+ }
+ 
+ std::u16string TabUIHelper::GetTitle() const {
++  // Tantalum: a name the user gave the tab wins over the page's title.
++  if (std::u16string name = tantalum::tab_state::NameOf(*web_contents());
++      !name.empty()) {
++    return name;
++  }
+   if (pending_navigation_state_.has_value()) {
+     return pending_navigation_state_->title;
+   }
+diff --git a/chrome/browser/ui/views/frame/browser_native_widget_mac.mm b/chrome/browser/ui/views/frame/browser_native_widget_mac.mm
+index 5227d9dc7c..c71fcccb93 100644
+--- a/chrome/browser/ui/views/frame/browser_native_widget_mac.mm
++++ b/chrome/browser/ui/views/frame/browser_native_widget_mac.mm
+@@ -536,6 +536,9 @@ void BrowserNativeWidgetMac::ValidateUserInterfaceItem(
+       result->new_toggle_state = browser->GetWindow()->GetZOrderLevel() ==
+                                  ui::ZOrderLevel::kFloatingWindow;
+       break;
++    case IDC_TANTALUM_DARKEN_SITE:
++      result->new_toggle_state = chrome::IsSiteDarkened(browser);
++      break;
+     case IDC_TOGGLE_FULLSCREEN_TOOLBAR: {
+       web_app::AppBrowserController* app_controller =
+           web_app::AppBrowserController::From(browser);
+diff --git a/chrome/browser/ui/window_name_prompt/BUILD.gn b/chrome/browser/ui/window_name_prompt/BUILD.gn
+index e7c1bdd5a4..294d55e2e7 100644
+--- a/chrome/browser/ui/window_name_prompt/BUILD.gn
++++ b/chrome/browser/ui/window_name_prompt/BUILD.gn
+@@ -7,7 +7,10 @@ import("//build/config/ui.gni")
+ assert(toolkit_views)
+ 
+ source_set("window_name_prompt") {
+-  sources = [ "window_name_prompt.cc" ]
++  sources = [
++    "tantalum_tab_name_prompt.cc",
++    "window_name_prompt.cc",
++  ]
+   deps = [
+     "//base",
+     "//chrome/app:generated_resources",
+diff --git a/chrome/browser/ui/window_name_prompt/tantalum_tab_name_prompt.cc b/chrome/browser/ui/window_name_prompt/tantalum_tab_name_prompt.cc
+new file mode 100644
+index 0000000000..c582bf02bc
+--- /dev/null
++++ b/chrome/browser/ui/window_name_prompt/tantalum_tab_name_prompt.cc
+@@ -0,0 +1,45 @@
++// Copyright 2026 The Tantalum Authors
++// Licensed under the Apache License, Version 2.0; see
++// http://www.apache.org/licenses/LICENSE-2.0
++
++#include "base/functional/callback_helpers.h"
++#include "chrome/browser/ui/dialogs/browser_dialogs.h"
++#include "chrome/grit/generated_resources.h"
++#include "ui/base/interaction/element_identifier.h"
++#include "ui/base/l10n/l10n_util.h"
++#include "ui/base/models/dialog_model.h"
++
++namespace chrome {
++namespace {
++
++DEFINE_LOCAL_ELEMENT_IDENTIFIER_VALUE(kTabNameFieldId);
++
++void RunWithName(base::OnceCallback<void(const std::u16string&)> on_name,
++                 ui::DialogModel* model) {
++  std::move(on_name).Run(
++      model->GetTextfieldByUniqueId(kTabNameFieldId)->text());
++}
++
++}  // namespace
++
++void ShowTabNamePrompt(
++    BrowserWindowInterface* browser,
++    const std::u16string& current,
++    base::OnceCallback<void(const std::u16string&)> on_name) {
++  ui::DialogModel::Builder builder;
++  builder.SetInternalName("TantalumTabNamePrompt")
++      .SetTitle(l10n_util::GetStringUTF16(IDS_TANTALUM_RENAME_TAB_TITLE))
++      .AddParagraph(ui::DialogModelLabel(
++          l10n_util::GetStringUTF16(IDS_TANTALUM_RENAME_TAB_HINT)))
++      .AddOkButton(
++          base::BindOnce(&RunWithName, std::move(on_name), builder.model()))
++      .AddCancelButton(base::DoNothing())
++      .AddTextfield(kTabNameFieldId, {}, current,
++                    ui::DialogModelTextfield::Params().SetAccessibleName(
++                        l10n_util::GetStringUTF16(
++                            IDS_TANTALUM_RENAME_TAB_FIELD)))
++      .SetInitiallyFocusedField(kTabNameFieldId);
++  ShowBrowserModal(browser, builder.Build());
++}
++
++}  // namespace chrome
+diff --git a/components/content_settings/core/browser/content_settings_registry.cc b/components/content_settings/core/browser/content_settings_registry.cc
+index 7d719f5682..004ba8d92d 100644
+--- a/components/content_settings/core/browser/content_settings_registry.cc
++++ b/components/content_settings/core/browser/content_settings_registry.cc
+@@ -582,7 +582,9 @@ void ContentSettingsRegistry::Init() {
+            /*allowlisted_primary_schemes=*/{},
+            /*valid_settings=*/{CONTENT_SETTING_ALLOW, CONTENT_SETTING_BLOCK},
+            WebsiteSettingsInfo::TOP_ORIGIN_ONLY_SCOPE,
+-           WebsiteSettingsRegistry::PLATFORM_ANDROID
++           // Tantalum: on the Mac too, for View > Darken This Site.
++           WebsiteSettingsRegistry::PLATFORM_ANDROID |
++               WebsiteSettingsRegistry::PLATFORM_MAC
+ #if BUILDFLAG(USE_BLINK)
+                | WebsiteSettingsRegistry::PLATFORM_IOS
+ #endif

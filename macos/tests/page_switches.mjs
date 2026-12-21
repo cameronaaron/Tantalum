@@ -3,6 +3,9 @@
 //
 // * TantalumAdaptiveDarkMode darkens a light page only while the browser
 //   is dark, and never forces a page that declares its own dark scheme.
+//   View > Darken This Site turns it off for one site, which is kept as a
+//   block on the auto-dark-web-content site setting (pref key
+//   auto_dark_web_content).
 // * TantalumMiddleClickAutoscroll lets a middle click and a pointer move
 //   scroll a page, and only when it is on.
 //
@@ -10,6 +13,7 @@
 //
 // Exits non-zero on any failure. Needs Node 22 or later (global WebSocket).
 import { spawn } from "node:child_process";
+import { createServer } from "node:http";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -172,6 +176,32 @@ await withBrowser([
   check(!isDark(plain), `with the switch off a light page stays light (${plain})`);
   check(!(await middleClickScrolls(open)), "with the switch off a middle click does not scroll");
 });
+
+// A site where View > Darken This Site was turned off stays light; the
+// same page on another host is still darkened.
+const server = createServer((req, res) => {
+  res.writeHead(200, { "content-type": "text/html" });
+  res.end(`<body style="margin:0;background:rgb(${LIGHT},${LIGHT},${LIGHT})">site</body>`);
+});
+await new Promise((r) => server.listen(0, "127.0.0.1", r));
+const webPort = server.address().port;
+await withBrowser(["--force-dark-mode"], async (open) => {
+  const kept = await (await open(`http://127.0.0.1:${webPort}/`)).pixel();
+  check(!isDark(kept), `a site with Darken This Site off stays light (${kept})`);
+  const other = await (await open(`http://localhost:${webPort}/`)).pixel();
+  check(isDark(other), `another site is still darkened (${other})`);
+}, {
+  profile: {
+    content_settings: {
+      exceptions: {
+        auto_dark_web_content: {
+          [`http://127.0.0.1:${webPort},*`]: { setting: 2 },
+        },
+      },
+    },
+  },
+});
+server.close();
 
 // Dark mode switch on, the browser set to Light (whatever the Mac's
 // appearance): nothing to adapt to.

@@ -41,6 +41,27 @@ fn added_to<'a>(patch: &'a str, file: &str) -> Vec<&'a str> {
     lines
 }
 
+/// The lines the series adds to `file` that no later patch removes, in order.
+fn net_added_to<'a>(all: &'a [(String, String)], file: &str) -> Vec<&'a str> {
+    let mut lines: Vec<&str> = Vec::new();
+    for (_, patch) in all {
+        let mut inside = false;
+        for line in patch.lines() {
+            if let Some(rest) = line.strip_prefix("diff --git a/") {
+                inside = rest.starts_with(&format!("{file} "));
+            } else if !inside || line.starts_with("+++") || line.starts_with("---") {
+            } else if let Some(added) = line.strip_prefix('+') {
+                lines.push(added);
+            } else if let Some(removed) = line.strip_prefix('-')
+                && let Some(at) = lines.iter().rposition(|l| *l == removed)
+            {
+                lines.remove(at);
+            }
+        }
+    }
+    lines
+}
+
 fn ident_after<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
     let start = text.find(prefix)? + prefix.len();
     let rest = &text[start..];
@@ -67,10 +88,10 @@ fn every_tantalum_command_in_the_switch_has_an_action() {
                 mapped.insert(idc.to_owned());
             }
         }
-        for line in added_to(text, "chrome/browser/ui/browser_actions.cc") {
-            if line.trim_start().starts_with("{kActionTantalum")
-                && let Some(idc) = ident_after(line, ", ")
-            {
+        // An entry may wrap after its comma, so read the added text whole.
+        let added = added_to(text, "chrome/browser/ui/browser_actions.cc").join("\n");
+        for entry in added.split("{kActionTantalum").skip(1) {
+            if let Some(idc) = entry.split_once(',').and_then(|(_, rest)| ident_after(rest.trim_start(), "")) {
                 built.insert(idc.to_owned());
             }
         }
@@ -165,4 +186,22 @@ fn command_ids_after(prefix: &'static str) -> impl Fn(&str) -> Vec<String> {
         }
         out
     }
+}
+
+#[test]
+fn the_command_bar_runs_every_command_it_offers() {
+    // Container commands come from the profile's list, not kTantalumCommands,
+    // so a runner that only checks the table offers them and then ignores them.
+    // A later patch can rewrite the loop, so follow the series to the end.
+    let all = patches();
+    let lines = net_added_to(&all, "chrome/browser/autocomplete/chrome_autocomplete_provider_client.cc");
+    let at = lines
+        .iter()
+        .position(|l| l.contains("offered = offered ||"))
+        .expect("ExecuteTantalumCommand's offered check is added by a patch");
+    assert!(
+        at > 0 && lines[at - 1].contains("GetTantalumCommands()"),
+        "ExecuteTantalumCommand doesn't check what GetTantalumCommands offers: {:?}",
+        lines.get(at.saturating_sub(1))
+    );
 }
