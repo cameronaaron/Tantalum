@@ -1,0 +1,308 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+Adds Edit > Find > Find and Replace, also in the command bar. It asks for
+the text to find and its replacement, then replaces every match in the
+field being typed in, or in every editable text field on the page when
+none has focus. It runs in an isolated world, skips read-only, disabled
+and password fields, and takes the replacement literally.
+---
+diff --git a/chrome/app/chrome_command_ids.h b/chrome/app/chrome_command_ids.h
+index 7b4b8e70b1..eee8423525 100644
+--- a/chrome/app/chrome_command_ids.h
++++ b/chrome/app/chrome_command_ids.h
+@@ -123,6 +123,8 @@
+ #define IDC_TANTALUM_CHANGE_TAB_ICON 34130
+ // Tantalum: hides or shows the sidebar's pinned tabs (Tab menu).
+ #define IDC_TANTALUM_FOLD_PINNED_TABS 34131
++// Tantalum: replaces text in the page's text fields (Edit > Find).
++#define IDC_TANTALUM_FIND_REPLACE 34132
+ #define IDC_SEARCH                      34035
+ #define IDC_MINIMIZE_WINDOW             34046
+ #define IDC_MAXIMIZE_WINDOW             34047
+diff --git a/chrome/app/generated_resources.grd b/chrome/app/generated_resources.grd
+index 39fdb42b2c..b65e1bae66 100644
+--- a/chrome/app/generated_resources.grd
++++ b/chrome/app/generated_resources.grd
+@@ -15148,6 +15148,24 @@ Please help our engineers fix this problem. Tell us what happened right before y
+         <message name="IDS_TANTALUM_FOLD_PINNED_TABS_MAC" desc="In Title Case: The Mac Tab menu item, with a check mark while on, that hides the pinned tabs from the sidebar until chosen again.">
+           Fold Pinned Tabs
+         </message>
++        <message name="IDS_TANTALUM_FIND_REPLACE_MAC" desc="In Title Case: The Mac Edit > Find menu item that asks for text to find and its replacement in the page's text fields.">
++          Find and Replace...
++        </message>
++        <message name="IDS_TANTALUM_FIND_REPLACE_TITLE" desc="Title of the dialog that asks for text to find and its replacement in the page's text fields.">
++          Find and replace
++        </message>
++        <message name="IDS_TANTALUM_FIND_REPLACE_HINT" desc="Text in the find and replace dialog explaining where text is replaced.">
++          Replaces text in the field you're typing in, or in every text field on the page if none is selected. Matches are case-sensitive.
++        </message>
++        <message name="IDS_TANTALUM_FIND_REPLACE_FIND" desc="Label of the field holding the text to find, in the find and replace dialog.">
++          Find
++        </message>
++        <message name="IDS_TANTALUM_FIND_REPLACE_WITH" desc="Label of the field holding the replacement text, in the find and replace dialog.">
++          Replace with
++        </message>
++        <message name="IDS_TANTALUM_FIND_REPLACE_BUTTON" desc="Label of the button that replaces every match, in the find and replace dialog.">
++          Replace All
++        </message>
+         <message name="IDS_TANTALUM_RETURN_TO_PINNED_PAGE_MAC" desc="In Title Case: The Mac Tab menu item that sends a pinned tab back to the page it was pinned at.">
+           Go Back to Pinned Page
+         </message>
+diff --git a/chrome/browser/autocomplete/chrome_autocomplete_provider_client.cc b/chrome/browser/autocomplete/chrome_autocomplete_provider_client.cc
+index 8168b028c2..b61031371e 100644
+--- a/chrome/browser/autocomplete/chrome_autocomplete_provider_client.cc
++++ b/chrome/browser/autocomplete/chrome_autocomplete_provider_client.cc
+@@ -1001,6 +1001,7 @@ constexpr TantalumCommand kTantalumCommands[] = {
+     {IDC_TANTALUM_RENAME_TAB, IDS_TANTALUM_RENAME_TAB_MAC},
+     {IDC_TANTALUM_CHANGE_TAB_ICON, IDS_TANTALUM_CHANGE_TAB_ICON_MAC},
+     {IDC_TANTALUM_FOLD_PINNED_TABS, IDS_TANTALUM_FOLD_PINNED_TABS_MAC},
++    {IDC_TANTALUM_FIND_REPLACE, IDS_TANTALUM_FIND_REPLACE_MAC},
+     {IDC_TANTALUM_RETURN_TO_PINNED_PAGE,
+      IDS_TANTALUM_RETURN_TO_PINNED_PAGE_MAC},
+     {IDC_TANTALUM_DARKEN_SITE, IDS_TANTALUM_DARKEN_SITE_MAC},
+diff --git a/chrome/browser/ui/actions/chrome_action_id.h b/chrome/browser/ui/actions/chrome_action_id.h
+index c725115d70..18b00ec41c 100644
+--- a/chrome/browser/ui/actions/chrome_action_id.h
++++ b/chrome/browser/ui/actions/chrome_action_id.h
+@@ -394,6 +394,7 @@
+   E(kActionTantalumKeyboardShortcuts, IDC_TANTALUM_KEYBOARD_SHORTCUTS) \
+   E(kActionTantalumChangeTabIcon, IDC_TANTALUM_CHANGE_TAB_ICON) \
+   E(kActionTantalumFoldPinnedTabs, IDC_TANTALUM_FOLD_PINNED_TABS) \
++  E(kActionTantalumFindReplace, IDC_TANTALUM_FIND_REPLACE) \
+   E(kActionTantalumCopyDiagnostics, IDC_TANTALUM_COPY_DIAGNOSTICS) \
+   E(kActionTantalumReportProblem, IDC_TANTALUM_REPORT_PROBLEM) \
+   E(kActionTantalumDarkenSite, IDC_TANTALUM_DARKEN_SITE) \
+diff --git a/chrome/browser/ui/browser_actions.cc b/chrome/browser/ui/browser_actions.cc
+index 34d9824e90..73c8adfb13 100644
+--- a/chrome/browser/ui/browser_actions.cc
++++ b/chrome/browser/ui/browser_actions.cc
+@@ -475,6 +475,7 @@ void BrowserActions::InitializeTantalumActions() {
+            {kActionTantalumKeyboardShortcuts, IDC_TANTALUM_KEYBOARD_SHORTCUTS},
+            {kActionTantalumChangeTabIcon, IDC_TANTALUM_CHANGE_TAB_ICON},
+            {kActionTantalumFoldPinnedTabs, IDC_TANTALUM_FOLD_PINNED_TABS},
++           {kActionTantalumFindReplace, IDC_TANTALUM_FIND_REPLACE},
+            {kActionTantalumCopyDiagnostics, IDC_TANTALUM_COPY_DIAGNOSTICS},
+            {kActionTantalumReportProblem, IDC_TANTALUM_REPORT_PROBLEM},
+            {kActionTantalumDarkenSite, IDC_TANTALUM_DARKEN_SITE},
+diff --git a/chrome/browser/ui/browser_command_controller.cc b/chrome/browser/ui/browser_command_controller.cc
+index 791a37035d..11b2e41ea7 100644
+--- a/chrome/browser/ui/browser_command_controller.cc
++++ b/chrome/browser/ui/browser_command_controller.cc
+@@ -952,6 +952,9 @@ void BrowserCommandController::HandleCommandWithDisposition(
+     case IDC_TANTALUM_FOLD_PINNED_TABS:
+       ToggleFoldPinnedTabs(browser_);
+       break;
++    case IDC_TANTALUM_FIND_REPLACE:
++      FindAndReplace(browser_);
++      break;
+     case IDC_TANTALUM_COPY_DIAGNOSTICS:
+       CopyDiagnostics();
+       break;
+@@ -2257,7 +2260,7 @@ void BrowserCommandController::InitCommandState() {
+                  IDC_TANTALUM_NEW_SPLIT_BELOW, IDC_TANTALUM_MOVE_SPLIT_PAGE_UP,
+                  IDC_TANTALUM_MOVE_SPLIT_PAGE_DOWN, IDC_TANTALUM_CLOSE_ALL_TABS,
+                  IDC_TANTALUM_UNDO_CLEAR_TABS, IDC_TANTALUM_CHANGE_TAB_ICON,
+-                 IDC_TANTALUM_FOLD_PINNED_TABS}) {
++                 IDC_TANTALUM_FOLD_PINNED_TABS, IDC_TANTALUM_FIND_REPLACE}) {
+     command_updater_->UpdateCommandEnabled(id, supports_tabs);
+   }
+   for (int id : {IDC_TANTALUM_NEXT_PROFILE, IDC_TANTALUM_PREVIOUS_PROFILE,
+diff --git a/chrome/browser/ui/browser_commands.cc b/chrome/browser/ui/browser_commands.cc
+index 41c01adefc..873f28fece 100644
+--- a/chrome/browser/ui/browser_commands.cc
++++ b/chrome/browser/ui/browser_commands.cc
+@@ -92,6 +92,10 @@
+ #include "chrome/browser/ui/browser_live_tab_context.h"
+ #include "chrome/browser/ui/tantalum_full_page_capture.h"
+ #include "chrome/browser/ui/tantalum_keyboard_shortcuts.h"
++#include "base/json/string_escape.h"
++#include "base/strings/strcat.h"
++#include "chrome/common/chrome_isolated_world_ids.h"
++#include "content/public/browser/render_frame_host.h"
+ #include "chrome/browser/ui/browser_tabstrip.h"
+ #include "chrome/browser/ui/browser_window.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_features.h"
+@@ -3496,6 +3500,76 @@ void ToggleVerticalTabs(BrowserWindowInterface* browser) {
+   controller->SetVerticalTabsEnabled(!controller->ShouldDisplayVerticalTabs());
+ }
+ 
++namespace {
++
++// Tantalum: run in an isolated world, so the page can't see or change it.
++// Only fields the user could type in are touched, and each changed one gets
++// an input event so the page notices, as if the text had been typed.
++constexpr char kTantalumFindReplaceScript[] = R"JS(
++((find, replacement) => {
++  if (!find) return 0;
++  let count = 0;
++  const swap = (text) => {
++    const parts = text.split(find);
++    count += parts.length - 1;
++    return parts.join(replacement);
++  };
++  const typeable = (e) => !e.disabled && !e.readOnly &&
++      (e.tagName === 'TEXTAREA' || (e.tagName === 'INPUT' &&
++       ['text', 'search', 'url', 'email', 'tel', ''].includes(
++           (e.getAttribute('type') || '').toLowerCase())));
++  const changed = (e) => e.dispatchEvent(new Event('input', {bubbles: true}));
++  const active = document.activeElement;
++  if (active && active.isContentEditable) {
++    const walker = document.createTreeWalker(active, NodeFilter.SHOW_TEXT);
++    let any = false;
++    for (let node; (node = walker.nextNode());) {
++      const text = swap(node.data);
++      if (text !== node.data) { node.data = text; any = true; }
++    }
++    if (any) changed(active);
++    return count;
++  }
++  const fields = active && typeable(active) ? [active] :
++      [...document.querySelectorAll('input, textarea')].filter(typeable);
++  for (const field of fields) {
++    const text = swap(field.value);
++    if (text !== field.value) { field.value = text; changed(field); }
++  }
++  return count;
++})
++)JS";
++
++}  // namespace
++
++void FindAndReplace(BrowserWindowInterface* browser) {
++  content::WebContents* contents =
++      browser->GetTabStripModel()->GetActiveWebContents();
++  if (!contents) {
++    return;
++  }
++  ShowFindReplacePrompt(
++      browser,
++      base::BindOnce(
++          [](base::WeakPtr<content::WebContents> contents,
++             const std::u16string& find, const std::u16string& replacement) {
++            if (!contents || find.empty()) {
++              return;
++            }
++            content::RenderFrameHost* frame = contents->GetFocusedFrame();
++            if (!frame) {
++              frame = contents->GetPrimaryMainFrame();
++            }
++            frame->ExecuteJavaScriptInIsolatedWorld(
++                base::UTF8ToUTF16(base::StrCat(
++                    {kTantalumFindReplaceScript, "(",
++                     base::GetQuotedJSONString(find), ", ",
++                     base::GetQuotedJSONString(replacement), ")"})),
++                base::DoNothing(), ISOLATED_WORLD_ID_CHROME_INTERNAL);
++          },
++          contents->GetWeakPtr()));
++}
++
+ void ToggleFoldPinnedTabs(BrowserWindowInterface* browser) {
+   if (tabs::VerticalTabStripStateController* controller =
+           tabs::VerticalTabStripStateController::From(browser)) {
+diff --git a/chrome/browser/ui/browser_commands.h b/chrome/browser/ui/browser_commands.h
+index 5822b5d700..fcb9b7d565 100644
+--- a/chrome/browser/ui/browser_commands.h
++++ b/chrome/browser/ui/browser_commands.h
+@@ -281,6 +281,10 @@ void ChangeTabIcon(BrowserWindowInterface* browser);
+ // Tantalum: folds the sidebar's pinned tabs away, or back.
+ void ToggleFoldPinnedTabs(BrowserWindowInterface* browser);
+ bool ArePinnedTabsFolded(BrowserWindowInterface* browser);
++// Tantalum: asks for text to find and its replacement, then replaces every
++// match in the focused text field, or in every text field of the focused
++// frame when none has focus.
++void FindAndReplace(BrowserWindowInterface* browser);
+ // Tantalum: loads the address the active pinned tab was pinned at.
+ void ReturnToPinnedPage(BrowserWindowInterface* browser);
+ // Tantalum: brings forward a window of the profile after (`forward`) or
+diff --git a/chrome/browser/ui/cocoa/main_menu_builder.mm b/chrome/browser/ui/cocoa/main_menu_builder.mm
+index 3426640843..db7449c554 100644
+--- a/chrome/browser/ui/cocoa/main_menu_builder.mm
++++ b/chrome/browser/ui/cocoa/main_menu_builder.mm
+@@ -266,6 +266,8 @@ NSMenuItem* BuildEditMenu(NSApplication* nsapp,
+                           .command_id(IDC_FIND_NEXT),
+                       Item(IDS_EDIT_FIND_PREVIOUS_MAC)
+                           .command_id(IDC_FIND_PREVIOUS),
++                      Item(IDS_TANTALUM_FIND_REPLACE_MAC)
++                          .command_id(IDC_TANTALUM_FIND_REPLACE),
+                       Item(IDS_EDIT_USE_SELECTION_MAC)
+                           .action(@selector(copyToFindPboard:))
+                           .key_equivalent(@"e", NSEventModifierFlagCommand),
+diff --git a/chrome/browser/ui/dialogs/browser_dialogs.h b/chrome/browser/ui/dialogs/browser_dialogs.h
+index 7443e9375d..6ba0ac7e9f 100644
+--- a/chrome/browser/ui/dialogs/browser_dialogs.h
++++ b/chrome/browser/ui/dialogs/browser_dialogs.h
+@@ -164,6 +164,12 @@ void ShowTabNamePrompt(BrowserWindowInterface* browser,
+ void ShowTabIconPrompt(BrowserWindowInterface* browser,
+                        const std::u16string& current,
+                        base::OnceCallback<void(const std::u16string&)> on_icon);
++// Tantalum: asks for text to find and its replacement, and runs `on_replace`
++// with both if the user presses Replace All.
++void ShowFindReplacePrompt(
++    BrowserWindowInterface* browser,
++    base::OnceCallback<void(const std::u16string&, const std::u16string&)>
++        on_replace);
+ std::unique_ptr<ui::DialogModel> CreateWindowNamePromptDialogModelForTesting(
+     BrowserWindowInterface* browser);
+ 
+diff --git a/chrome/browser/ui/window_name_prompt/tantalum_tab_name_prompt.cc b/chrome/browser/ui/window_name_prompt/tantalum_tab_name_prompt.cc
+index 711cd7cfcd..b08aca6cf8 100644
+--- a/chrome/browser/ui/window_name_prompt/tantalum_tab_name_prompt.cc
++++ b/chrome/browser/ui/window_name_prompt/tantalum_tab_name_prompt.cc
+@@ -14,6 +14,17 @@ namespace {
+ 
+ DEFINE_LOCAL_ELEMENT_IDENTIFIER_VALUE(kTabNameFieldId);
+ DEFINE_LOCAL_ELEMENT_IDENTIFIER_VALUE(kTabIconFieldId);
++DEFINE_LOCAL_ELEMENT_IDENTIFIER_VALUE(kFindFieldId);
++DEFINE_LOCAL_ELEMENT_IDENTIFIER_VALUE(kReplaceFieldId);
++
++void RunWithFindReplace(
++    base::OnceCallback<void(const std::u16string&, const std::u16string&)>
++        on_replace,
++    ui::DialogModel* model) {
++  std::move(on_replace)
++      .Run(model->GetTextfieldByUniqueId(kFindFieldId)->text(),
++           model->GetTextfieldByUniqueId(kReplaceFieldId)->text());
++}
+ 
+ void RunWithName(base::OnceCallback<void(const std::u16string&)> on_name,
+                  ui::DialogModel* model) {
+@@ -69,4 +80,30 @@ void ShowTabIconPrompt(
+   ShowBrowserModal(browser, builder.Build());
+ }
+ 
++void ShowFindReplacePrompt(
++    BrowserWindowInterface* browser,
++    base::OnceCallback<void(const std::u16string&, const std::u16string&)>
++        on_replace) {
++  ui::DialogModel::Builder builder;
++  builder.SetInternalName("TantalumFindReplacePrompt")
++      .SetTitle(l10n_util::GetStringUTF16(IDS_TANTALUM_FIND_REPLACE_TITLE))
++      .AddParagraph(ui::DialogModelLabel(
++          l10n_util::GetStringUTF16(IDS_TANTALUM_FIND_REPLACE_HINT)))
++      .AddOkButton(base::BindOnce(&RunWithFindReplace, std::move(on_replace),
++                                  builder.model()),
++                   ui::DialogModel::Button::Params().SetLabel(
++                       l10n_util::GetStringUTF16(
++                           IDS_TANTALUM_FIND_REPLACE_BUTTON)))
++      .AddCancelButton(base::DoNothing())
++      .AddTextfield(kFindFieldId,
++                    l10n_util::GetStringUTF16(IDS_TANTALUM_FIND_REPLACE_FIND),
++                    std::u16string())
++      .AddTextfield(
++          kReplaceFieldId,
++          l10n_util::GetStringUTF16(IDS_TANTALUM_FIND_REPLACE_WITH),
++          std::u16string())
++      .SetInitiallyFocusedField(kFindFieldId);
++  ShowBrowserModal(browser, builder.Build());
++}
++
+ }  // namespace chrome

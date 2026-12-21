@@ -135,6 +135,7 @@ try {
     [">keyboard short", 34129, "Keyboard Shortcuts"],
     [">change tab icon", 34130, "Change Tab Icon"],
     [">fold pinned", 34131, "Fold Pinned Tabs"],
+    [">find and rep", 34132, "Find and Replace"],
     // File > New Container Tab: one command per container on the list,
     // in order, by its name.
     [">new office", 34110, "New Office Tab"],
