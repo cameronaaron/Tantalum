@@ -630,14 +630,6 @@ patch = "macos/trivalent/update-only-security-components.patch"
 description = "Tantalum: the Widevine CDM is Google's closed-source DRM module, which paid video and music sites need. It is not security data, so the user can stop the browser downloading and updating it by turning this off."
 
 [[feature]]
-name = "TantalumNewTabRowOnTop"
-ident = "kTantalumNewTabRowOnTop"
-kind = "introduced"
-default = "enabled"
-patch = "macos/trivalent/use-new-tab-row-above-tabs.patch"
-description = 'Tantalum: the "+ New tab" row sits above the tabs instead of below them, as an option.'
-
-[[feature]]
 name = "TantalumOnDeviceTranslation"
 ident = "kTantalumOnDeviceTranslation"
 kind = "introduced"
@@ -714,5 +706,13 @@ name = "TantalumCleanSidebar"
 ident = "kTantalumCleanSidebar"
 kind = "introduced"
 default = "enabled"
-patch = "macos/trivalent/zzzzzzzzzzzzzzzzzzzzzzz-clean-sidebar.patch"
-description = "Tantalum: the sidebar's first row shows no navigation, profile, menu or extensions buttons; the Mac menu bar and shortcuts still reach them."
+patch = "macos/trivalent/zzzzzzzzzzzzzzzzzzzzzzzz-clear-sidebar-buttons-and-move-new-tab-down.patch"
+description = "Tantalum: the sidebar shows no navigation, profile, menu, extensions or tab-strip buttons; the menu bar and shortcuts still reach them."
+
+[[feature]]
+name = "TantalumNewTabRowOnTop"
+ident = "kTantalumNewTabRowOnTop"
+kind = "default-changed"
+default = "disabled"
+upstream_default = "enabled"
+patch = "macos/trivalent/zzzzzzzzzzzzzzzzzzzzzzzz-clear-sidebar-buttons-and-move-new-tab-down.patch"

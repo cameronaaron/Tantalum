@@ -65,30 +65,50 @@ async function toolbarChildren(port) {
     await call("CSS.enable");
     const doc = await call("DOM.getDocument");
     let toolbar;
-    const find = (n) => {
+    const sidebarNodes = {};
+    const find = (n, parent) => {
         if (!toolbar && name(n) === "ToolbarView") toolbar = n;
-        (n.children ?? []).forEach(find);
+        for (const s of SIDEBAR_NODES)
+            if (name(n) === s && !sidebarNodes[s]) sidebarNodes[s] = n;
+        if (name(n) === "VerticalTabStripBottomContainer")
+            sidebarNodes.BottomParent ??= parent;
+        (n.children ?? []).forEach((c) => find(c, n));
     };
     find(doc.result.root);
-    const out = [];
-    for (const child of toolbar?.children ?? []) {
+    const propsOf = async (node) => {
         const styles = await call("CSS.getMatchedStylesForNode", {
-            nodeId: child.nodeId,
+            nodeId: node.nodeId,
         });
         const props = {};
         for (const m of styles.result?.matchedCSSRules ?? []) {
             for (const p of m.rule.style.cssProperties)
                 props[p.name] ??= p.value;
         }
-        out.push({
-            name: name(child),
+        return {
             drawn: props.IsDrawn === "true",
             x: Number(props.X),
-        });
+            y: Number(props.Y),
+            height: Number(props.Height),
+        };
+    };
+    const out = [];
+    for (const child of toolbar?.children ?? []) {
+        out.push({ name: name(child), ...(await propsOf(child)) });
     }
+    out.sidebar = {};
+    for (const [key, node] of Object.entries(sidebarNodes))
+        out.sidebar[key] = await propsOf(node);
     ws.close();
     return out;
 }
+
+// Sidebar views the clean case looks at, besides the toolbar's children.
+const SIDEBAR_NODES = [
+    "TopContainerButton",
+    "TabStripComboButton",
+    "VerticalTabStripBottomContainer",
+    "NewTabButton",
+];
 
 async function runCase(label, preferences, flags, clean) {
     const port = 9300 + Math.floor(Math.random() * 600);
@@ -143,6 +163,22 @@ async function runCase(label, preferences, flags, clean) {
                     !drawn.includes("OverflowButton"),
                 `${label}: the address bar shows, and nothing overflows`,
                 drawn,
+            );
+            const side = children.sidebar;
+            check(
+                !side.TopContainerButton?.drawn &&
+                    !side.TabStripComboButton?.drawn,
+                `${label}: no collapse, tab group or tab search buttons`,
+                side,
+            );
+            const row = side.VerticalTabStripBottomContainer;
+            const button = side.NewTabButton;
+            check(
+                button?.drawn &&
+                    row.y + button.y + button.height >=
+                        side.BottomParent.height - 24,
+                `${label}: the New Tab row is at the foot of the sidebar`,
+                side,
             );
             return;
         }

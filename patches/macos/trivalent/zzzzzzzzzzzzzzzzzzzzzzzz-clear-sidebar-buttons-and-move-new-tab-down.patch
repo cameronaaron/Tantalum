@@ -1,0 +1,251 @@
+Copyright 2026 The Tantalum Authors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software distributed under the License is
+distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and limitations under the License.
+Clears the sidebar's tab-strip buttons and moves New Tab to its foot.
+
+With the clean sidebar on, the collapse, tab group and tab search buttons
+don't show, expanded or collapsed; Shift-Command-L, the View menu and the
+tab search shortcut still work. With the toolbar in the sidebar, the row
+they sat in goes too, leaving a small gap under the address bar.
+
+The New Tab row now sits at the foot of the sidebar as a filled, rounded
+row, instead of above the tabs; the switch to put it above them stays in
+Settings. The clean-sidebar switch moves into ui_features so the toolbar,
+the window layout and the tab strip read the same one.
+---
+diff --git a/chrome/browser/ui/ui_features.cc b/chrome/browser/ui/ui_features.cc
+index 99ff538044..e88940919f 100644
+--- a/chrome/browser/ui/ui_features.cc
++++ b/chrome/browser/ui/ui_features.cc
+@@ -19,6 +19,8 @@
+ 
+ namespace features {
+ 
++BASE_FEATURE(kTantalumCleanSidebar, base::FEATURE_ENABLED_BY_DEFAULT);
++
+ BASE_FEATURE(kHideProfileIcon, base::FEATURE_DISABLED_BY_DEFAULT);
+ 
+ // Enables the migration of browser commands to Action API.
+diff --git a/chrome/browser/ui/ui_features.h b/chrome/browser/ui/ui_features.h
+index de2f9a9425..d93d1dee77 100644
+--- a/chrome/browser/ui/ui_features.h
++++ b/chrome/browser/ui/ui_features.h
+@@ -16,6 +16,10 @@
+ 
+ namespace features {
+ 
++// Tantalum: the sidebar shows no navigation, profile, menu, extensions or
++// tab-strip buttons; the menu bar and shortcuts still reach them.
++BASE_DECLARE_FEATURE(kTantalumCleanSidebar);
++
+ BASE_DECLARE_FEATURE(kHideProfileIcon);
+ 
+ // All features in alphabetical order. The features should be documented
+diff --git a/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc b/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
+index 7051f4db6d..4132e6f1ec 100644
+--- a/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
++++ b/chrome/browser/ui/views/frame/layout/browser_view_tabbed_layout_impl.cc
+@@ -1440,6 +1440,9 @@ BrowserViewTabbedLayoutImpl::CalculateProposedLayout(
+         std::max(0, toolbar_height));
+     views().vertical_tab_strip_region_view->SetCaptionButtonWidthForLayout(
+         std::max(0, caption_button_width));
++    views().vertical_tab_strip_region_view->SetHideTopButtonsForLayout(
++        ShouldPlaceToolbarInVerticalTabStrip() &&
++        base::FeatureList::IsEnabled(features::kTantalumCleanSidebar));
+ 
+     const int padding =
+         GetLayoutConstant(LayoutConstant::kVerticalTabStripHorizontalPadding);
+diff --git a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
+index 584183a3ed..3544d9d63d 100644
+--- a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
++++ b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.cc
+@@ -125,7 +125,7 @@ DEFINE_CLASS_CUSTOM_ELEMENT_EVENT_TYPE(VerticalTabStripRegionView,
+ namespace {
+ // Tantalum: the "+ New tab" row sits above the tabs instead of below them,
+ // as an option.
+-BASE_FEATURE(kTantalumNewTabRowOnTop, base::FEATURE_ENABLED_BY_DEFAULT);
++BASE_FEATURE(kTantalumNewTabRowOnTop, base::FEATURE_DISABLED_BY_DEFAULT);
+ }  // namespace
+ 
+ VerticalTabStripRegionView::VerticalTabStripRegionView(
+@@ -193,12 +193,18 @@ VerticalTabStripRegionView::VerticalTabStripRegionView(
+       views::kFlexBehaviorKey,
+       views::FlexSpecification(views::MinimumFlexSizeRule::kPreferred,
+                                views::MaximumFlexSizeRule::kUnbounded));
++  // Tantalum: kept below the tabs, the row sits at the foot of the sidebar,
++  // clear of its bottom edge.
++  const bool new_tab_row_at_foot =
++      !base::FeatureList::IsEnabled(kTantalumNewTabRowOnTop);
++  bottom_button_container_->SetAtFootOfSidebar(new_tab_row_at_foot);
+   bottom_button_container_->SetProperty(
+       views::kMarginsKey,
+       gfx::Insets::TLBR(
+           GetLayoutConstant(
+               LayoutConstant::kVerticalTabStripCollapsedVerticalPadding),
+-          region_horizontal_padding, 0, region_horizontal_padding));
++          region_horizontal_padding, new_tab_row_at_foot ? 8 : 0,
++          region_horizontal_padding));
+ 
+   gemini_button_ =
+       content_area_view_->AddChildView(std::make_unique<views::View>());
+@@ -390,6 +396,13 @@ void VerticalTabStripRegionView::SetCaptionButtonWidthForLayout(
+   top_button_container_->SetCaptionButtonWidthForLayout(caption_button_width);
+ }
+ 
++void VerticalTabStripRegionView::SetHideTopButtonsForLayout(bool hide) {
++  if (hide_top_buttons_ != hide) {
++    hide_top_buttons_ = hide;
++    InvalidateLayout();
++  }
++}
++
+ void VerticalTabStripRegionView::SetIsExitingExpandOnHoverForLayout(
+     bool is_exiting_expand_on_hover) {
+   top_button_container_->SetIsExitingExpandOnHoverForLayout(
+@@ -461,8 +474,12 @@ views::ProposedLayout VerticalTabStripRegionView::CalculateProposedLayout(
+     button_available_size.set_width(button_available_size.width() -
+                                     2 * horizontal_padding);
+   }
++  // Tantalum: without the button row, a small gap under the toolbar.
++  constexpr int kHiddenTopButtonsGap = 6;
+   const gfx::Size button_size =
+-      top_button_container_->GetPreferredSize(button_available_size);
++      hide_top_buttons_
++          ? gfx::Size(0, kHiddenTopButtonsGap)
++          : top_button_container_->GetPreferredSize(button_available_size);
+   const gfx::Size tab_strip_size =
+       tab_strip_view() ? tab_strip_view()->GetPreferredSize() : gfx::Size();
+   const gfx::Size organizer_panel_size =
+@@ -487,7 +504,7 @@ views::ProposedLayout VerticalTabStripRegionView::CalculateProposedLayout(
+   // Lay out the top button container.
+   layout.child_layouts.push_back(
+       {.child_view = top_button_container_.get(),
+-       .visible = true,
++       .visible = !hide_top_buttons_,
+        .bounds = gfx::Rect(
+            horizontal_padding, 0,
+            blending_with_organizer_tray
+diff --git a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h
+index 8d4c7a38a9..21cfda59fb 100644
+--- a/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h
++++ b/chrome/browser/ui/views/frame/vertical_tab_strip_region_view.h
+@@ -90,6 +90,9 @@ class VerticalTabStripRegionView final
+   // aligned to the leading, top corner.
+   void SetToolbarHeightForLayout(int toolbar_height);
+   void SetCaptionButtonWidthForLayout(int caption_button_width);
++  // Tantalum: with the toolbar in the sidebar and the clean sidebar on, the
++  // row of collapse, tab group and tab search buttons is left out.
++  void SetHideTopButtonsForLayout(bool hide);
+   void SetIsExitingExpandOnHoverForLayout(bool is_exiting_expand_on_hover);
+   void SetTransitionButtonOpacity(float opacity);
+   bool WillWrapDueToOverflow(int available_width) const;
+@@ -264,6 +267,7 @@ class VerticalTabStripRegionView final
+ 
+   base::OneShotTimer expand_on_hover_timer_;
+   bool is_expanded_on_hover_ = false;
++  bool hide_top_buttons_ = false;
+   bool suppress_expand_on_hover_ = false;
+   std::optional<base::TimeTicks> expand_on_hover_start_time_;
+   base::RetainingOneShotTimer expand_on_hover_heuristic_timer_;
+diff --git a/chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_bottom_container.cc b/chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_bottom_container.cc
+index 6eacb2552e..4596e711af 100644
+--- a/chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_bottom_container.cc
++++ b/chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_bottom_container.cc
+@@ -89,14 +89,22 @@ void VerticalTabStripBottomContainer::OnNewTabButtonContextMenuClosed() {
+   expand_on_hover_lock_.reset();
+ }
+ 
++void VerticalTabStripBottomContainer::SetAtFootOfSidebar(bool at_foot) {
++  at_foot_ = at_foot;
++  new_tab_button_->SetPaintTransparent(!at_foot);
++  UpdateButtonStyles(collapsed_);
++}
++
+ void VerticalTabStripBottomContainer::UpdateButtonStyles(bool collapsed) {
++  collapsed_ = collapsed;
+   auto orientation = collapsed ? views::LayoutOrientation::kVertical
+                                : views::LayoutOrientation::kHorizontal;
+ 
+   // Setting button's layout based on collapsed state
+   SetOrientation(orientation);
+   SetCrossAxisAlignment(collapsed ? views::LayoutAlignment::kStretch
+-                                  : views::LayoutAlignment::kStart);
++                        : at_foot_ ? views::LayoutAlignment::kEnd
++                                   : views::LayoutAlignment::kStart);
+ 
+   new_tab_button_->SetProperty(
+       views::kFlexBehaviorKey,
+diff --git a/chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_bottom_container.h b/chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_bottom_container.h
+index b3583ec76a..c6d1ba10ed 100644
+--- a/chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_bottom_container.h
++++ b/chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_bottom_container.h
+@@ -38,6 +38,10 @@ class VerticalTabStripBottomContainer : public views::FlexLayoutView {
+ 
+   void OnCollapseStateChanged(tabs::VerticalTabStripCollapseState state);
+ 
++  // Tantalum: below the tabs, the New Tab row is a filled, rounded row at
++  // the foot of the sidebar rather than a plain row under the last tab.
++  void SetAtFootOfSidebar(bool at_foot);
++
+  private:
+   void OnNewTabButtonContextMenuWillShow();
+   void OnNewTabButtonContextMenuClosed();
+@@ -47,6 +51,8 @@ class VerticalTabStripBottomContainer : public views::FlexLayoutView {
+   raw_ptr<BrowserWindowInterface> browser_ = nullptr;
+   raw_ptr<actions::ActionItem> root_action_item_ = nullptr;
+   raw_ptr<TabStripFlatEdgeButton> new_tab_button_ = nullptr;
++  bool at_foot_ = false;
++  bool collapsed_ = false;
+   base::CallbackListSubscription collapsed_state_change_subscription_;
+   base::CallbackListSubscription new_tab_button_pressed_subscription_;
+ 
+diff --git a/chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_top_container.cc b/chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_top_container.cc
+index a0f701fc3b..1a3de0dac1 100644
+--- a/chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_top_container.cc
++++ b/chrome/browser/ui/views/tabs/vertical/vertical_tab_strip_top_container.cc
+@@ -309,6 +309,17 @@ views::ProposedLayout VerticalTabStripTopContainer::CalculateProposedLayout(
+     }
+   }
+ 
++  // Tantalum: with the clean sidebar the collapse, tab group and tab search
++  // buttons don't show, expanded or collapsed. Their shortcuts and the View
++  // menu still work; the row keeps only the room beside the window controls.
++  if (base::FeatureList::IsEnabled(features::kTantalumCleanSidebar)) {
++    for (auto& child_layout : layout.child_layouts) {
++      child_layout.visible = false;
++    }
++    constexpr int kCleanGap = 4;
++    host_size.set_height(toolbar_height_ + kCleanGap);
++  }
++
+   layout.host_size = host_size;
+ 
+   return layout;
+diff --git a/chrome/browser/ui/views/toolbar/toolbar_view.cc b/chrome/browser/ui/views/toolbar/toolbar_view.cc
+index 1a2f268dc6..09834370ce 100644
+--- a/chrome/browser/ui/views/toolbar/toolbar_view.cc
++++ b/chrome/browser/ui/views/toolbar/toolbar_view.cc
+@@ -1492,14 +1492,10 @@ gfx::Size ToolbarView::GetMinimumSize() const {
+ // Tantalum: hides the sidebar's address bar until it is wanted.
+ BASE_FEATURE(kTantalumMinimalMode, base::FEATURE_DISABLED_BY_DEFAULT);
+ 
+-// Tantalum: the sidebar's first row shows no navigation, profile, menu or
+-// extensions buttons; the Mac menu bar and shortcuts still reach them.
+-BASE_FEATURE(kTantalumCleanSidebar, base::FEATURE_ENABLED_BY_DEFAULT);
+-
+ void ToolbarView::UpdateCleanSidebar() {
+   const bool clean = stacked_location_bar_ &&
+                      display_mode_ == DisplayMode::kNormal &&
+-                     base::FeatureList::IsEnabled(kTantalumCleanSidebar);
++                     base::FeatureList::IsEnabled(features::kTantalumCleanSidebar);
+   if (!clean) {
+     for (auto& [view, visible] : clean_sidebar_hidden_) {
+       view->SetVisible(visible);
